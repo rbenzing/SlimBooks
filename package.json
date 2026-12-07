@@ -47,7 +47,7 @@
     "zod": "^4.6.7"
   },
   "optionalDependencies": {
-    "puppeteer": "^25.19.0"
+    "puppeteer": "^26.0.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

@@ -21,7 +21,7 @@
     "node": ">=24 <25"
   },
   "dependencies": {
-    "@tanstack/react-query": "^5.108.7",
+    "@tanstack/react-query": "^5.108.8",
     "bcryptjs": "^3.0.3",
     "better-sqlite3": "^13.2.0",
     "clsx": "^2.1.1",
@@ -33,21 +33,21 @@
     "express-validator": "^7.3.2",
     "helmet": "^9.0.0",
     "jsonwebtoken": "^9.0.3",
-    "lucide-react": "^1.90.0",
+    "lucide-react": "^1.94.0",
     "multer": "^2.5.0",
-    "mysql2": "^3.26.6",
-    "nodemailer": "^10.6.6",
+    "mysql2": "^3.27.0",
+    "nodemailer": "^10.6.7",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-router-dom": "^7.18.7",
+    "react-router-dom": "^7.18.8",
     "recharts": "^3.11.3",
     "sonner": "^2.0.8",
-    "stripe": "^23.3.0",
+    "stripe": "^23.4.0",
     "tailwind-merge": "^3.7.3",
     "zod": "^4.6.7"
   },
   "optionalDependencies": {
-    "puppeteer": "^26.1.0"
+    "puppeteer": "^26.3.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

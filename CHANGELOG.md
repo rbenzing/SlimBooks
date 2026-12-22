@@ -12,6 +12,17 @@ Upgrade instructions live in
 
 ## [Unreleased]
 
+### Upgrading
+
+- Self-registration is now closed by default. If people should be able to
+  create their own accounts, set `FEATURE_SIGNUP=on`. Existing accounts are not
+  affected; check the Users screen for any you do not recognise.
+
+### Security
+
+- Only an admin can change company details, the logo, appearance and the PDF
+  format, or restart the PDF renderer.
+
 ## [3.2.0] — 2026-12-22
 
 ### Upgrading

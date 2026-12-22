@@ -36,6 +36,7 @@ vi.mock('@/services/sqlite.svc', () => ({
   }
 }));
 vi.mock('@/utils/emailConfig.util', () => ({ getEmailConfigurationStatus }));
+vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ isAdmin: true }) }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 
 const { useCompanySettings } = vi.hoisted(() => ({ useCompanySettings: vi.fn() }));

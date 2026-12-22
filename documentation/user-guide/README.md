@@ -15,8 +15,8 @@ that:
 - **Sign in** at `/login`
 - **Forgot your password** emails a reset link, valid for one hour by default.
   It needs email to be set up on your install.
-- **Register** is available only when self-registration is enabled on your
-  install
+- **Sign up** appears only if your install has opened self-registration.
+  Otherwise an administrator creates your account
 
 If sign-in fails repeatedly the account locks temporarily — five attempts by
 default, for thirty minutes. Wait, or ask an administrator.

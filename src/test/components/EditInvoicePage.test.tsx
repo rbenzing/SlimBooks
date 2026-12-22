@@ -122,6 +122,19 @@ describe('EditInvoicePage', () => {
     mockApi();
   });
 
+  it('does not offer to send an overdue invoice as though it never had been', async () => {
+    vi.mocked(getEmailConfigurationStatus).mockResolvedValueOnce({ canSendEmails: true, isConfigured: true } as never);
+    mockApi({ status: 'overdue' });
+
+    renderPage();
+
+    await screen.findByDisplayValue('INV-001');
+    await screen.findByDisplayValue('contact@acme.com').catch(() => null);
+    await waitFor(() => expect(getEmailConfigurationStatus).toHaveBeenCalled());
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(screen.queryByRole('button', { name: /send invoice/i })).not.toBeInTheDocument();
+  });
+
   describe('Loading the invoice', () => {
     it('renders the invoice instead of "Invoice not found"', async () => {
       renderPage();

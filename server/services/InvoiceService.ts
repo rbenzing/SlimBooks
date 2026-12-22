@@ -10,6 +10,7 @@ import { invoiceNumberService } from './InvoiceNumberService.js';
 import { stripeService } from './StripeService.js';
 import { amountReceived, balanceOwed } from './invoiceSettlement.util.js';
 import { paymentService } from './PaymentService.js';
+import { asDocument, asListed } from './billedClient.util.js';
 import { MONEY_TOLERANCE } from '../utils/invoiceRules.util.js';
 import { isDeepStrictEqual } from 'node:util';
 import { epochToCalendarDay, toEpochMillis, utcCalendarDay, utcNow } from '../utils/utcTime.util.js';
@@ -130,7 +131,7 @@ export class InvoiceService {
     const total = totalResult?.count || 0;
     
     return {
-      invoices,
+      invoices: invoices.map(asListed),
       pagination: {
         total,
         limit,
@@ -148,7 +149,7 @@ export class InvoiceService {
       throw new Error('Valid invoice ID is required');
     }
 
-    return databaseService.getOne<InvoiceWithClient>(`
+    const invoice = await databaseService.getOne<InvoiceWithClient>(`
       SELECT i.*, c.name as client_name, c.email as client_email, c.company as client_company,
              c.address as client_address, c.city as client_city, c.state as client_state,
              c.zipCode as client_zip, c.country as client_country, c.phone as client_phone
@@ -156,6 +157,8 @@ export class InvoiceService {
       LEFT JOIN clients c ON i.client_id = c.id
       WHERE i.id = ?
     `, [id]);
+
+    return invoice && asDocument(invoice);
   }
 
   /**
@@ -459,7 +462,8 @@ export class InvoiceService {
       assertStatusChange(existingInvoice.status, invoiceData.status, received);
     }
 
-    if (existingInvoice.status === 'paid' || received > MONEY_TOLERANCE) {
+    const locked = existingInvoice.status === 'paid' || received > MONEY_TOLERANCE;
+    if (locked) {
       const stored = existingInvoice as unknown as Record<string, unknown>;
       const changedFigure = FIGURES.find(field =>
         invoiceData[field] !== undefined && differs(stored[field], invoiceData[field]));
@@ -493,6 +497,9 @@ export class InvoiceService {
       if (becomesPaid) return this.updateInvoiceStatus(id, 'paid');
       throw new Error('No valid fields to update');
     }
+
+    // Saving an unpaid invoice again bills the client as they are now.
+    if (invoiceData.client_id !== undefined && !locked) updateData.billed_to = null;
 
     const success = await databaseService.updateRecord('invoices', id, updateData);
 
@@ -681,7 +688,7 @@ export class InvoiceService {
 
     const result = await databaseService.executeQuery(`
       UPDATE invoices
-      SET status = CASE WHEN status = 'paid' THEN status ELSE 'sent' END, email_status = 'sent', email_sent_at = ?, updated_at = ${databaseService.dialect.now()}
+      SET status = CASE WHEN status IN ('paid', 'overdue') THEN status ELSE 'sent' END, email_status = 'sent', email_sent_at = ?, updated_at = ${databaseService.dialect.now()}
       WHERE id = ?
     `, [sentAt, id]);
 
@@ -692,13 +699,15 @@ export class InvoiceService {
    * Get overdue invoices
    */
   async getOverdueInvoices(): Promise<InvoiceWithClient[]> {
-    return databaseService.getMany<InvoiceWithClient>(`
+    const invoices = await databaseService.getMany<InvoiceWithClient>(`
       SELECT i.*, c.name as client_name, c.email as client_email
       FROM invoices i
       LEFT JOIN clients c ON i.client_id = c.id
       WHERE i.status IN ('sent', 'overdue') AND i.due_date < ${databaseService.dialect.today()}
       ORDER BY i.due_date ASC
     `);
+
+    return invoices.map(asListed);
   }
 
   /**
@@ -711,7 +720,7 @@ export class InvoiceService {
 
     const { limit = 100, offset = 0 } = options;
 
-    return databaseService.getMany<InvoiceWithClient>(`
+    const invoices = await databaseService.getMany<InvoiceWithClient>(`
       SELECT i.*, c.name as client_name, c.email as client_email
       FROM invoices i
       LEFT JOIN clients c ON i.client_id = c.id
@@ -719,6 +728,8 @@ export class InvoiceService {
       ORDER BY i.created_at DESC
       LIMIT ? OFFSET ?
     `, [clientId, limit, offset]);
+
+    return invoices.map(asListed);
   }
 
   /**
@@ -729,13 +740,15 @@ export class InvoiceService {
       limit = 10;
     }
 
-    return databaseService.getMany<InvoiceWithClient>(`
+    const invoices = await databaseService.getMany<InvoiceWithClient>(`
       SELECT i.*, c.name as client_name, c.email as client_email
       FROM invoices i
       LEFT JOIN clients c ON i.client_id = c.id
       ORDER BY i.created_at DESC
       LIMIT ?
     `, [limit]);
+
+    return invoices.map(asListed);
   }
 
   /**

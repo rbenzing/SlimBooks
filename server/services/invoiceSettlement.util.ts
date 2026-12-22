@@ -18,6 +18,27 @@ export const balanceOwed = async (invoice: { id: number; amount: number; total_a
   Number(invoice.total_amount || invoice.amount) - await amountReceived(invoice.id);
 
 /**
+ * Make sent and overdue agree with the due date. An invoice is overdue from the
+ * day after it is due. Returns how many changed.
+ */
+export const markOverdueInvoices = async (): Promise<number> => {
+  const today = utcCalendarDay(new Date());
+  const now = databaseService.dialect.now();
+
+  const late = await databaseService.executeQuery(
+    `UPDATE invoices SET status = 'overdue', updated_at = ${now}
+     WHERE status = 'sent' AND due_date != '' AND due_date < ?`,
+    [today]
+  );
+  const extended = await databaseService.executeQuery(
+    `UPDATE invoices SET status = 'sent', updated_at = ${now}
+     WHERE status = 'overdue' AND due_date >= ?`,
+    [today]
+  );
+  return late.changes + extended.changes;
+};
+
+/**
  * Recompute one invoice after received money against it changed.
  *
  * Call it inside the transaction that changed the payment.

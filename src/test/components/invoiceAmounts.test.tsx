@@ -3,7 +3,7 @@
  * is what the client owes, and line items are saved as unit_price/total.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { Invoice } from '@/types';
 
@@ -78,6 +78,23 @@ describe('InvoicesTab', () => {
     expect(await screen.findByText('INV-001')).toBeInTheDocument();
     expect((await screen.findAllByText('$335.00')).length).toBeGreaterThan(0);
     expect(screen.queryByText('$300.00')).not.toBeInTheDocument();
+  });
+
+  it('still counts an overdue invoice as money waiting to come in', async () => {
+    authenticatedFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({ success: true, data: { invoices: [{ ...invoice, status: 'overdue' }], pagination: {} } })
+    });
+
+    render(
+      <MemoryRouter>
+        <InvoicesTab />
+      </MemoryRouter>
+    );
+
+    await screen.findByText('INV-001');
+    const pending = screen.getByText('Pending Amount').parentElement!;
+    await waitFor(() => expect(pending).toHaveTextContent('$335.00'));
   });
 });
 

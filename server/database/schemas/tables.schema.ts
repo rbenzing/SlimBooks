@@ -107,6 +107,7 @@ const invoicesSchema: TableSchema = {
     { name: 'client_email', type: 'TEXT' },
     { name: 'client_phone', type: 'TEXT' },
     { name: 'client_address', type: 'TEXT' },
+    { name: 'billed_to', type: 'TEXT' },
     { name: 'line_items', type: 'TEXT' },
     { name: 'tax_rate_id', type: 'TEXT' },
     { name: 'shipping_amount', type: 'REAL', constraints: ['NOT NULL DEFAULT 0'] },

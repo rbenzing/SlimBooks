@@ -88,7 +88,7 @@ export const InvoicesTab = () => {
     .filter(invoice => invoice.status === 'paid')
     .reduce((sum, invoice) => sum + getInvoiceTotal(invoice), 0);
   const pendingAmount = dateFilteredInvoices
-    .filter(invoice => invoice.status === 'sent')
+    .filter(invoice => invoice.status === 'sent' || invoice.status === 'overdue')
     .reduce((sum, invoice) => sum + getInvoiceTotal(invoice), 0);
 
   const handleDelete = async (id: number) => {

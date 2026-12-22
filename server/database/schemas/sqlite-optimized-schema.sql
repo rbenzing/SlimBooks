@@ -118,6 +118,7 @@ CREATE TABLE IF NOT EXISTS invoices (
     client_email TEXT CHECK (client_email IS NULL OR length(client_email) <= 255),
     client_phone TEXT CHECK (client_phone IS NULL OR length(client_phone) <= 20),
     client_address TEXT CHECK (client_address IS NULL OR length(client_address) <= 255),
+    billed_to TEXT,
     line_items TEXT,
     tax_rate_id TEXT CHECK (tax_rate_id IS NULL OR length(tax_rate_id) <= 50),
     shipping_amount REAL NOT NULL DEFAULT 0 CHECK (shipping_amount >= 0),

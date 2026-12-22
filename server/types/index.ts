@@ -84,6 +84,8 @@ export interface Invoice extends BaseEntity {
   client_email?: string;
   client_phone?: string;
   client_address?: string;
+  /** Client details kept on an issued invoice, as JSON. Never sent to the browser. */
+  billed_to?: string | null;
   line_items?: string;
   tax_rate_id?: string;
   shipping_amount: number;

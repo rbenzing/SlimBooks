@@ -168,6 +168,15 @@ export const startServer = async (runtime: Runtime) => {
       }
     },
     {
+      name: 'overdue-invoices',
+      run: async () => {
+        const { markOverdueInvoices } = await import('./services/invoiceSettlement.util.js');
+        const changed = await markOverdueInvoices();
+
+        if (changed > 0) console.log(`Overdue invoices: ${changed} status(es) updated`);
+      }
+    },
+    {
       // Registered unconditionally; the job itself is a no-op when
       // BACKUP_ENABLED is not set. Keeping the decision inside the job means the
       // lease and the tick behave identically either way.

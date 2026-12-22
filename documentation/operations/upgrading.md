@@ -54,6 +54,11 @@ Edit one and set its refund date to show the receipt and the refund.
 Only drafts can be deleted; issued invoices are cancelled. Invoices with money
 against them are locked.
 
+Sent invoices past their due date turn overdue shortly after the first boot.
+Issued invoices now keep the client details they had when the client is next
+edited. A client you renamed or moved before upgrading already shows the new
+details on old invoices, and the earlier ones are not recoverable.
+
 ### To 3.0.0
 
 **Set your three signing secrets before you restart, or the process will not

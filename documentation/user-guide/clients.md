@@ -38,7 +38,11 @@ For a full picture across all clients, use the **client report** — see
 
 Editing a client does not rewrite invoices already issued to it — an invoice
 records the details it was issued with, which is what you want for an
-accounting record.
+accounting record. Email is the exception: invoices are sent to the address on
+the client now.
+
+Drafts follow the client. To put new details on an issued invoice that nothing
+has been paid against, open it and save it again.
 
 Deleting depends on your install: some are configured to retain deleted records
 and hide them, others to remove them. Ask your administrator which yours does

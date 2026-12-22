@@ -19,6 +19,8 @@ const MAX_DETAILS = 60_000;
 
 const verbFor = (req: Request): 'create' | 'update' | 'delete' | 'import' => {
   if (req.path.includes('bulk-import')) return 'import';
+  // Attaching or removing a file changes the record; it neither creates nor deletes one.
+  if (req.path.includes('/receipts')) return 'update';
   if (req.method === 'DELETE' || req.path.includes('bulk-delete')) return 'delete';
   return req.method === 'POST' ? 'create' : 'update';
 };
@@ -54,7 +56,9 @@ export const auditRecords = (entity: FinancialEntity) =>
 
       res.on('finish', () => {
         if (res.statusCode >= 300) return;
-        const details = { route: `${req.method} ${req.path}`, before, sent: req.body as unknown };
+        // A handler whose body says nothing, an upload say, supplies its own account.
+        const sent: unknown = res.locals.auditSent ?? req.body;
+        const details = { route: `${req.method} ${req.path}`, before, sent };
         void auditService.record({
           action,
           outcome: 'success',

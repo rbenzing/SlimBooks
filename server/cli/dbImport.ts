@@ -4,7 +4,7 @@
 // and whose tables must be empty. Operator tool.
 
 import { readFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveRuntime } from '../runtime/index.js';
 import { activeDatabase, initializeDatabase, closeDatabase } from '../database/index.js';
@@ -31,7 +31,8 @@ const main = async (): Promise<void> => {
   // prepared.
   await initializeDatabase(runtime, { seed: false });
 
-  const written = await importDatabase(activeDatabase(), dump);
+  const receipts = join(dirname(resolve(source)), 'receipts');
+  const written = await importDatabase(activeDatabase(), dump, receipts);
 
   await closeDatabase();
 

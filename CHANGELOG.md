@@ -48,6 +48,8 @@ Upgrade instructions live in
 
 - Issue date on the invoice editor and the public invoice and its PDF.
 - Refund date on a refunded payment.
+- Expense receipts: several JPEG, PNG or PDF files per expense, kept in the
+  database, included in backups and locked once the expense is approved.
 - Changes to invoices, payments, expenses and clients are recorded in the audit
   trail, which keeps them past the retention period.
 
@@ -78,6 +80,7 @@ Upgrade instructions live in
 - The public invoice page and its PDF counted tax and shipping twice on an
   invoice without line items.
 - Nothing marked an invoice overdue.
+- Attaching a receipt saved a made-up file name and discarded the file.
 - A Stripe payment could not be edited, so could not be marked refunded.
 - The invoice editor reported success when the server had refused the change.
 

@@ -215,6 +215,27 @@ const expensesSchema: TableSchema = {
 };
 
 /**
+ * Files attached to an expense. The bytes are here rather than in uploads so
+ * they travel with the database and are never served without a sign-in.
+ */
+const expenseReceiptsSchema: TableSchema = {
+  name: 'expense_receipts',
+  columns: [
+    { name: 'id', type: 'INTEGER', constraints: ['PRIMARY KEY AUTOINCREMENT'] },
+    { name: 'expense_id', type: 'INTEGER', constraints: ['NOT NULL'] },
+    { name: 'filename', type: 'TEXT', constraints: ['NOT NULL'] },
+    { name: 'content_type', type: 'TEXT', constraints: ['NOT NULL'] },
+    { name: 'size', type: 'INTEGER', constraints: ['NOT NULL'] },
+    { name: 'sha256', type: 'TEXT', constraints: ['NOT NULL'] },
+    { name: 'data', type: 'BLOB', constraints: ['NOT NULL'] },
+    { name: 'created_at', type: 'TIMESTAMP', constraints: [TIMESTAMP_DEFAULT] }
+  ],
+  constraints: [
+    'FOREIGN KEY (expense_id) REFERENCES expenses (id) ON DELETE CASCADE'
+  ]
+};
+
+/**
  * Invoice design templates table
  */
 const invoiceDesignTemplatesSchema: TableSchema = {
@@ -423,6 +444,7 @@ export const tableSchemas: TableSchema[] = [
   invoiceItemsSchema,
   paymentsSchema,
   expensesSchema,
+  expenseReceiptsSchema,
   reportsSchema,
   settingsSchema,
   projectSettingsSchema,
@@ -464,6 +486,7 @@ export const indexes = [
   // expenses
   'CREATE INDEX IF NOT EXISTS idx_expenses_client_id ON expenses (client_id)',
   'CREATE INDEX IF NOT EXISTS idx_expenses_date ON expenses (date)',
+  'CREATE INDEX IF NOT EXISTS idx_expense_receipts_expense_id ON expense_receipts (expense_id)',
   'CREATE INDEX IF NOT EXISTS idx_expenses_category ON expenses (category)',
   // idx_expenses_status is created by migration 009, not here: createTables()
   // runs BEFORE runMigrations(), so on an existing database this list executes

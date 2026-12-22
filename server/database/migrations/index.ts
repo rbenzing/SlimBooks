@@ -22,6 +22,7 @@ import { up as migration018 } from './018_repair_escaped_text.js';
 import { up as migration019 } from './019_add_payment_refunded_date.js';
 import { up as migration020 } from './020_settle_covered_invoices.js';
 import { up as migration021 } from './021_add_invoice_billed_to.js';
+import { up as migration022 } from './022_report_unstored_receipts.js';
 
 export interface Migration {
   id: string;
@@ -155,6 +156,12 @@ const migrations: Migration[] = [
     name: 'add_invoice_billed_to',
     up: migration021,
     // A new column, as 019.
+    repairsData: true
+  },
+  {
+    id: '022',
+    name: 'report_unstored_receipts',
+    up: migration022,
     repairsData: true
   }
 ];

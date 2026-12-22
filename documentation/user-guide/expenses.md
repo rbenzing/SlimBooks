@@ -18,6 +18,16 @@ What you spend, categorised, so the profit & loss report has a cost side.
 The payee field is **vendor** everywhere — in the interface, in exports and in
 the API. Never "merchant".
 
+## Receipts
+
+Attach one or more JPEG, PNG or PDF files to an expense, up to 10 MB each. An
+iPhone photo copied to a computer may be HEIC; save it as JPEG first.
+
+Receipts are stored in the database and can only be downloaded by someone who
+is signed in. Once an expense is **approved** or **reimbursed**, receipts can be
+added to it but not removed, and the expense cannot be deleted while it has any.
+Changing the status back is recorded in the audit trail.
+
 ## Categories
 
 | |

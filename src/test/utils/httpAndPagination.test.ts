@@ -113,6 +113,13 @@ describe('authenticatedFetch', () => {
     expect(String(fetchMock.mock.calls[0][0])).toBe('https://other.test/api/x');
   });
 
+  it('leaves the content type of a file upload to the browser', async () => {
+    await authenticatedFetch('/api/expenses/1/receipts', { method: 'POST', body: new FormData() });
+
+    expect(headersOf()).not.toHaveProperty('Content-Type');
+    expect(headersOf().Authorization).toBeDefined();
+  });
+
   it('lets the caller override a header', async () => {
     await authenticatedFetch('/api/x', { headers: { 'Content-Type': 'text/csv' } });
 

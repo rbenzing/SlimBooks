@@ -43,9 +43,14 @@ backups work under `DB_DRIVER=mysql` as well as SQLite**, and restoring one is
 just `npm run db:import`. Files are written `0600`, because a dump contains
 every password hash, the Stripe secret key and the SMTP password.
 
-A scheduled backup captures the database only. Under `STORAGE_DRIVER=disk`,
-`UPLOAD_DIR` is still yours to back up; under `STORAGE_DRIVER=database` the
-logos are inside the dump already.
+Expense receipts are written to a `receipts/` folder inside `BACKUP_DIR`, one
+file each, shared by every dump there. **Copy the folder along with the dump**:
+a dump cannot be restored without it. Retention deletes old dumps, never
+receipt files.
+
+Otherwise a scheduled backup captures the database only. Under
+`STORAGE_DRIVER=disk`, `UPLOAD_DIR` is still yours to back up; under
+`STORAGE_DRIVER=database` the logos are inside the dump already.
 
 > **These variables did nothing before 3.0.0.** They were documented, and the
 > code that read them had no callers. If you set `BACKUP_ENABLED=true` on an
@@ -117,7 +122,10 @@ npm run db:import -- backup.json
 This writes a dialect-neutral JSON dump and loads it into whichever backend
 `DB_DRIVER` currently names.
 
-Four things to know:
+Five things to know:
+
+- **Receipts travel beside the dump**, in a `receipts/` folder next to the file
+  you name. Move the two together; the import checks every file.
 
 - **`TRANSFER_VERSION` is 2.** A dump of any other version is refused rather
   than partially applied. A dump taken with 2.1.x will not import into 2.2.0.

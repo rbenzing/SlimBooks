@@ -54,6 +54,12 @@ Edit one and set its refund date to show the receipt and the refund.
 Only drafts can be deleted; issued invoices are cancelled. Invoices with money
 against them are locked.
 
+Earlier versions never saved receipt files. The boot log lists the expenses
+that were marked as having one; attach each again. Behind a reverse proxy, allow
+request bodies of at least 11 MB (`client_max_body_size` in nginx, which
+defaults to 1 MB). On MariaDB or MySQL, `max_allowed_packet` must be at least
+16 MB.
+
 Sent invoices past their due date turn overdue shortly after the first boot.
 Issued invoices now keep the client details they had when the client is next
 edited. A client you renamed or moved before upgrading already shows the new

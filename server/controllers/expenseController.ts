@@ -211,7 +211,7 @@ export const deleteExpense = asyncHandler(async (req: Request, res: Response): P
     if (errorMessage === 'Expense not found') {
       throw new NotFoundError('Expense');
     }
-    throw new AppError(errorMessage, 500);
+    throw new AppError(errorMessage, errorMessage.includes('has receipts') ? 409 : 500);
   }
 });
 

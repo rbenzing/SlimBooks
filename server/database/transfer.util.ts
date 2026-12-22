@@ -9,6 +9,10 @@
 // tables already exist, built by createTables() or the MySQL baseline, so this
 // carries rows and nothing else.
 
+import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { IDatabase, SQLParameter } from '../types/database.types.js';
 import { tableSchemas } from './schemas/tables.schema.js';
 
@@ -88,14 +92,70 @@ const encodeValue = (value: unknown): unknown =>
 const decodeValue = (value: unknown): SQLParameter =>
   isBinaryMarker(value) ? Buffer.from(value.$binary, 'base64') : (value as SQLParameter);
 
-export const exportDatabase = async (db: IDatabase, now: string): Promise<TransferDump> => {
+/**
+ * Receipts are written beside the dump, not into it: a dump is one JSON string,
+ * and a few hundred photographs would pass the longest string Node can build.
+ * A file is named by the hash of its contents, so it is written once however
+ * many backups refer to it, and can be checked on the way back.
+ */
+const RECEIPTS = 'expense_receipts';
+
+interface FileValue {
+  $file: string;
+}
+
+const isFileMarker = (value: unknown): value is FileValue =>
+  typeof value === 'object' && value !== null && typeof (value as FileValue).$file === 'string';
+
+const exportReceipts = async (
+  db: IDatabase,
+  filesDir: string | undefined
+): Promise<Array<Record<string, unknown>>> => {
+  const rows = await db.getMany<{ id: number; sha256: string }>(
+    `SELECT id, expense_id, filename, content_type, size, sha256, created_at FROM ${RECEIPTS}`
+  );
+  if (rows.length === 0) return [];
+  if (filesDir === undefined) throw new Error('A directory is needed to export receipt files');
+
+  await mkdir(filesDir, { recursive: true });
+  for (const { id, sha256 } of rows) {
+    const path = join(filesDir, sha256);
+    if (existsSync(path)) continue;
+
+    // One at a time: together they need not fit in memory.
+    const stored = await db.getOne<{ data: Buffer }>(`SELECT data FROM ${RECEIPTS} WHERE id = ?`, [id]);
+    await writeFile(`${path}.tmp`, Buffer.from(stored!.data), { mode: 0o600 });
+    await rename(`${path}.tmp`, path);
+  }
+
+  return rows.map(row => ({ ...row, data: { $file: row.sha256 } }));
+};
+
+const readReceipt = async (name: string, filesDir: string | undefined): Promise<Buffer> => {
+  const data = /^[0-9a-f]{64}$/.test(name) && filesDir !== undefined
+    ? await readFile(join(filesDir, name)).catch(() => undefined)
+    : undefined;
+
+  if (!data || createHash('sha256').update(data).digest('hex') !== name) {
+    throw new Error(`Receipt file ${name} is missing or altered in ${filesDir ?? '(no directory)'}`);
+  }
+  return data;
+};
+
+export const exportDatabase = async (
+  db: IDatabase,
+  now: string,
+  filesDir?: string
+): Promise<TransferDump> => {
   const tables: TransferTable[] = [];
 
   for (const name of transferTables()) {
     if (EXCLUDED.has(name)) continue;
     if (!(await db.tableExists(name))) continue;
 
-    const rows = await db.getMany<Record<string, unknown>>(`SELECT * FROM ${name}`);
+    const rows = name === RECEIPTS
+      ? await exportReceipts(db, filesDir)
+      : await db.getMany<Record<string, unknown>>(`SELECT * FROM ${name}`);
 
     tables.push({
       name,
@@ -126,6 +186,7 @@ const BUSINESS_TABLES: readonly string[] = [
   'invoice_items',
   'payments',
   'expenses',
+  'expense_receipts',
   'reports',
   'recurring_invoice_templates'
 ];
@@ -138,7 +199,11 @@ const BUSINESS_TABLES: readonly string[] = [
  * keys would silently attach to the wrong parents, which nobody would notice
  * until an invoice showed the wrong customer.
  */
-export const importDatabase = async (db: IDatabase, dump: TransferDump): Promise<number> => {
+export const importDatabase = async (
+  db: IDatabase,
+  dump: TransferDump,
+  filesDir?: string
+): Promise<number> => {
   if (dump.version !== TRANSFER_VERSION) {
     throw new Error(
       `Dump is format version ${dump.version}; this build reads version ${TRANSFER_VERSION}.`
@@ -193,7 +258,12 @@ export const importDatabase = async (db: IDatabase, dump: TransferDump): Promise
 
           await db.executeQuery(
             `INSERT INTO ${table.name} (${columnList}) VALUES (${placeholders})`,
-            columns.map(column => decodeValue(row[column]))
+            await Promise.all(columns.map(async column => {
+              const value = row[column];
+              return isFileMarker(value)
+                ? await readReceipt(value.$file, filesDir) as unknown as SQLParameter
+                : decodeValue(value);
+            }))
           );
 
           written++;

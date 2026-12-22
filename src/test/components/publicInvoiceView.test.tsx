@@ -59,8 +59,9 @@ describe('PublicInvoiceView', () => {
       </MemoryRouter>
     );
 
-    const total = await screen.findByText('Total:');
-    await waitFor(() => expect(total.parentElement).toHaveTextContent('$115.00'));
+    // Long waits: the first render of a full run can take over a second.
+    const total = await screen.findByText('Total:', {}, { timeout: 5000 });
+    await waitFor(() => expect(total.parentElement).toHaveTextContent('$115.00'), { timeout: 5000 });
     expect(screen.getByText('Subtotal:').parentElement).toHaveTextContent('$100.00');
   });
 });

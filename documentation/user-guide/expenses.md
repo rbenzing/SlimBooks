@@ -30,23 +30,42 @@ Changing the status back is recorded in the audit trail.
 
 ## Categories
 
-| |
-|---|
-| Office Supplies |
-| Travel |
-| Meals & Entertainment |
-| Marketing |
-| Software & Subscriptions |
-| Equipment |
-| Professional Services |
-| Utilities |
-| Rent |
-| Insurance |
-| Other |
+Each category belongs to a line of **Schedule C**, the return a US sole
+proprietor files. The form shows the line under the category as you choose it.
+The numbers are from the 2026 form.
 
-Categories drive the expense report's grouping, so a consistent choice is worth
-more than a precise one. "Other" is a fine answer; it is only unhelpful when
-half of everything ends up there.
+| Category | Schedule C line |
+|---|---|
+| Marketing | 8, Advertising |
+| Car & Truck | 9 (actual costs or the mileage rate, not both) |
+| Commissions & Fees | 10 |
+| Contract Labor | 11 |
+| Insurance | 15 (not your own health insurance) |
+| Interest | 16c (mortgage and vehicle loans are 16a and 16b) |
+| Professional Services | 17 |
+| Office Supplies | 18, Office expense |
+| Equipment Rental | 20a |
+| Rent | 20b |
+| Repairs & Maintenance | 21 |
+| Supplies | 22 (materials used up in the work) |
+| Taxes & Licenses | 23 |
+| Travel | 24a |
+| Meals | 24b, **50% deductible** |
+| Utilities | 25 |
+| Wages | 26 |
+| Software & Subscriptions | 27b, Other expenses |
+| Other | 27b |
+| Entertainment | **Not deductible** |
+| Equipment | Your preparer decides: depreciate (line 13) or deduct |
+
+This is record-keeping, not tax advice. Confirm the treatment with whoever
+prepares your return.
+
+Expenses recorded as **Meals & Entertainment** by an earlier version have no
+line, because only the meals part is deductible. Filter by that category and
+change each to Meals or Entertainment. A category brought in by an import that
+is not in this list has no line either. A blank category imports as **Other**,
+so check what landed there.
 
 ## Statuses
 

@@ -11,7 +11,7 @@ vi.mock('@/utils/api', () => ({ authenticatedFetch, apiPost, apiPut, apiDelete, 
 vi.mock('@/services/sqlite.svc', () => ({ sqliteService: { isReady: () => false, getSetting: vi.fn() } }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: toastError } }));
 vi.mock('@/hooks/useFiscalSettings.hook', () => ({ useFiscalSettings: () => ({ fiscalYearStartMonth: 1 }) }));
-vi.mock('@/hooks/useRememberedPeriod.hook', () => ({ useRememberedPeriod: () => ['all-time', undefined, vi.fn()] }));
+vi.mock('@/hooks/useRememberedPeriod.hook', () => ({ useRememberedPeriod: () => ['this_year', undefined, vi.fn()] }));
 
 import { ExpenseForm } from '@/components/expenses/ExpenseForm';
 import { ExpenseManagement } from '@/components/ExpenseManagement';

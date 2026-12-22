@@ -42,6 +42,7 @@ Upgrade instructions live in
   received against the invoice changes.
 - A recurring invoice caught up late is issued on the date of its period.
 - Editing an invoice keeps the tax and shipping it was issued with.
+- A sent invoice is marked overdue the day after it is due.
 
 ### Added
 
@@ -73,6 +74,10 @@ Upgrade instructions live in
 - Report, dashboard and list totals counted drafts, cancellations, rejected
   expenses and payments that never arrived.
 - Impossible dates such as 30 February were accepted.
+- Renaming or moving a client rewrote the invoices already issued to them.
+- The public invoice page and its PDF counted tax and shipping twice on an
+  invoice without line items.
+- Nothing marked an invoice overdue.
 - A Stripe payment could not be edited, so could not be marked refunded.
 - The invoice editor reported success when the server had refused the change.
 

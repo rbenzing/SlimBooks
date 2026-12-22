@@ -58,6 +58,12 @@ export const PublicInvoiceView: React.FC = () => {
           setCompanyLogo(invoiceRecord.companySettings.brandingImage);
         }
 
+        // A placeholder line stands for the goods alone: tax and shipping are
+        // listed, and added, below it.
+        const fallbackAmount = invoiceRecord.total_amount
+          ? invoiceRecord.total_amount - (invoiceRecord.tax_amount || 0) - (invoiceRecord.shipping_amount || 0)
+          : invoiceRecord.amount || 0;
+
         // Parse line items
         if (invoiceRecord.line_items) {
           try {
@@ -65,20 +71,17 @@ export const PublicInvoiceView: React.FC = () => {
             if (parsedLineItems.length > 0) {
               setLineItems(parsedLineItems);
             } else {
-              const fallbackAmount = invoiceRecord.total_amount || invoiceRecord.amount || 0;
               setLineItems([
                 { id: 1, description: invoiceRecord.description || '', quantity: 1, unit_price: fallbackAmount, total: fallbackAmount }
               ]);
             }
           } catch {
-            const fallbackAmount = invoiceRecord.total_amount || invoiceRecord.amount || 0;
             setLineItems([
               { id: 1, description: invoiceRecord.description || '', quantity: 1, unit_price: fallbackAmount, total: fallbackAmount }
             ]);
           }
         } else {
           // Fallback: create line item from invoice amount if no line_items data
-          const fallbackAmount = invoiceRecord.total_amount || invoiceRecord.amount || 0;
           setLineItems([
             { id: 1, description: invoiceRecord.description || 'Invoice', quantity: 1, unit_price: fallbackAmount, total: fallbackAmount }
           ]);

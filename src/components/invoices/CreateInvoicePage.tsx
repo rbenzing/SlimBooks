@@ -461,7 +461,8 @@ export const CreateInvoicePage: React.FC<CreateInvoicePageProps> = ({ editingInv
 
               {(() => {
                 const hasClientEmail = selectedClient?.email && selectedClient.email.trim() !== '';
-                const isInvoiceAlreadySent = editingInvoice?.status === 'sent';
+                const isInvoiceAlreadySent =
+                  editingInvoice?.status === 'sent' || editingInvoice?.status === 'overdue';
                 const canSendEmails = emailConfig?.canSendEmails ?? false;
 
                 // Show send button only if:

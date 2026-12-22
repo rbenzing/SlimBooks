@@ -56,6 +56,8 @@ const { errorHandler } = await import('../middleware/index.js');
 const { auditService } = await import('./AuditService.js');
 const { activeDatabase } = await import('../database/index.js');
 const { applyDataRepairsAndMarkMigrationsApplied } = await import('../database/migrations/index.js');
+const { markOverdueInvoices } = await import('./invoiceSettlement.util.js');
+const { utcCalendarDay } = await import('../utils/utcTime.util.js');
 
 const mysqlUrl = process.env.TEST_MYSQL_URL;
 const backends = mysqlUrl ? ['sqlite', 'mysql'] : ['sqlite'];
@@ -200,6 +202,150 @@ describe.each(backends)('bookkeeping on %s', backend => {
       client_id: await aClient(), amount: 100, tax_amount: 10, total_amount: 110,
       status: 'sent', issue_date: '2026-02-01', due_date: '2099-01-01', ...over
     } as never);
+
+  describe('an issued invoice keeps the details it was billed to', () => {
+    const before = {
+      name: 'Acme Ltd', company: 'Acme Holdings', email: 'old@acme.test', phone: '555-0100',
+      address: '1 Old Road', city: 'Leeds', state: 'WY', zipCode: '11111', country: 'UK'
+    };
+    const after = {
+      name: 'Acme Group', company: 'Acme Plc', phone: '555-0199',
+      address: '9 New Street', city: 'York', state: 'NY', zipCode: '22222', country: 'US'
+    };
+    const billedBefore = {
+      client_name: 'Acme Ltd', client_company: 'Acme Holdings', client_phone: '555-0100',
+      client_address: '1 Old Road', client_city: 'Leeds', client_state: 'WY', client_zip: '11111',
+      client_country: 'UK'
+    };
+    const billedAfter = {
+      client_name: 'Acme Group', client_company: 'Acme Plc', client_phone: '555-0199',
+      client_address: '9 New Street', client_city: 'York', client_state: 'NY', client_zip: '22222',
+      client_country: 'US'
+    };
+
+    const issue = async (clientId: number, status = 'sent') =>
+      invoiceService.createInvoice({ client_id: clientId, amount: 100, status, due_date: '2099-01-01' } as never);
+
+    it('when the client is later renamed and moved', async () => {
+      const client = await clientService.createClient(before);
+      const id = await issue(client);
+
+      await clientService.updateClient(client, after);
+
+      expect(await invoiceService.getInvoiceById(id)).toMatchObject(billedBefore);
+      expect((await invoiceService.getAllInvoices()).invoices[0]!.client_name).toBe('Acme Ltd');
+      expect(await invoiceService.getRecentInvoices(1)).toMatchObject([{ client_name: 'Acme Ltd' }]);
+      expect(await invoiceService.getInvoicesByClientId(client)).toMatchObject([{ client_name: 'Acme Ltd' }]);
+    });
+
+    it('on the page the client is sent, which carries no internal copy', async () => {
+      const client = await clientService.createClient(before);
+      const id = await issue(client);
+      await clientService.updateClient(client, after);
+      const { token } = await invoiceService.generatePublicInvoiceToken(id, 'http://books.test');
+
+      const shown = await invoiceService.getPublicInvoiceById(id, token);
+
+      expect(shown).toMatchObject(billedBefore);
+      expect(shown).not.toHaveProperty('billed_to');
+    });
+
+    it('while a draft follows the client', async () => {
+      const client = await clientService.createClient(before);
+      const id = await issue(client, 'draft');
+
+      await clientService.updateClient(client, after);
+
+      expect(await invoiceService.getInvoiceById(id)).toMatchObject(billedAfter);
+    });
+
+    it('through a second change, while a newer invoice takes the newer details', async () => {
+      const client = await clientService.createClient(before);
+      const first = await issue(client);
+      await clientService.updateClient(client, after);
+      const second = await issue(client);
+
+      await clientService.updateClient(client, { name: 'Acme Again', address: '3 Third Way' });
+
+      expect(await invoiceService.getInvoiceById(first)).toMatchObject(billedBefore);
+      expect(await invoiceService.getInvoiceById(second)).toMatchObject(billedAfter);
+    });
+
+    it('but is still emailed at the client\'s current address', async () => {
+      const client = await clientService.createClient(before);
+      const id = await issue(client);
+
+      await clientService.updateClient(client, { email: 'new@acme.test' });
+
+      expect((await invoiceService.getInvoiceById(id))!.client_email).toBe('new@acme.test');
+    });
+
+    it('until it is saved again while nothing has been paid on it', async () => {
+      const client = await clientService.createClient(before);
+      const id = await issue(client);
+      await clientService.updateClient(client, after);
+
+      await invoiceService.updateInvoice(id, { client_id: client, notes: 'corrected' });
+
+      expect(await invoiceService.getInvoiceById(id)).toMatchObject(billedAfter);
+    });
+
+    it('for good once money is recorded against it', async () => {
+      const client = await clientService.createClient(before);
+      const id = await issue(client);
+      await money(id, 40);
+      await clientService.updateClient(client, after);
+
+      await invoiceService.updateInvoice(id, { client_id: client, notes: 'thanks' });
+
+      expect(await invoiceService.getInvoiceById(id)).toMatchObject(billedBefore);
+    });
+  });
+
+  describe('overdue invoices', () => {
+    const status = async (id: number) => (await invoiceRow(id))!.status;
+    const today = () => utcCalendarDay(new Date());
+
+    it('marks a sent invoice the day after it was due', async () => {
+      const late = await bill({ due_date: '2026-01-01' });
+      const dueToday = await bill({ due_date: today() });
+
+      await markOverdueInvoices();
+
+      expect([await status(late), await status(dueToday)]).toEqual(['overdue', 'sent']);
+    });
+
+    it('leaves drafts, paid and cancelled invoices alone', async () => {
+      const draft = await bill({ due_date: '2026-01-01', status: 'draft' });
+      const settled = await bill({ due_date: '2026-01-01' });
+      await money(settled, 110);
+      const cancelled = await bill({ due_date: '2026-01-01', status: 'cancelled' });
+
+      await markOverdueInvoices();
+
+      expect([await status(draft), await status(settled), await status(cancelled)])
+        .toEqual(['draft', 'paid', 'cancelled']);
+    });
+
+    it('takes the mark off when the due date is moved out', async () => {
+      const id = await bill({ due_date: '2026-01-01' });
+      await markOverdueInvoices();
+
+      await invoiceService.updateInvoice(id, { due_date: '2099-01-01' });
+      await markOverdueInvoices();
+
+      expect(await status(id)).toBe('sent');
+    });
+
+    it('stays overdue when it is sent again', async () => {
+      const id = await bill({ due_date: '2026-01-01' });
+      await markOverdueInvoices();
+
+      await invoiceService.markInvoiceAsSent(id);
+
+      expect(await status(id)).toBe('overdue');
+    });
+  });
 
   describe('invoice status follows the money', () => {
     it('keeps the day it was settled when more money arrives', async () => {

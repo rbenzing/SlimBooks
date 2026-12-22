@@ -21,6 +21,7 @@ import { up as migration017 } from './017_add_audit_log.js';
 import { up as migration018 } from './018_repair_escaped_text.js';
 import { up as migration019 } from './019_add_payment_refunded_date.js';
 import { up as migration020 } from './020_settle_covered_invoices.js';
+import { up as migration021 } from './021_add_invoice_billed_to.js';
 
 export interface Migration {
   id: string;
@@ -147,6 +148,13 @@ const migrations: Migration[] = [
     id: '020',
     name: 'settle_covered_invoices',
     up: migration020,
+    repairsData: true
+  },
+  {
+    id: '021',
+    name: 'add_invoice_billed_to',
+    up: migration021,
+    // A new column, as 019.
     repairsData: true
   }
 ];

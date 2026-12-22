@@ -531,7 +531,7 @@ export const EditInvoicePage = () => {
   const permissions = getStatusPermissions();
   const hasClientEmail = !!(selectedClient?.email && selectedClient.email.trim());
   const canSendEmails = emailConfig?.canSendEmails ?? false;
-  const isAlreadySent = invoice.status === 'sent';
+  const isAlreadySent = invoice.status === 'sent' || invoice.status === 'overdue';
   const shouldShowSend =
     permissions.canSend && hasClientEmail && canSendEmails && !isAlreadySent;
 

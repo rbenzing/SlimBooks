@@ -40,8 +40,9 @@ Numbering is configured in Settings.
 | `cancelled` | Withdrawn |
 | `refunded` | Paid, then refunded |
 
-**Overdue** is derived from the due date rather than set by hand. There is a
-dedicated overdue view for chasing.
+**Overdue** follows the due date: a sent invoice turns overdue the day after it
+is due (by UTC), and returns to sent if you move the date out. The check runs
+every hour.
 
 Marking an invoice sent and marking it paid are separate actions — recording a
 payment is covered in [payments](payments.md).

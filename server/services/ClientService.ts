@@ -2,6 +2,7 @@
 // Handles all client-related business logic and database operations
 
 import { databaseService } from '../core/DatabaseService.js';
+import { keepBilledClient } from './billedClient.util.js';
 import { type Client, type ServiceOptions } from '../types/index.js';
 import { utcNow, utcTimestampDaysAgo } from '../utils/utcTime.util.js';
 import { isValidEmail } from '../utils/email.util.js';
@@ -193,8 +194,11 @@ export class ClientService {
       throw new Error('No valid fields to update');
     }
 
-    const success = await databaseService.updateRecord('clients', id, updateData);
-    return success ? 1 : 0;
+    return databaseService.withTransaction(async () => {
+      await keepBilledClient(existingClient);
+      const success = await databaseService.updateRecord('clients', id, updateData);
+      return success ? 1 : 0;
+    });
   }
 
   /**

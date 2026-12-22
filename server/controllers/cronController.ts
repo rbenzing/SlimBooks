@@ -3,6 +3,7 @@
 
 import { type Request, type Response } from 'express';
 import { recurringInvoiceProcessorService } from '../services/RecurringInvoiceProcessorService.js';
+import { markOverdueInvoices } from '../services/invoiceSettlement.util.js';
 import { asyncHandler } from '../middleware/index.js';
 
 /**
@@ -11,6 +12,8 @@ import { asyncHandler } from '../middleware/index.js';
  */
 export const processRecurringInvoicesCron = asyncHandler(async (req: Request, res: Response): Promise<void> => {
   console.log('Cron job triggered: Processing recurring invoices');
+  // An external scheduler replaces the in-process one, overdue marking included.
+  await markOverdueInvoices();
   
   try {
     const result = await recurringInvoiceProcessorService.processAllDueTemplates();

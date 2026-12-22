@@ -9,8 +9,15 @@
 // processor depends on is gone with no error anywhere. AsyncLocalStorage
 // carries the pinned connection through the callback without changing a single
 // signature.
+//
+// InnoDB resolves a deadlock by rolling one side back and expecting it to be run
+// again, which concurrent requests reach in ordinary use: two saves of the same
+// settings, or two callers creating the same counter. So a deadlocked statement,
+// or the whole transaction around it, is repeated here. A transaction callback
+// can therefore run more than once and must only do database work.
 
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { setTimeout as sleep } from 'node:timers/promises';
 import mysql from 'mysql2/promise';
 import type {
   DatabaseConfig,
@@ -24,6 +31,26 @@ import type { SqlDialect } from './dialect.types.js';
 import { mysqlDialect } from './dialects/mysql.dialect.js';
 
 type Executor = mysql.Pool | mysql.PoolConnection;
+
+const DEADLOCK_ATTEMPTS = 5;
+
+/** ER_LOCK_DEADLOCK, however many layers have wrapped it. */
+const isDeadlock = (error: unknown): boolean =>
+  error instanceof Error && ((error as { errno?: number }).errno === 1213 || isDeadlock(error.cause));
+
+const retryingDeadlocks = async <T>(run: () => Promise<T>): Promise<T> => {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await run();
+    } catch (error) {
+      if (attempt === DEADLOCK_ATTEMPTS || !isDeadlock(error)) throw error;
+
+      console.warn(`Database deadlock, retrying (attempt ${attempt} of ${DEADLOCK_ATTEMPTS})`);
+      // Uneven, so the two sides do not collide again in step.
+      await sleep(Math.random() * 20 * attempt);
+    }
+  }
+};
 
 export class MySQLDatabase implements IDatabase {
   readonly dialect: SqlDialect = mysqlDialect;
@@ -110,7 +137,10 @@ export class MySQLDatabase implements IDatabase {
   async executeQuery(query: string, params: unknown[] = []): Promise<QueryResult> {
     try {
       this.queryCount++;
-      const [result] = await this.executor().query(query, params);
+      const run = () => this.executor().query(query, params);
+      // Inside a transaction the rollback took the earlier statements too, so
+      // only transaction() can repeat it.
+      const [result] = await (this.pinned.getStore() === undefined ? retryingDeadlocks(run) : run());
       const header = result as mysql.ResultSetHeader;
 
       return {
@@ -190,6 +220,12 @@ export class MySQLDatabase implements IDatabase {
     if (this.pool === null) throw new Error('Database not connected');
 
     if (this.pinned.getStore() !== undefined) return callback();
+
+    return retryingDeadlocks(() => this.attemptTransaction(callback));
+  }
+
+  private async attemptTransaction<T>(callback: TransactionCallback<T>): Promise<T> {
+    if (this.pool === null) throw new Error('Database not connected');
 
     const connection = await this.pool.getConnection();
 

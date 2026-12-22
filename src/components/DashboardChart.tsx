@@ -4,6 +4,7 @@ import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContai
 import { themeClasses } from '@/utils/themeUtils.util';
 import { parseDisplayDate } from '@/utils/formatting/date.util';
 import { toCalendarDay, type DateRangePeriod } from '@/utils/data';
+import { invoiceRevenue } from '@/utils/business/invoice.util';
 import { type DateRange, type Invoice } from '@/types';
 
 interface DashboardChartProps {
@@ -33,7 +34,7 @@ export const buildMonthlyRevenueSeries = (
   invoices.forEach(invoice => {
     const date = parseDisplayDate(invoice.issue_date);
     const monthKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
-    monthlyData[monthKey] = (monthlyData[monthKey] || 0) + invoice.total_amount;
+    monthlyData[monthKey] = (monthlyData[monthKey] || 0) + invoiceRevenue(invoice);
   });
 
   const months: { period: string; revenue: number }[] = [];
@@ -87,7 +88,7 @@ const DashboardChart: React.FC<DashboardChartProps> = ({ invoices, title = "Reve
     invoices.forEach(invoice => {
       const date = parseDisplayDate(invoice.issue_date);
       const dayKey = toCalendarDay(date);
-      dailyData[dayKey] = (dailyData[dayKey] || 0) + invoice.total_amount;
+      dailyData[dayKey] = (dailyData[dayKey] || 0) + invoiceRevenue(invoice);
     });
 
     const last7Days = [];
@@ -116,7 +117,7 @@ const DashboardChart: React.FC<DashboardChartProps> = ({ invoices, title = "Reve
     invoices.forEach(invoice => {
       const date = parseDisplayDate(invoice.issue_date);
       const dayKey = toCalendarDay(date);
-      dailyData[dayKey] = (dailyData[dayKey] || 0) + invoice.total_amount;
+      dailyData[dayKey] = (dailyData[dayKey] || 0) + invoiceRevenue(invoice);
     });
 
     const currentDate = new Date();
@@ -147,7 +148,7 @@ const DashboardChart: React.FC<DashboardChartProps> = ({ invoices, title = "Reve
     invoices.forEach(invoice => {
       const date = parseDisplayDate(invoice.issue_date);
       const dayKey = toCalendarDay(date);
-      dailyData[dayKey] = (dailyData[dayKey] || 0) + invoice.total_amount;
+      dailyData[dayKey] = (dailyData[dayKey] || 0) + invoiceRevenue(invoice);
     });
 
     const currentDate = new Date();

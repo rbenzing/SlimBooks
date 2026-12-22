@@ -3,7 +3,7 @@
 
 import { databaseService } from '../core/DatabaseService.js';
 import { buildPeriodBuckets, periodKeyFor } from '../utils/reportPeriods.util.js';
-import { isBillable } from '../utils/invoiceRules.util.js';
+import { isBillable, revenueOf } from '../utils/invoiceRules.util.js';
 import { utcDayEnd, utcDayStart, utcNow } from '../utils/utcTime.util.js';
 import {
   type Client,
@@ -75,23 +75,46 @@ interface RevenueEntry {
   amount: number;
 }
 
+interface PaymentRow {
+  date: string;
+  amount: number;
+  net: number | null;
+  tax: number | null;
+  gross: number | null;
+}
+
+/** A payment's share of revenue: the invoice's sales tax comes out in proportion. */
+const earned = ({ date, amount, net, tax, gross }: PaymentRow): RevenueEntry => {
+  const total = toNumber(gross);
+  const share = total > 0 ? revenueOf({ amount: net, tax_amount: tax, total_amount: total }) / total : 1;
+  return { date, amount: toNumber(amount) * share };
+};
+
+const PAYMENT_ROWS = `
+  SELECT p.amount, i.amount as net, i.tax_amount as tax, i.total_amount as gross`;
+const FROM_PAYMENTS = 'FROM payments p LEFT JOIN invoices i ON p.invoice_id = i.id';
+
 /**
- * Money received between two days, without the tax and shipping it carried.
+ * Money received between two days, without the sales tax it carried. A refund
+ * counts against the day it went back, not the day the money arrived.
  *
  * An invoice recorded as paid with no payment row behind it, as books kept
  * before payments settled invoices can be, counts on the day it was paid.
  */
 const cashEntries = async (startDate: string, endDate: string): Promise<RevenueEntry[]> => {
-  const [payments, unrecorded] = await Promise.all([
-    databaseService.getMany<{ date: string; amount: number; net: number | null; gross: number | null }>(`
-      SELECT p.date, p.amount, i.amount as net, i.total_amount as gross
-      FROM payments p
-      LEFT JOIN invoices i ON p.invoice_id = i.id
-      WHERE p.status = 'received' AND p.deleted_at IS NULL
-      AND p.date >= ? AND p.date <= ?
+  const [receipts, refunds, unrecorded] = await Promise.all([
+    databaseService.getMany<PaymentRow>(`
+      ${PAYMENT_ROWS}, p.date as date ${FROM_PAYMENTS}
+      WHERE (p.status = 'received' OR (p.status = 'refunded' AND p.refunded_date IS NOT NULL))
+      AND p.deleted_at IS NULL AND p.date >= ? AND p.date <= ?
     `, [startDate, endDate]),
-    databaseService.getMany<RevenueEntry>(`
-      SELECT COALESCE(i.paid_date, i.issue_date) as date, i.amount
+    databaseService.getMany<PaymentRow>(`
+      ${PAYMENT_ROWS}, p.refunded_date as date ${FROM_PAYMENTS}
+      WHERE p.status = 'refunded' AND p.deleted_at IS NULL
+      AND p.refunded_date >= ? AND p.refunded_date <= ?
+    `, [startDate, endDate]),
+    databaseService.getMany<PaymentRow & RevenueEntry>(`
+      SELECT COALESCE(i.paid_date, i.issue_date) as date, i.amount, i.tax_amount as tax, i.total_amount as gross
       FROM invoices i
       WHERE i.status = 'paid' AND i.deleted_at IS NULL
       AND COALESCE(i.paid_date, i.issue_date) >= ? AND COALESCE(i.paid_date, i.issue_date) <= ?
@@ -100,11 +123,12 @@ const cashEntries = async (startDate: string, endDate: string): Promise<RevenueE
   ]);
 
   return [
-    ...payments.map(({ date, amount, net, gross }) => ({
+    ...receipts.map(earned),
+    ...refunds.map(earned).map(({ date, amount }) => ({ date, amount: -amount })),
+    ...unrecorded.map(({ date, amount, tax, gross }) => ({
       date,
-      amount: toNumber(amount) * (toNumber(gross) > 0 ? toNumber(net) / toNumber(gross) : 1)
-    })),
-    ...unrecorded.map(({ date, amount }) => ({ date, amount: toNumber(amount) }))
+      amount: revenueOf({ amount, tax_amount: tax, total_amount: gross })
+    }))
   ];
 };
 
@@ -356,14 +380,14 @@ export class ReportService {
     // Calculate revenue
     const paidRevenue = invoices
       .filter((inv) => inv.status === 'paid')
-      .reduce((sum: number, inv) => sum + toNumber(inv.amount), 0);
+      .reduce((sum: number, inv) => sum + revenueOf(inv), 0);
     const pendingRevenue = invoices
       .filter((inv) => inv.status !== 'paid')
-      .reduce((sum: number, inv) => sum + toNumber(inv.amount), 0);
+      .reduce((sum: number, inv) => sum + revenueOf(inv), 0);
 
     const entries: RevenueEntry[] = accountingMethod === 'cash'
       ? await cashEntries(startDate, endDate)
-      : invoices.map(inv => ({ date: inv.issue_date, amount: toNumber(inv.amount) }));
+      : invoices.map(inv => ({ date: inv.issue_date, amount: revenueOf(inv) }));
 
     const recognizedRevenue = toCents(entries.reduce((sum, entry) => sum + entry.amount, 0));
 
@@ -491,7 +515,7 @@ export class ReportService {
 
     const invoicesByStatus = invoices.reduce((acc: Record<string, number>, inv) => {
       const status = inv.status || 'draft';
-      acc[status] = (acc[status] || 0) + toNumber(inv.amount);
+      acc[status] = (acc[status] || 0) + revenueOf(inv);
       return acc;
     }, {});
 
@@ -499,20 +523,20 @@ export class ReportService {
 
     const invoicesByClient = billed.reduce((acc: Record<string, number>, inv) => {
       const clientName = inv.client_name || 'Unknown Client';
-      acc[clientName] = (acc[clientName] || 0) + toNumber(inv.amount);
+      acc[clientName] = (acc[clientName] || 0) + revenueOf(inv);
       return acc;
     }, {});
 
-    const totalAmount = billed.reduce((sum: number, inv) => sum + toNumber(inv.amount), 0);
+    const totalAmount = billed.reduce((sum: number, inv) => sum + revenueOf(inv), 0);
     const paidAmount = billed
       .filter((inv) => inv.status === 'paid')
-      .reduce((sum: number, inv) => sum + toNumber(inv.amount), 0);
+      .reduce((sum: number, inv) => sum + revenueOf(inv), 0);
     const pendingAmount = billed
       .filter((inv) => inv.status !== 'paid')
-      .reduce((sum: number, inv) => sum + toNumber(inv.amount), 0);
+      .reduce((sum: number, inv) => sum + revenueOf(inv), 0);
     const overdueAmount = invoices
       .filter((inv) => inv.status === 'overdue')
-      .reduce((sum: number, inv) => sum + toNumber(inv.amount), 0);
+      .reduce((sum: number, inv) => sum + revenueOf(inv), 0);
 
     return {
       invoices,
@@ -562,16 +586,16 @@ export class ReportService {
       const clientInvoices = invoices.filter(
         (inv) => inv.client_id === client.id && isBillable(inv.status)
       );
-      const totalRevenue = clientInvoices.reduce((sum: number, inv) => sum + toNumber(inv.amount), 0);
+      const totalRevenue = clientInvoices.reduce((sum: number, inv) => sum + revenueOf(inv), 0);
       const paidRevenue = clientInvoices
         .filter((inv) => inv.status === 'paid')
-        .reduce((sum: number, inv) => sum + toNumber(inv.amount), 0);
+        .reduce((sum: number, inv) => sum + revenueOf(inv), 0);
       const pendingRevenue = clientInvoices
         .filter((inv) => inv.status !== 'paid')
-        .reduce((sum: number, inv) => sum + toNumber(inv.amount), 0);
+        .reduce((sum: number, inv) => sum + revenueOf(inv), 0);
       const overdueRevenue = clientInvoices
         .filter((inv) => inv.status === 'overdue')
-        .reduce((sum: number, inv) => sum + toNumber(inv.amount), 0);
+        .reduce((sum: number, inv) => sum + revenueOf(inv), 0);
 
       return {
         ...client,

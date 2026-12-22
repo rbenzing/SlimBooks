@@ -16,6 +16,8 @@ import Stripe from 'stripe';
 import { databaseService } from '../core/DatabaseService.js';
 import { settingsService, type StripeCredentials } from './SettingsService.js';
 import { paymentService } from './PaymentService.js';
+import { balanceOwed } from './invoiceSettlement.util.js';
+import { MONEY_TOLERANCE } from '../utils/invoiceRules.util.js';
 import { type Invoice } from '../types/index.js';
 
 /**
@@ -239,9 +241,9 @@ export class StripeService {
       };
     }
 
-    const amount = invoice.total_amount || invoice.amount;
-    if (!amount || amount <= 0) {
-      throw new Error('Invoice amount must be greater than zero to collect payment');
+    const amount = await balanceOwed(invoice);
+    if (!(amount > MONEY_TOLERANCE)) {
+      throw new Error('Nothing is owed on this invoice, so there is no payment to collect');
     }
 
     const { currency } = await this.getCredentials();

@@ -54,6 +54,8 @@ const { default: invoiceRoutes } = await import('../routes/invoiceRoutes.js');
 const { default: paymentRoutes } = await import('../routes/paymentRoutes.js');
 const { errorHandler } = await import('../middleware/index.js');
 const { auditService } = await import('./AuditService.js');
+const { activeDatabase } = await import('../database/index.js');
+const { applyDataRepairsAndMarkMigrationsApplied } = await import('../database/migrations/index.js');
 
 const mysqlUrl = process.env.TEST_MYSQL_URL;
 const backends = mysqlUrl ? ['sqlite', 'mysql'] : ['sqlite'];
@@ -423,6 +425,157 @@ describe.each(backends)('bookkeeping on %s', backend => {
     });
   });
 
+  describe('revenue is what the invoice charges, less its sales tax', () => {
+    it('counts shipping charged to the customer on both bases', async () => {
+      const id = await bill({ amount: 100, tax_amount: 10, shipping_amount: 15, total_amount: 125 });
+      await money(id, 125);
+
+      for (const method of ['accrual', 'cash'] as const) {
+        const report = await reportService.generateProfitLossData(
+          '2026-01-01', '2026-12-31', 1, method, undefined, 'monthly'
+        );
+        expect(report.revenue.total).toBe(115);
+      }
+      expect((await reportService.generateInvoiceData('2026-01-01', '2026-12-31')).totalAmount).toBe(115);
+      expect((await reportService.generateClientData('2026-01-01', '2026-12-31')).totalRevenue).toBe(115);
+    });
+  });
+
+  describe('refunds', () => {
+    const cash = async (from: string, to: string): Promise<number> =>
+      (await reportService.generateProfitLossData(from, to, 1, 'cash', undefined, 'monthly')).revenue.total;
+    const MARCH = ['2026-03-01', '2026-03-31'] as const;
+    const APRIL = ['2026-04-01', '2026-04-30'] as const;
+    const refundedDate = async (id: number) => (await paymentService.getPaymentById(id))!.refunded_date;
+
+    const received = async (): Promise<number> => money(await bill(), 110, { date: '2026-03-10' });
+
+    it('takes the money out in the period it went back, not the period it came in', async () => {
+      const payment = await received();
+
+      await paymentService.updatePayment(payment, { status: 'refunded', refunded_date: '2026-04-05' });
+
+      expect(await cash(...MARCH)).toBe(100);
+      expect(await cash(...APRIL)).toBe(-100);
+      expect(await cash('2026-01-01', '2026-12-31')).toBe(0);
+    });
+
+    it.each([
+      ['edited', (id: number) => paymentService.updatePayment(id, { status: 'refunded' })],
+      ['set', (id: number) => paymentService.updatePaymentStatus(id, 'refunded')]
+    ])('dates a refund today when the status is %s without a date', async (_name, refund) => {
+      const payment = await received();
+
+      await refund(payment);
+
+      expect(await refundedDate(payment)).toBe(new Date().toISOString().slice(0, 10));
+    });
+
+    it('forgets the refund day when the payment stops being refunded', async () => {
+      const payment = await received();
+      await paymentService.updatePayment(payment, { status: 'refunded', refunded_date: '2026-04-05' });
+
+      await paymentService.updatePaymentStatus(payment, 'received');
+
+      expect(await refundedDate(payment)).toBeNull();
+      expect(await cash(...APRIL)).toBe(0);
+    });
+
+    it('keeps the refund day when the refunded payment is edited again', async () => {
+      const payment = await received();
+      await paymentService.updatePayment(payment, { status: 'refunded', refunded_date: '2026-04-05' });
+
+      await paymentService.updatePayment(payment, { status: 'refunded', description: 'returned' });
+
+      expect(await refundedDate(payment)).toBe('2026-04-05');
+    });
+
+    it('refuses a refund dated before the money arrived', async () => {
+      const payment = await received();
+
+      await expect(paymentService.updatePayment(payment, { status: 'refunded', refunded_date: '2026-03-01' }))
+        .rejects.toThrow('before the payment');
+    });
+
+    it('accepts a refund of a Stripe payment through the API', async () => {
+      const payment = await money(await bill(), 110, { method: 'stripe' });
+
+      const reply = await call('PUT', `/api/payments/${payment}`, {
+        paymentData: { method: 'stripe', status: 'refunded', refunded_date: '2026-04-05' }
+      });
+      const impossible = await call('PUT', `/api/payments/${payment}`, {
+        paymentData: { refunded_date: '2026-02-30' }
+      });
+
+      expect(reply.status).toBe(200);
+      expect(impossible.status).toBe(400);
+    });
+  });
+
+  describe('upgrading books kept before payments settled invoices', () => {
+    /** Forget that these ran, as an install from an earlier release has. */
+    const upgrade = async (): Promise<void> => {
+      await databaseService.executeQuery("DELETE FROM migrations WHERE id IN ('019', '020')");
+      await applyDataRepairsAndMarkMigrationsApplied(activeDatabase());
+    };
+    /** A payment row written without settling its invoice. */
+    const oldPayment = (invoiceId: number, amount: number, date: string) =>
+      databaseService.executeQuery(
+        `INSERT INTO payments (client_name, invoice_id, amount, method, status, date)
+         VALUES ('Acme Ltd', ?, ?, 'check', 'received', ?)`,
+        [invoiceId, amount, date]
+      );
+    const logged = (): string => vi.mocked(console.warn).mock.calls.map(args => args.join(' ')).join('\n');
+
+    it('marks a fully paid invoice paid on the day of its last payment', async () => {
+      const id = await bill();
+      await oldPayment(id, 60, '2026-03-10');
+      await oldPayment(id, 50, '2026-03-20');
+      const part = await bill();
+      await oldPayment(part, 60, '2026-03-10');
+      const cancelled = await bill({ status: 'cancelled' });
+      await oldPayment(cancelled, 110, '2026-03-10');
+
+      await upgrade();
+
+      expect(await invoiceRow(id)).toMatchObject({ status: 'paid', paid_date: '2026-03-20' });
+      expect((await invoiceRow(part))!.status).toBe('sent');
+      expect((await invoiceRow(cancelled))!.status).toBe('cancelled');
+    });
+
+    it('names an overpaid invoice without removing any payment', async () => {
+      const id = await bill({ invoice_number: 'INV-TWICE' });
+      await oldPayment(id, 110, '2026-03-10');
+      await oldPayment(id, 110, '2026-03-10');
+
+      await upgrade();
+
+      expect(logged()).toContain((await invoiceRow(id))!.invoice_number as string);
+      expect(await count('payments')).toBe(2);
+    });
+
+    it('forgets a link that charges the full total of a part-paid invoice, and names it', async () => {
+      const id = await bill();
+      await oldPayment(id, 60, '2026-03-10');
+      await databaseService.executeQuery(
+        "UPDATE invoices SET stripe_payment_link_id = 'plink_old', stripe_payment_link_url = 'u' WHERE id = ?", [id]
+      );
+
+      await upgrade();
+
+      expect((await invoiceRow(id))!.stripe_payment_link_id).toBeNull();
+      expect(logged()).toContain('plink_old');
+    });
+
+    it('adds the refund day column to an existing database', async () => {
+      await databaseService.executeQuery('ALTER TABLE payments DROP COLUMN refunded_date');
+
+      await upgrade();
+
+      expect(await activeDatabase().dialect.columnsOf(activeDatabase(), 'payments')).toContain('refunded_date');
+    });
+  });
+
   it('dates each caught-up recurring invoice by the period it bills', async () => {
     await aTemplate(await aClient(), { next_invoice_date: '2026-01-31' });
 
@@ -629,6 +782,45 @@ describe.each(backends)('bookkeeping on %s', backend => {
 
       expect(stripeApi.paymentLinks.create.mock.calls[0]![0].restrictions)
         .toEqual({ completed_sessions: { limit: 1 } });
+    });
+
+    it('charges only what is still owed', async () => {
+      const id = await bill();
+      await money(id, 60);
+
+      await stripeService.createPaymentLinkForInvoice(id);
+
+      expect(stripeApi.prices.create.mock.calls[0]![0].unit_amount).toBe(5000);
+    });
+
+    it.each([
+      ['a part payment arrives', async (id: number) => { await money(id, 40); }],
+      ['a part payment is removed', async (id: number) => {
+        const payment = await money(id, 40);
+        await databaseService.executeQuery(
+          "UPDATE invoices SET stripe_payment_link_id = 'plink_1' WHERE id = ?", [id]
+        );
+        stripeApi.paymentLinks.update.mockClear();
+        await paymentService.deletePayment(payment);
+      }]
+    ])('retires the link when %s', async (_name, change) => {
+      const id = await bill();
+      await stripeService.createPaymentLinkForInvoice(id);
+
+      await change(id);
+
+      expect(stripeApi.paymentLinks.update).toHaveBeenCalledWith('plink_1', { active: false });
+      expect((await invoiceRow(id))!.stripe_payment_link_id).toBeNull();
+    });
+
+    it('keeps the link when an edit leaves the money as it was', async () => {
+      const id = await bill();
+      const payment = await money(id, 40);
+      await stripeService.createPaymentLinkForInvoice(id);
+
+      await paymentService.updatePayment(payment, { amount: 40, status: 'received', description: 'deposit' });
+
+      expect((await invoiceRow(id))!.stripe_payment_link_id).toBe('plink_1');
     });
 
     const retired = async (id: number) => {

@@ -7,10 +7,13 @@ export interface Payment {
   client_name: string;
   invoice_id?: number;
   amount: number;
-  method: PaymentMethod;
+  /** `stripe` rows are written by the webhook; nobody records one by hand. */
+  method: PaymentMethod | 'stripe';
   reference?: string;
   description?: string;
   status: PaymentStatus;
+  /** The day a refunded payment went back, `YYYY-MM-DD`. */
+  refunded_date?: string;
   created_at: number;
   updated_at?: number;
 }
@@ -20,10 +23,11 @@ export interface PaymentFormData {
   client_name: string;
   invoice_id?: number;
   amount: number;
-  method: PaymentMethod;
+  method: Payment['method'];
   reference?: string;
   description?: string;
   status: PaymentStatus;
+  refunded_date?: string;
 }
 
 // For payment statistics and reports

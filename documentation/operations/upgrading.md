@@ -37,8 +37,19 @@ an administrator session, so set it now even if you are not upgrading yet.
 Self-registration is closed unless `FEATURE_SIGNUP=on`.
 
 **Run your reports again.** 3.x counted draft and cancelled invoices and rejected
-expenses, and its cash basis ignored payments. No data is changed by the upgrade;
-the same records now total differently.
+expenses, and its cash basis ignored payments. Revenue is now the invoice total
+less sales tax, including shipping.
+
+**Read the boot log.** The upgrade marks fully paid invoices as paid and removes
+no payment. It names:
+
+- invoices with more money recorded than they total, which may be double entries
+  to delete;
+- Stripe payment links made for the full total of a part-paid invoice, to
+  deactivate in the Stripe dashboard.
+
+Payments refunded before the upgrade have no refund date and count in no period.
+Edit one and set its refund date to show the receipt and the refund.
 
 Only drafts can be deleted; issued invoices are cancelled. Invoices with money
 against them are locked.

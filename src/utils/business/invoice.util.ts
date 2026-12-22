@@ -130,6 +130,10 @@ export function parseLineItems(raw: unknown): InvoiceItem[] {
 export const getInvoiceTotal = (invoice: Pick<Invoice, 'amount' | 'total_amount'>): number =>
   invoice.total_amount || invoice.amount || 0;
 
+/** What an invoice earns: its total less the sales tax, as the server's reports count it. */
+export const invoiceRevenue = (invoice: Pick<Invoice, 'amount' | 'tax_amount' | 'total_amount'>): number =>
+  invoice.total_amount ? invoice.total_amount - (invoice.tax_amount || 0) : invoice.amount || 0;
+
 /** A draft or a cancelled invoice is not a sale, so no total counts it. */
 export const isBillableInvoice = (invoice: Pick<Invoice, 'status'>): boolean =>
   invoice.status === 'sent' || invoice.status === 'overdue' || invoice.status === 'paid';

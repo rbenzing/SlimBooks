@@ -82,14 +82,16 @@ describe('InvoicesTab', () => {
 });
 
 describe('DashboardOverview', () => {
-  it('counts revenue and recent invoices at the total owed', async () => {
+  it('counts revenue without sales tax and lists recent invoices at the total owed', async () => {
     render(
       <MemoryRouter>
         <DashboardOverview />
       </MemoryRouter>
     );
 
-    expect((await screen.findAllByText('$335.00')).length).toBeGreaterThanOrEqual(2);
+    // 335 less 30 sales tax; the invoice itself is still worth 335.
+    expect((await screen.findAllByText('$305.00')).length).toBeGreaterThan(0);
+    expect(screen.getByText('$335.00')).toBeInTheDocument();
     expect(screen.queryByText('$300.00')).not.toBeInTheDocument();
   });
 });

@@ -14,13 +14,15 @@ export const amountReceived = async (invoiceId: number): Promise<number> => {
   return Number(row?.total ?? 0);
 };
 
+export const balanceOwed = async (invoice: { id: number; amount: number; total_amount?: number }): Promise<number> =>
+  Number(invoice.total_amount || invoice.amount) - await amountReceived(invoice.id);
+
 /**
  * Recompute one invoice after received money against it changed.
  *
- * Call it inside the transaction that changed the payment. Returns true when the
- * invoice has just become paid, so the caller can retire its payment link.
+ * Call it inside the transaction that changed the payment.
  */
-export const settleInvoice = async (invoiceId: number): Promise<boolean> => {
+export const settleInvoice = async (invoiceId: number): Promise<void> => {
   const invoice = await databaseService.getOne<{
     status: InvoiceStatus;
     amount: number;
@@ -28,7 +30,7 @@ export const settleInvoice = async (invoiceId: number): Promise<boolean> => {
     due_date: string | null;
   }>('SELECT status, amount, total_amount, due_date FROM invoices WHERE id = ?', [invoiceId]);
 
-  if (!invoice || invoice.status === 'cancelled') return false;
+  if (!invoice || invoice.status === 'cancelled') return;
 
   const total = Number(invoice.total_amount || invoice.amount);
   const covered = total > 0 && await amountReceived(invoiceId) >= total - MONEY_TOLERANCE;
@@ -36,7 +38,7 @@ export const settleInvoice = async (invoiceId: number): Promise<boolean> => {
 
   if (covered) {
     // A later receipt must not move the day an invoice was settled.
-    if (invoice.status === 'paid') return false;
+    if (invoice.status === 'paid') return;
     const latest = await databaseService.getOne<{ day: string }>(
       `SELECT MAX(date) as day FROM payments
        WHERE invoice_id = ? AND status = 'received' AND deleted_at IS NULL`,
@@ -46,7 +48,7 @@ export const settleInvoice = async (invoiceId: number): Promise<boolean> => {
       `UPDATE invoices SET status = 'paid', paid_date = ?, updated_at = ${now} WHERE id = ?`,
       [latest?.day ?? null, invoiceId]
     );
-    return true;
+    return;
   }
 
   if (invoice.status === 'paid') {
@@ -56,6 +58,4 @@ export const settleInvoice = async (invoiceId: number): Promise<boolean> => {
       [overdue ? 'overdue' : 'sent', invoiceId]
     );
   }
-
-  return false;
 };

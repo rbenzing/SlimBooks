@@ -43,6 +43,7 @@ const { clientService } = await import('./ClientService.js');
 const { invoiceService } = await import('./InvoiceService.js');
 const { paymentService } = await import('./PaymentService.js');
 const { expenseService } = await import('./ExpenseService.js');
+const { reportService } = await import('./ReportService.js');
 const { stripeService } = await import('./StripeService.js');
 const { invoiceNumberService } = await import('./InvoiceNumberService.js');
 const { recurringInvoiceTemplateService: templates } = await import('./RecurringInvoiceTemplateService.js');
@@ -52,13 +53,14 @@ const { default: clientRoutes } = await import('../routes/clientRoutes.js');
 const { default: invoiceRoutes } = await import('../routes/invoiceRoutes.js');
 const { default: paymentRoutes } = await import('../routes/paymentRoutes.js');
 const { errorHandler } = await import('../middleware/index.js');
+const { auditService } = await import('./AuditService.js');
 
 const mysqlUrl = process.env.TEST_MYSQL_URL;
 const backends = mysqlUrl ? ['sqlite', 'mysql'] : ['sqlite'];
 
 const TABLES = [
   'payments', 'invoices', 'recurring_invoice_templates', 'expenses', 'clients',
-  'counters', 'settings', 'stripe_events'
+  'counters', 'settings', 'stripe_events', 'audit_log'
 ];
 
 interface Reply { status: number; body: { success: boolean; data?: unknown; error?: string } }
@@ -179,6 +181,258 @@ describe.each(backends)('bookkeeping on %s', backend => {
     stripeApi.paymentLinks.create.mockReset().mockResolvedValue({ id: 'plink_1', url: 'https://pay/1' });
     stripeApi.paymentLinks.update.mockReset().mockResolvedValue({});
   }, 60_000);
+
+  const money = (invoiceId: number, amount: number, over: Record<string, unknown> = {}) =>
+    paymentService.createPayment({
+      date: '2026-03-10', client_name: 'Acme Ltd', invoice_id: invoiceId,
+      amount, method: 'check', ...over
+    } as never);
+
+  const paid = async (invoiceId: number): Promise<number> =>
+    (await paymentService.getPaymentsByInvoiceId(invoiceId))
+      .filter(payment => payment.status === 'received')
+      .reduce((sum, payment) => sum + Number(payment.amount), 0);
+
+  const bill = async (over: Record<string, unknown> = {}) =>
+    invoiceService.createInvoice({
+      client_id: await aClient(), amount: 100, tax_amount: 10, total_amount: 110,
+      status: 'sent', issue_date: '2026-02-01', due_date: '2099-01-01', ...over
+    } as never);
+
+  describe('invoice status follows the money', () => {
+    it('keeps the day it was settled when more money arrives', async () => {
+      const id = await bill();
+      await money(id, 110, { date: '2026-03-10' });
+
+      await money(id, 5, { date: '2026-04-01' });
+
+      expect((await invoiceRow(id))!.paid_date).toBe('2026-03-10');
+    });
+
+    it('is paid, dated by the payment, once received in full', async () => {
+      const id = await bill();
+      await money(id, 60);
+      expect((await invoiceRow(id))!.status).toBe('sent');
+
+      await money(id, 50, { date: '2026-03-20' });
+
+      expect(await invoiceRow(id)).toMatchObject({ status: 'paid', paid_date: '2026-03-20' });
+    });
+
+    it.each([
+      ['refunded', (payment: number) => paymentService.updatePaymentStatus(payment, 'refunded')],
+      ['edited down', (payment: number) => paymentService.updatePayment(payment, { amount: 1 })],
+      ['deleted', (payment: number) => paymentService.deletePayment(payment)],
+      ['bulk deleted', (payment: number) => paymentService.bulkDeletePayments([payment])]
+    ])('is owed again when the payment is %s', async (_name, undo) => {
+      const id = await bill();
+      const payment = await money(id, 110);
+
+      await undo(payment);
+
+      expect(await invoiceRow(id)).toMatchObject({ status: 'sent', paid_date: null });
+    });
+  });
+
+  describe('marking an invoice paid', () => {
+    const markPaid = (id: number) => call('PATCH', `/api/invoices/${id}/status`, { status: 'paid' });
+
+    it('books only what is still owed', async () => {
+      const id = await bill();
+      await money(id, 60);
+
+      expect((await markPaid(id)).status).toBe(200);
+
+      expect(await paid(id)).toBe(110);
+      expect((await invoiceRow(id))!.status).toBe('paid');
+    });
+
+    it('books it once however many times it is asked at once', async () => {
+      const id = await bill();
+
+      await Promise.all([markPaid(id), markPaid(id), markPaid(id)]);
+
+      expect(await paid(id)).toBe(110);
+      expect(await count('payments')).toBe(1);
+    });
+  });
+
+  describe('records with money against them', () => {
+    const put = (id: number, invoiceData: Record<string, unknown>) =>
+      call('PUT', `/api/invoices/${id}`, { invoiceData });
+    const setStatus = (id: number, status: string) =>
+      call('PATCH', `/api/invoices/${id}/status`, { status });
+
+    it.each([
+      { amount: 1 }, { total_amount: 1 }, { tax_amount: 0 }, { issue_date: '2026-03-01' },
+      { invoice_number: 'OTHER-1' }, { line_items: '[]' }
+    ])('keeps the figures of a part-paid invoice against %o', async change => {
+      const id = await bill();
+      await money(id, 60);
+      const before = await invoiceRow(id);
+
+      expect((await put(id, change)).status).toBe(400);
+      expect(await invoiceRow(id)).toEqual(before);
+    });
+
+    it('still takes notes, and the same figures sent back', async () => {
+      const id = await bill();
+      await money(id, 110);
+
+      const reply = await put(id, { amount: 100, total_amount: 110, status: 'paid', notes: 'thanks' });
+
+      expect(reply.status).toBe(200);
+      expect((await invoiceRow(id))!.notes).toBe('thanks');
+    });
+
+    it.each(['draft', 'sent', 'cancelled'])('cannot move a paid invoice to %s', async status => {
+      const id = await bill();
+      await money(id, 110);
+
+      expect((await setStatus(id, status)).status).toBe(400);
+      expect((await put(id, { status })).status).toBe(400);
+      expect((await invoiceRow(id))!.status).toBe('paid');
+    });
+
+    it('cannot return an issued invoice to draft', async () => {
+      const id = await bill();
+
+      expect((await setStatus(id, 'draft')).status).toBe(400);
+      expect((await put(id, { status: 'draft' })).status).toBe(400);
+    });
+
+    it('deletes drafts only; an issued invoice is cancelled instead', async () => {
+      const issued = await bill();
+      const draft = await invoiceService.createInvoice({ client_id: await aClient('B'), amount: 5 });
+
+      expect((await call('DELETE', `/api/invoices/${issued}`)).status).toBe(400);
+      expect((await setStatus(issued, 'cancelled')).status).toBe(200);
+      expect((await call('DELETE', `/api/invoices/${issued}`)).status).toBe(400);
+      expect((await call('DELETE', `/api/invoices/${draft}`)).status).toBe(200);
+      expect(await count('invoices')).toBe(1);
+    });
+
+    it('will not delete a draft that has a payment', async () => {
+      const id = await bill({ status: 'draft' });
+      await money(id, 5);
+
+      expect((await call('DELETE', `/api/invoices/${id}`)).status).toBe(400);
+    });
+
+    it.each(['2026-02-30', '2026-13-01'])('rejects the impossible date %s', async day => {
+      const id = await bill();
+
+      expect((await put(id, { due_date: day })).status).toBe(400);
+      await expect(money(id, 5, { date: day })).rejects.toThrow(/date/i);
+    });
+  });
+
+  describe('audit trail of the books', () => {
+    const trail = async (expected: number) => vi.waitFor(async () => {
+      const rows = await auditService.list();
+      expect(rows).toHaveLength(expected);
+      return rows.reverse().map(row => ({ ...row, details: JSON.parse(row.details ?? 'null') }));
+    });
+
+    it('records who changed what, and what it said before', async () => {
+      const id = await bill();
+
+      await call('PUT', `/api/invoices/${id}`, { invoiceData: { amount: 90, total_amount: 99 } });
+      await call('POST', '/api/payments', {
+        paymentData: { date: '2026-03-10', client_name: 'Acme Ltd', invoice_id: id, amount: 9, method: 'check' }
+      });
+      const payment = (await paymentService.getPaymentsByInvoiceId(id))[0]!;
+      await call('DELETE', `/api/payments/${payment.id}`);
+
+      const rows = await trail(3);
+      expect(rows.map(row => row.action)).toEqual(['invoice.update', 'payment.create', 'payment.delete']);
+      expect(rows[0]).toMatchObject({ target_id: String(id), details: { before: [{ total_amount: 110 }] } });
+      expect(rows[2]!.details.before[0]).toMatchObject({ amount: 9, invoice_id: id });
+    });
+
+    it('records nothing for a refused change', async () => {
+      const id = await bill();
+
+      expect((await call('DELETE', `/api/invoices/${id}`)).status).toBe(400);
+      await call('PATCH', `/api/invoices/${id}/status`, { status: 'cancelled' });
+
+      expect((await trail(1))[0]!.action).toBe('invoice.update');
+    });
+
+    it('is not pruned with the sign-in records', async () => {
+      await auditService.record({ action: 'auth.login', outcome: 'success' });
+      await auditService.record({ action: 'invoice.delete', outcome: 'success', targetType: 'invoice' });
+      await databaseService.executeQuery('UPDATE audit_log SET occurred_at = ?', [1]);
+
+      await auditService.prune(365);
+
+      expect((await auditService.list()).map(row => row.action)).toEqual(['invoice.delete']);
+    });
+  });
+
+  describe('report totals', () => {
+    const YEAR = ['2026-01-01', '2026-12-31'] as const;
+    const profitAndLoss = (method: 'cash' | 'accrual', from: string = YEAR[0], to: string = YEAR[1]) =>
+      reportService.generateProfitLossData(from, to, 1, method, undefined, 'monthly');
+
+    const books = async () => {
+      const sent = await bill();
+      await money(sent, 55);
+      await bill({ status: 'draft' });
+      await bill({ status: 'cancelled' });
+      for (const [amount, status] of [[20, 'approved'], [7, 'pending'], [900, 'rejected']] as const) {
+        await databaseService.executeQuery(
+          'INSERT INTO expenses (description, amount, date, status) VALUES (?, ?, ?, ?)',
+          ['x', amount, '2026-02-02', status]
+        );
+      }
+      return sent;
+    };
+
+    it('counts issued invoices and unrejected expenses on the accrual basis', async () => {
+      await books();
+
+      const report = await profitAndLoss('accrual');
+
+      expect(report.revenue.total).toBe(100);
+      expect(report.expenses.total).toBe(27);
+      expect(report.periodColumns.reduce((sum, column) => sum + column.revenue, 0)).toBe(100);
+    });
+
+    it('counts money received, when received, without its tax, on the cash basis', async () => {
+      await books();
+
+      expect((await profitAndLoss('cash')).revenue.total).toBe(50);
+      expect((await profitAndLoss('cash', '2026-02-01', '2026-02-28')).revenue.total).toBe(0);
+      expect((await profitAndLoss('cash', '2026-03-01', '2026-03-31')).revenue.total).toBe(50);
+    });
+
+    it('still counts an invoice recorded as paid with no payment behind it', async () => {
+      const id = await bill({ status: 'paid' });
+      await databaseService.executeQuery('UPDATE invoices SET paid_date = ? WHERE id = ?', ['2026-04-05', id]);
+
+      expect((await profitAndLoss('cash', '2026-04-01', '2026-04-30')).revenue.total).toBe(100);
+    });
+
+    it('leaves drafts and cancellations out of the invoice and client totals', async () => {
+      await books();
+
+      expect((await reportService.generateInvoiceData(...YEAR)).totalAmount).toBe(100);
+      expect((await reportService.generateClientData(...YEAR)).totalRevenue).toBe(100);
+      expect((await reportService.generateExpenseData(...YEAR)).totalAmount).toBe(27);
+    });
+  });
+
+  it('dates each caught-up recurring invoice by the period it bills', async () => {
+    await aTemplate(await aClient(), { next_invoice_date: '2026-01-31' });
+
+    await processor.processAllDueTemplates();
+
+    const row = await databaseService.getOne<{ issue_date: string; recurring_period_date: string }>(
+      'SELECT issue_date, recurring_period_date FROM invoices'
+    );
+    expect(row!.issue_date).toBe(row!.recurring_period_date);
+  });
 
   describe('numbering', () => {
     it('lets a manual invoice follow a recurring one', async () => {
@@ -420,8 +674,10 @@ describe.each(backends)('bookkeeping on %s', backend => {
       await retired(id);
     });
 
-    it('retires the link when the invoice is deleted', async () => {
+    it('retires the link when a draft is deleted', async () => {
       const id = await linked();
+      // Only a draft can be deleted, and a link can be made for one.
+      await databaseService.executeQuery("UPDATE invoices SET status = 'draft' WHERE id = ?", [id]);
 
       await invoiceService.deleteInvoice(id);
 

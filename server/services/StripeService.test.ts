@@ -467,20 +467,6 @@ describe('checkout reconciliation', () => {
     expect(createPayment.mock.calls[0][0].date).toBe(expected);
   });
 
-  it('marks the invoice paid', async () => {
-    await stripeService.handleWebhook(Buffer.from('{}'), 'sig');
-
-    const update = db.queries.find(q => flattenSql(q.sql).includes("SET status = 'paid'"));
-    expect(update?.params).toEqual([7]);
-  });
-
-  it('leaves an already-paid invoice alone so paid_date does not move', async () => {
-    await stripeService.handleWebhook(Buffer.from('{}'), 'sig');
-
-    const update = db.queries.find(q => flattenSql(q.sql).includes("SET status = 'paid'"));
-    expect(flattenSql(update?.sql ?? '')).toContain("status != 'paid'");
-  });
-
   it('stores the session and payment intent on the invoice', async () => {
     await stripeService.handleWebhook(Buffer.from('{}'), 'sig');
 
@@ -508,19 +494,6 @@ describe('checkout reconciliation', () => {
     await stripeService.handleWebhook(Buffer.from('{}'), 'sig');
 
     expect(createPayment).not.toHaveBeenCalled();
-  });
-
-  it('still marks the invoice paid on a redelivery, in case the first attempt half-finished', async () => {
-    db.getOne.mockImplementation((sql: string) => {
-      const query = flattenSql(sql);
-      if (query.includes('FROM invoices i')) return anInvoice();
-      if (query.includes('stripe_payment_id = ?')) return { id: 99 };
-      return undefined;
-    });
-
-    await stripeService.handleWebhook(Buffer.from('{}'), 'sig');
-
-    expect(db.queries.some(q => flattenSql(q.sql).includes("SET status = 'paid'"))).toBe(true);
   });
 
   it('does not book a payment intent that is already in the ledger', async () => {

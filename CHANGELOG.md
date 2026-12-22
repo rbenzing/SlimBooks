@@ -19,6 +19,27 @@ Upgrade instructions live in
 - Self-registration is now closed by default. If people should be able to
   create their own accounts, set `FEATURE_SIGNUP=on`. Existing accounts are not
   affected; check the Users screen for any you do not recognise.
+- **Report figures from 3.x were wrong.** Profit and loss, invoice and client
+  reports counted drafts, cancellations and rejected expenses, and the cash
+  basis ignored payments. Run any report you have relied on again.
+- Only draft invoices can be deleted. Cancel an issued invoice instead.
+- An invoice with money recorded against it can no longer have its figures
+  changed, and a paid invoice cannot change status while its payments stand.
+
+### Changed
+
+- Payments now set invoice status: paid once received in full, owed again when a
+  payment is refunded, reduced or deleted.
+- "Mark as Paid" books only the outstanding balance, once.
+- The cash basis counts money received on the day it arrived, without its tax.
+- A recurring invoice caught up late is issued on the date of its period.
+- Editing an invoice keeps the tax and shipping it was issued with.
+
+### Added
+
+- Issue date on the invoice editor and the public invoice and its PDF.
+- Changes to invoices, payments, expenses and clients are recorded in the audit
+  trail, which keeps them past the retention period.
 
 ### Security
 
@@ -40,6 +61,10 @@ Upgrade instructions live in
   Docker image, so scheduled backups could not be restored there.
 - A JSON import that failed partway left a partial database.
 - A half-written scheduled backup counted as that day's backup.
+- Report, dashboard and list totals counted drafts, cancellations, rejected
+  expenses and payments that never arrived.
+- Impossible dates such as 30 February were accepted.
+- The invoice editor reported success when the server had refused the change.
 
 ## [3.2.0] — 2026-12-22
 

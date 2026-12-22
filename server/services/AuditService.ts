@@ -23,7 +23,12 @@ import { utcNow } from '../utils/utcTime.util.js';
  * at each call site cannot be queried reliably six months later, which is when
  * anyone actually reads it.
  */
+/** Records that make up the books. Their history is kept, not pruned. */
+export const FINANCIAL_ENTITIES = ['invoice', 'payment', 'expense', 'client'] as const;
+export type FinancialEntity = typeof FINANCIAL_ENTITIES[number];
+
 export type AuditAction =
+  | `${FinancialEntity}.${'create' | 'update' | 'delete' | 'import'}`
   | 'auth.login'
   | 'auth.logout'
   | 'auth.register'
@@ -159,15 +164,17 @@ export class AuditService {
    *
    * Retention is a requirement in both directions: an assessor wants records
    * kept long enough to investigate, and GDPR wants the IP addresses in them
-   * not kept forever.
+   * not kept forever. The history of the books is the exception: tax records
+   * have to be traceable for years, so it is never pruned.
    */
   async prune(retentionDays: number): Promise<number> {
     if (!Number.isFinite(retentionDays) || retentionDays <= 0) return 0;
 
     const cutoff = utcNow() - Math.floor(retentionDays * 24 * 60 * 60 * 1000);
     const result = await databaseService.executeQuery(
-      'DELETE FROM audit_log WHERE occurred_at < ?',
-      [cutoff]
+      `DELETE FROM audit_log WHERE occurred_at < ?
+       AND (target_type IS NULL OR target_type NOT IN (${FINANCIAL_ENTITIES.map(() => '?').join(',')}))`,
+      [cutoff, ...FINANCIAL_ENTITIES]
     );
 
     return result?.changes ?? 0;

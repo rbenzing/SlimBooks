@@ -7,7 +7,7 @@ import { authenticatedFetch } from '@/utils/api';
 import { themeClasses, getIconColorClasses, getStatusColor } from '@/utils/themeUtils.util';
 import { StatCard, StatCardGrid } from '@/components/ui/StatCard';
 import { FormattedCurrency } from '@/components/ui/FormattedCurrency';
-import { getInvoiceTotal } from '@/utils/business/invoice.util';
+import { getInvoiceTotal, isBillableInvoice } from '@/utils/business/invoice.util';
 import { useFiscalSettings } from '@/hooks/useFiscalSettings.hook';
 import { getDateRangeForPeriod, filterByDateRange, type DateRangePeriod } from '@/utils/data';
 import { type DateRange, type Invoice, type Expense } from '@/types';
@@ -45,7 +45,8 @@ export const DashboardOverview = () => {
   );
 
   const stats = useMemo(() => {
-    const totalRevenue = filteredInvoices.reduce((sum, invoice) => {
+    const billed = filteredInvoices.filter(isBillableInvoice);
+    const totalRevenue = billed.reduce((sum, invoice) => {
       const amount = getInvoiceTotal(invoice);
       return amount > 0 ? sum + amount : sum;
     }, 0);
@@ -60,12 +61,12 @@ export const DashboardOverview = () => {
     const overdueInvoices = filteredInvoices.filter(invoice => invoice.status === 'overdue').length;
     const draftInvoices = filteredInvoices.filter(invoice => invoice.status === 'draft').length;
 
-    const creditsRefunds = Math.abs(filteredInvoices.reduce((sum, invoice) => {
+    const creditsRefunds = Math.abs(billed.reduce((sum, invoice) => {
       const amount = getInvoiceTotal(invoice);
       return amount < 0 ? sum + amount : sum;
     }, 0));
 
-    const totalExpenses = filteredExpenses.reduce((sum, expense) => sum + expense.amount, 0);
+    const totalExpenses = filteredExpenses.filter(expense => expense.status !== 'rejected').reduce((sum, expense) => sum + expense.amount, 0);
     const recentInvoices = filteredInvoices.slice(0, 5);
 
     return {
@@ -231,7 +232,7 @@ export const DashboardOverview = () => {
         {/* Chart and Recent Invoices */}
         <div className={themeClasses.contentGrid}>
           <div className={themeClasses.card}>
-            <DashboardChart invoices={filteredInvoices} title="Revenue Trend" selectedPeriod={selectedPeriod} dateRange={dateRange} />
+            <DashboardChart invoices={filteredInvoices.filter(isBillableInvoice)} title="Revenue Trend" selectedPeriod={selectedPeriod} dateRange={dateRange} />
           </div>
 
           <div className={themeClasses.card}>

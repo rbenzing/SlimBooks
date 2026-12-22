@@ -1,10 +1,5 @@
 /**
  * Mark-as-paid flow and error surfacing tests.
- *
- * `createPaymentForInvoice` is a two-step write with no transaction: it creates
- * a payment, then flips the invoice to paid. The partial-failure path — payment
- * written, status update rejected — leaves the books inconsistent, so it must
- * report failure rather than a success the user will trust.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -22,7 +17,7 @@ vi.mock('sonner', () => ({
   toast: { error: toastError, success: toastSuccess, warning: toastWarning, info: toastInfo }
 }));
 
-import { createPaymentForInvoice } from '@/utils/payment.util';
+import { markInvoicePaid } from '@/utils/payment.util';
 import { handleError } from '@/utils/errorHandling.util';
 import type { Invoice } from '@/types';
 
@@ -42,78 +37,30 @@ beforeEach(() => {
   authenticatedFetch.mockResolvedValue(ok({ success: true }));
 });
 
-describe('createPaymentForInvoice', () => {
-  it('records the payment and marks the invoice paid', async () => {
-    await expect(createPaymentForInvoice(invoice)).resolves.toBe(true);
+describe('markInvoicePaid', () => {
+  it('asks the server once, which books whatever is still owed', async () => {
+    await expect(markInvoicePaid(invoice)).resolves.toBe(true);
 
-    const [paymentCall, statusCall] = authenticatedFetch.mock.calls;
-    expect(paymentCall[0]).toBe('/api/payments');
-    expect(statusCall[0]).toBe('/api/invoices/2/status');
-    expect(bodyOf(statusCall)).toEqual({ status: 'paid' });
-  });
-
-  it('derives the payment from the invoice', async () => {
-    await createPaymentForInvoice(invoice);
-
-    const { paymentData } = bodyOf(authenticatedFetch.mock.calls[0]);
-    expect(paymentData).toMatchObject({
-      invoice_id: 2,
-      amount: 2700,
-      client_name: 'Tech Solutions LLC',
-      status: 'received',
-      reference: 'AUTO-INV-002'
-    });
-  });
-
-  it('defaults the method to bank transfer and honours an override', async () => {
-    await createPaymentForInvoice(invoice);
-    expect(bodyOf(authenticatedFetch.mock.calls[0]).paymentData.method).toBe('bank_transfer');
-
-    vi.clearAllMocks();
-    authenticatedFetch.mockResolvedValue(ok({ success: true }));
-    await createPaymentForInvoice(invoice, 'cash');
-    expect(bodyOf(authenticatedFetch.mock.calls[0]).paymentData.method).toBe('cash');
-  });
-
-  it('uses the supplied payment date', async () => {
-    await createPaymentForInvoice(invoice, 'cash', '2026-07-04');
-    expect(bodyOf(authenticatedFetch.mock.calls[0]).paymentData.date).toBe('2026-07-04');
-  });
-
-  it('falls back to a placeholder when the invoice has no client name', async () => {
-    await createPaymentForInvoice({ ...invoice, client_name: undefined } as Invoice);
-    expect(bodyOf(authenticatedFetch.mock.calls[0]).paymentData.client_name).toBe('Unknown Client');
-  });
-
-  it('reports failure and does not touch the invoice when the payment is rejected', async () => {
-    authenticatedFetch.mockResolvedValueOnce(ok({ success: false, message: 'duplicate reference' }));
-
-    await expect(createPaymentForInvoice(invoice)).resolves.toBe(false);
     expect(authenticatedFetch).toHaveBeenCalledTimes(1);
-    expect(toastError).toHaveBeenCalled();
+    expect(authenticatedFetch.mock.calls[0][0]).toBe('/api/invoices/2/status');
+    expect(bodyOf(authenticatedFetch.mock.calls[0])).toEqual({ status: 'paid' });
+    expect(toastSuccess).toHaveBeenCalled();
   });
 
-  it('reports failure when the payment saved but the status update did not', async () => {
-    // The books are now inconsistent; returning true here would hide that.
-    authenticatedFetch
-      .mockResolvedValueOnce(ok({ success: true }))
-      .mockResolvedValueOnce(ok({ success: false, message: 'locked' }));
+  it('reports a refusal', async () => {
+    authenticatedFetch.mockResolvedValue(ok({ success: false, error: 'cancelled' }));
 
-    await expect(createPaymentForInvoice(invoice)).resolves.toBe(false);
-    expect(toastWarning).toHaveBeenCalled();
+    await expect(markInvoicePaid(invoice)).resolves.toBe(false);
+    expect(toastError).toHaveBeenCalled();
     expect(toastSuccess).not.toHaveBeenCalled();
   });
 
-  it('reports failure when the network throws', async () => {
+  it('reports a failed request', async () => {
     authenticatedFetch.mockRejectedValue(new Error('offline'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    await expect(createPaymentForInvoice(invoice)).resolves.toBe(false);
+    await expect(markInvoicePaid(invoice)).resolves.toBe(false);
     expect(toastError).toHaveBeenCalled();
-  });
-
-  it('confirms success to the user only on the happy path', async () => {
-    await createPaymentForInvoice(invoice);
-    expect(toastSuccess).toHaveBeenCalledWith(expect.stringContaining('INV-002'));
   });
 });
 

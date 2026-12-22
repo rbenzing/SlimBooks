@@ -20,11 +20,13 @@ import {
   validateRequest,
   validationSets
 } from '../middleware/index.js';
+import { auditRecords } from '../middleware/auditRecords.js';
 
 const router: Router = Router();
 
 // All expense routes require authentication
 router.use(requireAuth);
+router.use(auditRecords('expense'));
 
 // Get all expenses
 router.get('/', getAllExpenses);

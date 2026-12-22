@@ -445,8 +445,6 @@ export class StripeService {
       WHERE id = ?
     `, [session.id, paymentIntentId, invoice.id]);
 
-    await this.markInvoicePaid(invoice.id);
-
     return {
       received: true,
       type: eventType,
@@ -487,8 +485,6 @@ export class StripeService {
       SET stripe_payment_intent_id = ?, updated_at = ${now}
       WHERE id = ?
     `, [paymentIntent.id, invoice.id]);
-
-    await this.markInvoicePaid(invoice.id);
 
     return {
       received: true,
@@ -546,20 +542,6 @@ export class StripeService {
       description: `Stripe payment for invoice ${invoice.invoice_number}`,
       stripe_payment_id: stripePaymentId
     });
-  }
-
-  /**
-   * Mark the invoice paid, leaving an already-paid invoice alone so a redelivered
-   * event does not move `paid_date` forward.
-   */
-  private async markInvoicePaid(invoiceId: number): Promise<void> {
-    const today = databaseService.dialect.today();
-    const now = databaseService.dialect.now();
-    await databaseService.executeQuery(`
-      UPDATE invoices
-      SET status = 'paid', paid_date = COALESCE(paid_date, ${today}), updated_at = ${now}
-      WHERE id = ? AND status != 'paid'
-    `, [invoiceId]);
   }
 
   /**

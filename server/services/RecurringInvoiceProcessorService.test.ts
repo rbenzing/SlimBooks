@@ -190,8 +190,11 @@ describe('due dates', () => {
   const dueDateFor = async (paymentTerms: string, issueDate?: string) => {
     db.reset();
     generateInvoiceNumber.mockResolvedValue('INV-202607-0042');
-    givenTemplate(template({ payment_terms: paymentTerms }));
-    if (issueDate) vi.setSystemTime(new Date(`${issueDate}T12:00:00.000Z`));
+    // The invoice is issued on the day of the period it bills.
+    givenTemplate(template({
+      payment_terms: paymentTerms,
+      ...(issueDate && { next_invoice_date: issueDate })
+    }));
     await processor.processSingleTemplate(5);
     return String(invoiceInsert().valueOf('due_date'));
   };

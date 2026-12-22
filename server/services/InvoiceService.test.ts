@@ -266,16 +266,17 @@ describe('updateInvoice', () => {
 });
 
 describe('deleteInvoice', () => {
-  it('will not delete a paid invoice', async () => {
-    // Deleting a paid invoice would orphan its payment and break the ledger.
-    db.getOne.mockReturnValue({ id: 1, status: 'paid' });
+  it.each(['sent', 'paid', 'overdue', 'cancelled'])('will not delete a %s invoice', async status => {
+    // An issued invoice is part of the books.
+    db.getOne.mockReturnValue({ id: 1, status });
 
-    await expect(invoiceService.deleteInvoice(1)).rejects.toThrow(/paid/i);
+    await expect(invoiceService.deleteInvoice(1)).rejects.toThrow(/only draft/i);
     expect(db.deleteById).not.toHaveBeenCalled();
   });
 
   it('deletes a draft invoice', async () => {
-    db.getOne.mockReturnValue({ id: 1, status: 'draft' });
+    db.getOne.mockImplementation((sql: string) =>
+      (/FROM payments/.test(sql) ? undefined : { id: 1, status: 'draft' }));
 
     await expect(invoiceService.deleteInvoice(1)).resolves.toBe(1);
     expect(db.deleteById).toHaveBeenCalledWith('invoices', 1);
@@ -293,14 +294,15 @@ describe('deleteInvoice', () => {
 });
 
 describe('updateInvoiceStatus', () => {
-  beforeEach(() => db.exists.mockReturnValue(true));
+  beforeEach(() => db.getOne.mockReturnValue({ id: 1, status: 'draft', total_amount: 100 }));
 
   it('accepts each status the UI can set', async () => {
     for (const status of ['draft', 'sent', 'paid', 'overdue', 'cancelled'] as const) {
       db.reset();
-      db.exists.mockReturnValue(true);
+      db.getOne.mockReturnValue({ id: 1, status: 'draft' });
       await expect(invoiceService.updateInvoiceStatus(1, status)).resolves.toBe(1);
-      expect(db.queries[0].params[0]).toBe(status);
+      // Marking paid claims the row with its own statement, naming the status in it.
+      if (status !== 'paid') expect(db.queries[0].params[0]).toBe(status);
     }
   });
 
@@ -311,7 +313,7 @@ describe('updateInvoiceStatus', () => {
   });
 
   it('rejects a status change on a missing invoice', async () => {
-    db.exists.mockReturnValue(false);
+    db.getOne.mockReturnValue(undefined);
 
     await expect(invoiceService.updateInvoiceStatus(1, 'paid')).rejects.toThrow(/not found/i);
   });

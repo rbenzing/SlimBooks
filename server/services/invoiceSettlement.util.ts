@@ -1,0 +1,61 @@
+// Keeps an invoice's status in step with the money received against it.
+
+import { databaseService } from '../core/DatabaseService.js';
+import type { InvoiceStatus } from '../types/index.js';
+import { MONEY_TOLERANCE } from '../utils/invoiceRules.util.js';
+import { utcCalendarDay } from '../utils/utcTime.util.js';
+
+export const amountReceived = async (invoiceId: number): Promise<number> => {
+  const row = await databaseService.getOne<{ total: number | null }>(
+    `SELECT SUM(amount) as total FROM payments
+     WHERE invoice_id = ? AND status = 'received' AND deleted_at IS NULL`,
+    [invoiceId]
+  );
+  return Number(row?.total ?? 0);
+};
+
+/**
+ * Recompute one invoice after received money against it changed.
+ *
+ * Call it inside the transaction that changed the payment. Returns true when the
+ * invoice has just become paid, so the caller can retire its payment link.
+ */
+export const settleInvoice = async (invoiceId: number): Promise<boolean> => {
+  const invoice = await databaseService.getOne<{
+    status: InvoiceStatus;
+    amount: number;
+    total_amount: number;
+    due_date: string | null;
+  }>('SELECT status, amount, total_amount, due_date FROM invoices WHERE id = ?', [invoiceId]);
+
+  if (!invoice || invoice.status === 'cancelled') return false;
+
+  const total = Number(invoice.total_amount || invoice.amount);
+  const covered = total > 0 && await amountReceived(invoiceId) >= total - MONEY_TOLERANCE;
+  const now = databaseService.dialect.now();
+
+  if (covered) {
+    // A later receipt must not move the day an invoice was settled.
+    if (invoice.status === 'paid') return false;
+    const latest = await databaseService.getOne<{ day: string }>(
+      `SELECT MAX(date) as day FROM payments
+       WHERE invoice_id = ? AND status = 'received' AND deleted_at IS NULL`,
+      [invoiceId]
+    );
+    await databaseService.executeQuery(
+      `UPDATE invoices SET status = 'paid', paid_date = ?, updated_at = ${now} WHERE id = ?`,
+      [latest?.day ?? null, invoiceId]
+    );
+    return true;
+  }
+
+  if (invoice.status === 'paid') {
+    const overdue = !!invoice.due_date && invoice.due_date < utcCalendarDay(new Date());
+    await databaseService.executeQuery(
+      `UPDATE invoices SET status = ?, paid_date = NULL, updated_at = ${now} WHERE id = ?`,
+      [overdue ? 'overdue' : 'sent', invoiceId]
+    );
+  }
+
+  return false;
+};

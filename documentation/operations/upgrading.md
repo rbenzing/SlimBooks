@@ -36,6 +36,13 @@ an administrator session, so set it now even if you are not upgrading yet.
 
 Self-registration is closed unless `FEATURE_SIGNUP=on`.
 
+**Run your reports again.** 3.x counted draft and cancelled invoices and rejected
+expenses, and its cash basis ignored payments. No data is changed by the upgrade;
+the same records now total differently.
+
+Only drafts can be deleted; issued invoices are cancelled. Invoices with money
+against them are locked.
+
 ### To 3.0.0
 
 **Set your three signing secrets before you restart, or the process will not

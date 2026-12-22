@@ -3,7 +3,9 @@
 
 import { databaseService } from '../core/DatabaseService.js';
 import { type Payment, type ServiceOptions, type PaymentStatus, type PaymentMethod } from '../types/index.js';
-import { utcNow } from '../utils/utcTime.util.js';
+import { utcDayStart, utcNow } from '../utils/utcTime.util.js';
+import { settleInvoice } from './invoiceSettlement.util.js';
+import { stripeService } from './StripeService.js';
 
 /**
  * Payment Service
@@ -135,6 +137,7 @@ export class PaymentService {
       throw new Error('Specified invoice does not exist');
     }
 
+    const paymentId = await this.settling(async () => {
     // Get next payment ID
     const nextId = await databaseService.getNextSequence('payments');
 
@@ -172,7 +175,37 @@ export class PaymentService {
       paymentRecord.created_at, paymentRecord.updated_at
     ]);
 
-    return nextId;
+    return {
+      result: nextId,
+      invoiceIds: paymentRecord.status === 'received' ? [paymentRecord.invoice_id] : []
+    };
+    // The Stripe webhook retires the link itself, outside its transaction.
+    }, !paymentData.stripe_payment_id);
+
+    return paymentId;
+  }
+
+  /**
+   * Change payments and recompute the invoices they touch, atomically.
+   */
+  private async settling<T>(
+    change: () => Promise<{ result: T; invoiceIds: Array<number | null | undefined> }>,
+    retireLinks = true
+  ): Promise<T> {
+    const { result, settled } = await databaseService.withTransaction(async () => {
+      const { result, invoiceIds } = await change();
+      const settled: number[] = [];
+      for (const invoiceId of new Set(invoiceIds)) {
+        if (invoiceId && await settleInvoice(invoiceId)) settled.push(invoiceId);
+      }
+      return { result, settled };
+    });
+
+    if (retireLinks) {
+      for (const invoiceId of settled) await stripeService.retirePaymentLink(invoiceId);
+    }
+
+    return result;
   }
 
   /**
@@ -235,8 +268,17 @@ export class PaymentService {
       throw new Error('No valid fields to update');
     }
 
-    const success = await databaseService.updateRecord('payments', id, updateData);
-    return success ? 1 : 0;
+    return this.settling(async () => {
+      const success = await databaseService.updateRecord('payments', id, updateData);
+      const wasOrIsMoney =
+        existingPayment.status === 'received' || updateData.status === 'received';
+      return {
+        result: success ? 1 : 0,
+        invoiceIds: wasOrIsMoney
+          ? [existingPayment.invoice_id, updateData.invoice_id as number | undefined]
+          : []
+      };
+    });
   }
 
   /**
@@ -253,8 +295,13 @@ export class PaymentService {
       throw new Error('Payment not found');
     }
 
-    const success = await databaseService.deleteById('payments', id);
-    return success ? 1 : 0;
+    return this.settling(async () => {
+      const success = await databaseService.deleteById('payments', id);
+      return {
+        result: success ? 1 : 0,
+        invoiceIds: existingPayment.status === 'received' ? [existingPayment.invoice_id] : []
+      };
+    });
   }
 
   /**
@@ -278,8 +325,8 @@ export class PaymentService {
 
     // Validate all payment IDs exist
     const placeholders = paymentIds.map(() => '?').join(',');
-    const existingPayments = await databaseService.getMany<{id: number}>(
-      `SELECT id FROM payments WHERE id IN (${placeholders})`,
+    const existingPayments = await databaseService.getMany<Pick<Payment, 'id' | 'invoice_id' | 'status'>>(
+      `SELECT id, invoice_id, status FROM payments WHERE id IN (${placeholders})`,
       paymentIds
     );
 
@@ -288,12 +335,18 @@ export class PaymentService {
     }
 
     // Delete all payments
-    const result = await databaseService.executeQuery(
-      `DELETE FROM payments WHERE id IN (${placeholders})`,
-      paymentIds
-    );
-
-    return result.changes;
+    return this.settling(async () => {
+      const result = await databaseService.executeQuery(
+        `DELETE FROM payments WHERE id IN (${placeholders})`,
+        paymentIds
+      );
+      return {
+        result: result.changes,
+        invoiceIds: existingPayments
+          .filter(payment => payment.status === 'received')
+          .map(payment => payment.invoice_id)
+      };
+    });
   }
 
   /**
@@ -585,19 +638,24 @@ export class PaymentService {
       throw new Error('Invalid status. Must be received, pending, failed, or refunded');
     }
 
-    // Check if payment exists
-    const paymentExists = await databaseService.exists('payments', 'id', id);
-    if (!paymentExists) {
+    const existingPayment = await this.getPaymentById(id);
+    if (!existingPayment) {
       throw new Error('Payment not found');
     }
 
-    const result = await databaseService.executeQuery(`
-      UPDATE payments
-      SET status = ?, updated_at = ${databaseService.dialect.now()}
-      WHERE id = ?
-    `, [status, id]);
-
-    return result.changes;
+    return this.settling(async () => {
+      const result = await databaseService.executeQuery(`
+        UPDATE payments
+        SET status = ?, updated_at = ${databaseService.dialect.now()}
+        WHERE id = ?
+      `, [status, id]);
+      return {
+        result: result.changes,
+        invoiceIds: existingPayment.status === 'received' || status === 'received'
+          ? [existingPayment.invoice_id]
+          : []
+      };
+    });
   }
 
   /**
@@ -706,11 +764,8 @@ export class PaymentService {
    * Validate date format
    */
   private isValidDate(dateString: string): boolean {
-    if (!dateString) return false;
-    
-    // Check for YYYY-MM-DD format
-    const date = new Date(dateString);
-    return !isNaN(date.getTime()) && /^\d{4}-\d{2}-\d{2}$/.test(dateString);
+    // utcDayStart refuses an impossible day such as 30 February.
+    return /^\d{4}-\d{2}-\d{2}$/.test(dateString) && utcDayStart(dateString) !== null;
   }
 }
 

@@ -38,6 +38,7 @@ export const CreateInvoicePage: React.FC<CreateInvoicePageProps> = ({ editingInv
   const [selectedClient, setSelectedClient] = useState<Client | null>(null);
   const [invoiceData, setInvoiceData] = useState({
     invoice_number: '',
+    issue_date: toCalendarDay(new Date()),
     due_date: '',
     status: 'draft',
     payment_terms: 'net_30'
@@ -102,6 +103,7 @@ export const CreateInvoicePage: React.FC<CreateInvoicePageProps> = ({ editingInv
             invoice_number: editingInvoice.invoice_number || '',
             // The API returns a full ISO timestamp; <input type="date"> only
             // accepts yyyy-MM-dd and silently renders anything else as blank.
+            issue_date: toDateInputValue(editingInvoice.issue_date),
             due_date: toDateInputValue(editingInvoice.due_date),
             status: editingInvoice.status || 'draft',
             payment_terms: editingInvoice.payment_terms || 'net_30'
@@ -232,7 +234,7 @@ export const CreateInvoicePage: React.FC<CreateInvoicePageProps> = ({ editingInv
         client_id: selectedClient.id,
         amount: subtotal,
         total_amount: total,
-        issue_date: toCalendarDay(new Date()), // Current date in YYYY-MM-DD format
+        issue_date: updatedInvoiceData.issue_date || toCalendarDay(new Date()),
         description: lineItems.map(item => item.description).join(', '),
         type: 'one-time' as InvoiceType,
         status: updatedInvoiceData.status as InvoiceStatus,
@@ -321,7 +323,7 @@ export const CreateInvoicePage: React.FC<CreateInvoicePageProps> = ({ editingInv
         client_id: selectedClient.id,
         amount: subtotal,
         total_amount: total,
-        issue_date: toCalendarDay(new Date()), // Current date in YYYY-MM-DD format
+        issue_date: updatedInvoiceData.issue_date || toCalendarDay(new Date()),
         description: lineItems.map(item => item.description).join(', '),
         type: 'one-time' as InvoiceType,
         payment_terms: updatedInvoiceData.payment_terms,
@@ -548,6 +550,16 @@ export const CreateInvoicePage: React.FC<CreateInvoicePageProps> = ({ editingInv
                       Invoice number will be auto-generated when saved
                     </p>
                   )}
+                </div>
+                <div>
+                  <label className="text-sm text-muted-foreground">Issue Date</label>
+                  <input
+                    type="date"
+                    value={invoiceData.issue_date}
+                    onChange={(e) => !viewOnly && setInvoiceData({...invoiceData, issue_date: e.target.value})}
+                    className={`block w-full border-0 border-b border-border focus:border-primary focus:ring-0 text-right bg-transparent text-card-foreground scheme-light dark:scheme-dark ${viewOnly ? 'bg-muted' : ''}`}
+                    disabled={viewOnly}
+                  />
                 </div>
                 <div>
                   <label className="text-sm text-muted-foreground">Due Date</label>

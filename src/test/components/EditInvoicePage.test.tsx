@@ -169,8 +169,9 @@ describe('EditInvoicePage', () => {
       renderPage();
       await screen.findByDisplayValue('INV-001');
 
-      const dueDate = document.querySelector<HTMLInputElement>('input[type="date"]');
-      expect(dueDate).not.toBeNull();
+      // The issue date comes first, then the due date.
+      const dueDate = document.querySelectorAll<HTMLInputElement>('input[type="date"]')[1];
+      expect(dueDate).toBeDefined();
       expect(dueDate!.value).toBe('2026-08-24');
     });
 
@@ -180,7 +181,8 @@ describe('EditInvoicePage', () => {
       renderPage();
       await screen.findByDisplayValue('INV-001');
 
-      const dueDate = document.querySelector<HTMLInputElement>('input[type="date"]');
+      // The issue date comes first, then the due date.
+      const dueDate = document.querySelectorAll<HTMLInputElement>('input[type="date"]')[1];
       expect(dueDate!.value).toBe('');
     });
 
@@ -201,9 +203,10 @@ describe('EditInvoicePage', () => {
 
       expect(await screen.findByDisplayValue('Consulting services')).toBeInTheDocument();
 
-      // Line amount, subtotal, invoice total and amount due should all carry the
-      // record's amount. (Tax and shipping legitimately stay at $0.00.)
-      expect(screen.getAllByText('$1,500.00').length).toBeGreaterThanOrEqual(3);
+      // The line and subtotal carry the record's amount, and the total keeps the
+      // tax it was issued with, whatever the settings now offer.
+      expect(screen.getAllByText('$1,500.00').length).toBeGreaterThanOrEqual(2);
+      expect(screen.getAllByText('$1,620.00').length).toBeGreaterThanOrEqual(1);
     });
 
     it('still shows one blank row when there is nothing to reconstruct from', async () => {

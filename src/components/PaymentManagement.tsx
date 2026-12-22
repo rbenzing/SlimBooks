@@ -134,7 +134,8 @@ export const PaymentManagement: React.FC = () => {
     filters: { methodFilter: filters.methodFilter, statusFilter: filters.statusFilter, dateFilter }
   });
 
-  const totalAmount = dateFilteredPayments.reduce((sum, payment) => sum + payment.amount, 0);
+  // Only money that arrived is money received.
+  const totalAmount = dateFilteredPayments.filter(p => p.status === 'received').reduce((sum, payment) => sum + payment.amount, 0);
   const receivedCount = dateFilteredPayments.filter(p => p.status === 'received').length;
   const pendingCount = dateFilteredPayments.filter(p => p.status === 'pending').length;
   const failedCount = dateFilteredPayments.filter(p => p.status === 'failed').length;

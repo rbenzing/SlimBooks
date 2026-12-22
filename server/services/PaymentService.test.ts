@@ -150,12 +150,12 @@ describe('bulkDeletePayments', () => {
 });
 
 describe('updatePaymentStatus', () => {
-  beforeEach(() => db.exists.mockReturnValue(true));
+  beforeEach(() => db.getOne.mockReturnValue({ id: 1, status: 'pending' }));
 
   it('accepts every payment status', async () => {
     for (const status of ['received', 'pending', 'failed', 'refunded'] as const) {
       db.reset();
-      db.exists.mockReturnValue(true);
+      db.getOne.mockReturnValue({ id: 1, status: 'pending' });
       await expect(paymentService.updatePaymentStatus(1, status)).resolves.toBe(1);
       expect(db.queries[0].params).toEqual([status, 1]);
     }
@@ -169,7 +169,7 @@ describe('updatePaymentStatus', () => {
   });
 
   it('rejects a status change on a missing payment', async () => {
-    db.exists.mockReturnValue(false);
+    db.getOne.mockReturnValue(undefined);
 
     await expect(paymentService.updatePaymentStatus(1, 'received')).rejects.toThrow(/not found/i);
   });

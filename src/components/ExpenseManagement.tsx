@@ -135,7 +135,7 @@ export const ExpenseManagement: React.FC = () => {
     filters: { categoryFilter: filters.categoryFilter, statusFilter: filters.statusFilter, dateFilter }
   });
 
-  const totalExpenses = dateFilteredExpenses.reduce((sum, exp) => sum + exp.amount, 0);
+  const totalExpenses = dateFilteredExpenses.filter(exp => exp.status !== 'rejected').reduce((sum, exp) => sum + exp.amount, 0);
   const pendingCount = dateFilteredExpenses.filter(exp => exp.status === 'pending').length;
   const approvedCount = dateFilteredExpenses.filter(exp => exp.status === 'approved').length;
   const reimbursedCount = dateFilteredExpenses.filter(exp => exp.status === 'reimbursed').length;

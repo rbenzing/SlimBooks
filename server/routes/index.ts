@@ -24,7 +24,7 @@ import auditRoutes from './auditRoutes.js';
 import stripeRoutes from './stripeRoutes.js';
 import emailRoutes from './emailRoutes.js';
 import { requireAuth, requireAdmin } from '../middleware/index.js';
-import type { FeatureName, Runtime } from '../runtime/types.js';
+import type { Runtime } from '../runtime/types.js';
 
 /**
  * Build the API router.
@@ -36,11 +36,6 @@ import type { FeatureName, Runtime } from '../runtime/types.js';
  */
 export const createRoutes = (runtime: Runtime): Router => {
   const router: Router = Router();
-
-  // ADR-0003: a feature switched off has no routes, not guarded ones.
-  const unlessOff = (feature: FeatureName, path: string, routes: () => Router): void => {
-    if (!runtime.switchedOff.has(feature)) router.use(path, routes());
-  };
 
   // These two live inside the settings router, so step out ahead of it.
   if (runtime.switchedOff.has('uploads')) {
@@ -58,7 +53,8 @@ export const createRoutes = (runtime: Runtime): Router => {
   router.use('/api/project-settings', projectSettingsRoutes);
   router.use('/api/counters', counterRoutes);
   router.use('/api/reports', reportRoutes);
-  unlessOff('pdf', '/api/pdf', () => createPdfRoutes(runtime));
+  // ADR-0003: a feature switched off has no routes, not guarded ones.
+  if (!runtime.switchedOff.has('pdf')) router.use('/api/pdf', createPdfRoutes(runtime));
 
   // The cron endpoint exists only for hosts where an external scheduler owns
   // recurring work. When the in-process scheduler is running it would be a
@@ -70,12 +66,12 @@ export const createRoutes = (runtime: Runtime): Router => {
   }
   router.use('/api/templates', templateRoutes);
   router.use('/api/recurring-templates', recurringInvoiceTemplateRoutes);
-  unlessOff('dbAdmin', '/api/db', () => databaseRoutes);
+  if (!runtime.switchedOff.has('dbAdmin')) router.use('/api/db', databaseRoutes);
   router.use('/api/audit', auditRoutes);
   // The Stripe webhook receiver is not mounted here - it needs the raw request
   // body, so app.ts mounts it ahead of the body parsers.
-  unlessOff('stripe', '/api/stripe', () => stripeRoutes);
-  unlessOff('email', '/api/email', () => emailRoutes);
+  if (!runtime.switchedOff.has('stripe')) router.use('/api/stripe', stripeRoutes);
+  if (!runtime.switchedOff.has('email')) router.use('/api/email', emailRoutes);
 
   // Whether this install still needs its first administrator. Public: a
   // fresh install has no session to require one from.

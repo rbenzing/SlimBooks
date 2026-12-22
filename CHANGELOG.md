@@ -12,6 +12,26 @@ Upgrade instructions live in
 
 ## [Unreleased]
 
+## [3.1.3] — 2026-12-22
+
+Nothing here needs an operator to do anything: no environment variable changed,
+no migration was added, and no manual upgrade step applies.
+
+### Changed
+
+- All dependencies moved to their latest releases, apart from TypeScript, which
+  stays on 6.0.x until typescript-eslint supports 7. That includes helmet 9,
+  nodemailer 11 and puppeteer 26. `npm audit` is clean.
+- **Email addresses are checked more strictly.** nodemailer 11 refuses malformed
+  addresses that it used to repair, so sending to a client whose address has
+  stray text around it now reports an error. Correct the address on the client.
+- Removed the `minimatch` override: ESLint now requires a patched release itself.
+
+### Fixed
+
+- A sender name containing quotes lost them, and one ending in a backslash would
+  have stopped email from sending under nodemailer 11.
+
 ## [3.1.2] — 2026-11-09
 
 Nothing here needs an operator to do anything: no environment variable changed,
@@ -627,6 +647,7 @@ Earlier history is in the git log.
 
 ---
 
+[3.1.3]: https://github.com/rbenzing/SlimBooks/releases/tag/v3.1.3
 [3.1.2]: https://github.com/rbenzing/SlimBooks/releases/tag/v3.1.2
 [3.1.1]: https://github.com/rbenzing/SlimBooks/releases/tag/v3.1.1
 [3.1.0]: https://github.com/rbenzing/SlimBooks/releases/tag/v3.1.0

@@ -68,15 +68,6 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
         return;
       }
       
-      // Check if user account is locked
-      if (user.account_locked_until && new Date(user.account_locked_until) > new Date()) {
-        res.status(423).json({
-          success: false,
-          error: 'Account is temporarily locked'
-        });
-        return;
-      }
-      
       // Check if email verification is required
       try {
         const requireEmailVerification = await authService.isEmailVerificationRequired();
@@ -205,7 +196,7 @@ export const optionalAuth = async (req: Request, res: Response, next: NextFuncti
         const decoded = verifyToken(token);
         const user = await authService.getUserById(decoded.userId);
         
-        if (user && (!user.account_locked_until || new Date(user.account_locked_until) <= new Date())) {
+        if (user) {
           req.user = user;
         }
       } catch {

@@ -1,14 +1,14 @@
 // npm run db:export -- <file.json>
 //
-// Writes a dialect-neutral dump of the configured database. Operator tool, run
-// from a checkout — it needs tsx, which is a dev dependency.
+// Writes a dialect-neutral dump of the configured database. Operator tool,
+// compiled with the server so every installed artifact carries it.
 
 import { writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { resolveRuntime } from '../server/runtime/index.js';
-import { activeDatabase, initializeDatabase, closeDatabase } from '../server/database/index.js';
-import { exportDatabase } from '../server/database/transfer.util.js';
+import { resolveRuntime } from '../runtime/index.js';
+import { activeDatabase, initializeDatabase, closeDatabase } from '../database/index.js';
+import { exportDatabase } from '../database/transfer.util.js';
 
 const moduleDir = dirname(fileURLToPath(import.meta.url));
 

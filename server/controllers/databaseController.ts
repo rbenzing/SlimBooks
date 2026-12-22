@@ -4,6 +4,7 @@ import { createReadStream, existsSync, unlinkSync, statSync } from 'fs';
 import { copyFile } from 'fs/promises';
 import { join } from 'node:path';
 import multer from 'multer';
+import Database from 'better-sqlite3';
 import { closeDatabase, initializeDatabase } from '../database/index.js';
 import { databaseService } from '../core/DatabaseService.js';
 import { auditService, actorIp } from '../services/AuditService.js';
@@ -141,6 +142,42 @@ export const exportDatabase = async (req: Request, res: Response): Promise<void>
   }
 };
 
+/** Present in every release's database, so an older backup still imports. */
+const REQUIRED_TABLES = ['users', 'settings', 'clients', 'invoices'];
+
+/**
+ * Why an uploaded file must not replace the books, or null if it may.
+ *
+ * Checked before the live database is touched: any SQLite file opens and
+ * migrates happily, and one without users reopens first-run setup to anyone.
+ */
+const rejectionReason = (path: string): string | null => {
+  const notOurs = 'The file is not a SlimBooks database.';
+  let candidate: Database.Database | null = null;
+
+  try {
+    candidate = new Database(path, { readonly: true, fileMustExist: true });
+
+    if (candidate.pragma('integrity_check', { simple: true }) !== 'ok') {
+      return 'The database file is damaged.';
+    }
+
+    // sqlite-only: this reads the uploaded SQLite file, never the live database.
+    const tables = new Set(
+      candidate.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").pluck().all()
+    );
+    if (!REQUIRED_TABLES.every(table => tables.has(table))) return notOurs;
+
+    const admins = candidate.prepare("SELECT COUNT(*) FROM users WHERE role = 'admin'").pluck().get();
+
+    return admins === 0 ? 'The database has no administrator account.' : null;
+  } catch {
+    return notOurs;
+  } finally {
+    candidate?.close();
+  }
+};
+
 // Import database
 export const importDatabase = [
   // Refuse before staging, so a MySQL install never creates the directory for
@@ -166,6 +203,15 @@ export const importDatabase = [
 
       const uploadedFilePath = req.file.path;
       const dbPath = runtime.paths.dbFile;
+      const walPath = `${dbPath}-wal`;
+      const shmPath = `${dbPath}-shm`;
+
+      const rejection = rejectionReason(uploadedFilePath);
+      if (rejection !== null) {
+        unlinkSync(uploadedFilePath);
+        res.status(400).json({ success: false, error: rejection });
+        return;
+      }
 
       // Create backup of current database
       const backupPath = `${dbPath}.backup-${Date.now()}`;
@@ -181,9 +227,6 @@ export const importDatabase = [
         }
 
         // Clean up any existing WAL/SHM files
-        const walPath = `${dbPath}-wal`;
-        const shmPath = `${dbPath}-shm`;
-
         if (existsSync(walPath)) {
           unlinkSync(walPath);
           console.log('Removed existing WAL file');
@@ -234,8 +277,14 @@ export const importDatabase = [
         });
 
       } catch (importError) {
-        // If import fails, restore backup
+        // If import fails, restore backup. The failed file is closed first and
+        // its WAL removed, or it would be replayed over the restored books.
+        await closeDatabase();
+
         if (existsSync(backupPath)) {
+          for (const leftover of [walPath, shmPath]) {
+            if (existsSync(leftover)) unlinkSync(leftover);
+          }
           await copyFile(backupPath, dbPath);
           console.log('Database restored from backup due to import failure');
         }

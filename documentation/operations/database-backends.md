@@ -145,8 +145,8 @@ upgrading changes no behaviour. Moving is an explicit, separate act.
 9. **If you are also moving uploads**, set `STORAGE_DRIVER=database` and re-run
    steps 3 and 7, or re-upload the company logo through Settings.
 
-Both scripts need `tsx`, a dev dependency, so they run from a checkout — not
-from a production install made with `npm ci --omit=dev`.
+Both scripts run the compiled server, so they work in any installed artifact.
+From a source checkout, run `npm run build` first.
 
 ### About the dump
 

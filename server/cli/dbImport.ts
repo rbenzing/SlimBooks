@@ -1,14 +1,14 @@
 // npm run db:import -- <file.json>
 //
 // Loads a dump into the configured database, whose schema must already exist
-// and whose tables must be empty. Operator tool, run from a checkout.
+// and whose tables must be empty. Operator tool.
 
 import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { resolveRuntime } from '../server/runtime/index.js';
-import { activeDatabase, initializeDatabase, closeDatabase } from '../server/database/index.js';
-import { importDatabase, type TransferDump } from '../server/database/transfer.util.js';
+import { resolveRuntime } from '../runtime/index.js';
+import { activeDatabase, initializeDatabase, closeDatabase } from '../database/index.js';
+import { importDatabase, type TransferDump } from '../database/transfer.util.js';
 
 const moduleDir = dirname(fileURLToPath(import.meta.url));
 

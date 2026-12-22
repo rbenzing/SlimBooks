@@ -97,17 +97,16 @@ describe('requireAuth accept path', () => {
     expect(next).not.toHaveBeenCalled();
   });
 
-  it('refuses a locked account with 423 rather than 401', async () => {
+  it('admits a signed-in session while failed logins have locked the account', async () => {
     getUserById.mockResolvedValue({ ...activeUser, account_locked_until: inFuture() });
     const req = makeReq({ headers: { authorization: bearer(1) } });
-    const { res, captured } = makeRes();
+    const { res } = makeRes();
     const next = vi.fn();
 
     await requireAuth(req, res, next as unknown as NextFunction);
 
-    expect(captured.statusCode).toBe(423);
-    expect(next).not.toHaveBeenCalled();
-    expect(req.user).toBeUndefined();
+    expect(next).toHaveBeenCalled();
+    expect(req.user?.id).toBe(1);
   });
 
   it('admits an account whose lockout has expired', async () => {
@@ -299,19 +298,6 @@ describe('optionalAuth', () => {
 
   it('continues without a user when the token is bad, rather than failing the request', async () => {
     const req = makeReq({ headers: { authorization: 'Bearer garbage' } });
-    const { res } = makeRes();
-    const next = vi.fn();
-
-    await optionalAuth(req, res, next as unknown as NextFunction);
-
-    expect(req.user).toBeUndefined();
-    expect(next).toHaveBeenCalled();
-  });
-
-  it('refuses to attach a locked account', async () => {
-    // Optional auth is still auth: a locked user must not be recognised.
-    getUserById.mockResolvedValue({ ...activeUser, account_locked_until: inFuture() });
-    const req = makeReq({ headers: { authorization: bearer(1) } });
     const { res } = makeRes();
     const next = vi.fn();
 

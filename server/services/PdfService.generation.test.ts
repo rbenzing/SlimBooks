@@ -35,6 +35,7 @@ const A_PDF = Buffer.from('%PDF-1.7 rest of the file');
 
 /** A stubbed puppeteer page that reports a successful load and a valid PDF. */
 const makePage = (over: Record<string, unknown> = {}) => ({
+  setCacheEnabled: vi.fn().mockResolvedValue(undefined),
   setViewport: vi.fn().mockResolvedValue(undefined),
   goto: vi.fn().mockResolvedValue({ ok: () => true, status: () => 200 }),
   waitForSelector: vi.fn().mockResolvedValue(undefined),

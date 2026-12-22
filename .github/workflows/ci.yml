@@ -148,6 +148,22 @@ jobs:
       - name: Server suite against ${{ matrix.engine.name }}
         run: npx vitest run server/
 
+  image:
+    name: Docker image
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      - name: Build the image
+        run: docker build -t slimbooks:ci .
+
+      # Boots the app in the image and renders an invoice to PDF. Neither the
+      # build nor the unit suite can see a browser that is missing at run time.
+      - name: Smoke test the image
+        run: docker run --rm -v "$PWD/scripts:/smoke:ro" slimbooks:ci node /smoke/smokeImage.cjs
+
   audit:
     name: Dependency advisories
     runs-on: ubuntu-latest

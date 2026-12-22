@@ -185,12 +185,27 @@ describe('sessions', () => {
     expect((await refresh(body.data.refreshToken)).status).toBe(401);
   });
 
-  it('rejects refresh and access for a locked account', async () => {
+  it('keeps a live session while failed logins have locked the account', async () => {
+    // Anyone who knows the address can trigger the lockout, so it must stop
+    // password guessing without signing the owner out.
     const { body } = await setup();
     await db.executeQuery('UPDATE users SET account_locked_until = ? WHERE id = 1', [Date.now() + 60_000]);
 
-    expect((await refresh(body.data.refreshToken)).status).toBe(401);
-    expect((await send('GET', '/api/auth/profile', undefined, body.data.token)).status).toBe(423);
+    expect((await login('ada.admin@example.com')).status).toBe(401);
+    expect((await refresh(body.data.refreshToken)).status).toBe(200);
+    expect((await send('GET', '/api/auth/profile', undefined, body.data.token)).status).toBe(200);
+  });
+
+  it('allows a full set of attempts again once a lockout has expired', async () => {
+    await setup();
+    await db.executeQuery(
+      'UPDATE users SET failed_login_attempts = 5, account_locked_until = ? WHERE id = 1',
+      [Date.now() - 1000]
+    );
+
+    await login('ada.admin@example.com', 'wrong password here');
+
+    expect((await login('ada.admin@example.com')).status).toBe(200);
   });
 
   it('rejects refresh for a soft-deleted or removed user', async () => {

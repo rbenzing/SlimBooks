@@ -14,6 +14,8 @@ Upgrade instructions live in
 
 ### Upgrading
 
+- `JWT_REFRESH_SECRET` is now required. The server refuses to start without it.
+  Generate one with `scripts/generate-secrets.sh`.
 - Self-registration is now closed by default. If people should be able to
   create their own accounts, set `FEATURE_SIGNUP=on`. Existing accounts are not
   affected; check the Users screen for any you do not recognise.
@@ -22,6 +24,22 @@ Upgrade instructions live in
 
 - Only an admin can change company details, the logo, appearance and the PDF
   format, or restart the PDF renderer.
+- A blank `JWT_REFRESH_SECRET` let anyone mint an administrator session. Set it
+  on any 3.x install now.
+- A failed-login lockout no longer signs out sessions that are already open, and
+  an expired lockout starts the count again.
+- Database upload refuses a file that is not a SlimBooks database with an
+  administrator, and keeps the current books if the upload cannot be opened.
+
+### Fixed
+
+- PDF was reported as unavailable on every install.
+- A public invoice PDF link worked only once.
+- The Docker image did not build, and had no usable browser for PDF.
+- `db:export` and `db:import` could not run from the release tarball or the
+  Docker image, so scheduled backups could not be restored there.
+- A JSON import that failed partway left a partial database.
+- A half-written scheduled backup counted as that day's backup.
 
 ## [3.2.0] — 2026-12-22
 

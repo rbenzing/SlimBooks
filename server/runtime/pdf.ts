@@ -11,6 +11,8 @@
 // puppeteer is an optional dependency loaded with a dynamic import, so a host
 // without Chromium can still load this module.
 
+import { existsSync } from 'node:fs';
+
 /** Everything a provider needs to produce an invoice PDF. */
 export interface InvoiceRenderInput {
   invoiceId: number;
@@ -30,7 +32,7 @@ export interface PdfProvider {
 
 /** Shape of the parts of puppeteer this module uses. */
 interface PuppeteerLike {
-  executablePath: () => string;
+  executablePath: () => Promise<string>;
   launch?: (options: Record<string, unknown>) => Promise<PuppeteerBrowser>;
 }
 
@@ -41,6 +43,7 @@ interface PuppeteerBrowser {
 
 interface PuppeteerPage {
   setViewport: (viewport: Record<string, unknown>) => Promise<void>;
+  setCacheEnabled: (enabled: boolean) => Promise<void>;
   goto: (url: string, options: Record<string, unknown>) => Promise<{ ok: () => boolean; status: () => number } | null>;
   pdf: (options: Record<string, unknown>) => Promise<Uint8Array>;
   close: () => Promise<void>;
@@ -64,7 +67,8 @@ export const isChromiumAvailable = async (
 ): Promise<boolean> => {
   try {
     const puppeteer = await loader();
-    return puppeteer.executablePath().length > 0;
+    // The path is named whether or not the browser was ever downloaded.
+    return existsSync(await puppeteer.executablePath());
   } catch {
     return false;
   }
@@ -105,6 +109,7 @@ class ChromiumPdfProvider implements PdfProvider {
     const page = await browser.newPage();
 
     try {
+      await page.setCacheEnabled(false);
       await page.setViewport({ width: 1200, height: 1600, deviceScaleFactor: 2 });
 
       const url = `${input.publicUrl}/invoice/${input.invoiceId}?token=${input.token}`;

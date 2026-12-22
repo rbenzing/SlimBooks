@@ -123,6 +123,10 @@ export class PdfService {
     const page: Page = await this.browser.newPage();
 
     try {
+      // The browser outlives the render. A cached page revalidates to a 304,
+      // which reads as a failed load.
+      await page.setCacheEnabled(false);
+
       // Set viewport for consistent rendering
       await page.setViewport({
         width: 1200,

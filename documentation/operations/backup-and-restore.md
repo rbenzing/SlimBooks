@@ -123,8 +123,10 @@ Four things to know:
   than partially applied. A dump taken with 2.1.x will not import into 2.2.0.
 - **Import replaces rather than merges, and refuses a database that already
   holds books.** Point it at a fresh one.
-- **Both commands need `tsx`**, a dev dependency, so they run from a checkout —
-  not from a production install built with `npm ci --omit=dev`.
+- **Both commands run the compiled server**, so they work in the release
+  tarball and the Docker image as they are. From a source checkout, run
+  `npm run build` first. In Docker:
+  `docker compose exec slimbooks npm run db:export -- data/backup.json`.
 - `db:export` opens and, if needed, builds the schema first, so exporting from
   a database that has never been started works.
 

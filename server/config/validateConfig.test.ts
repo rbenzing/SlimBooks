@@ -73,6 +73,7 @@ describe('validateConfig', () => {
   it('accepts a real secret', async () => {
     process.env.NODE_ENV = 'production';
     process.env.JWT_SECRET = REAL;
+    process.env.JWT_REFRESH_SECRET = REAL;
 
     const validateConfig = await loadValidate();
 
@@ -89,13 +90,23 @@ describe('validateConfig', () => {
     expect(() => validateConfig()).toThrow(/JWT_REFRESH_SECRET/);
   });
 
-  it('does not demand the refresh and session secrets be present, since nothing reads them', async () => {
-    // Requiring them would turn a working install into a failed boot over a
-    // variable that signs nothing.
+  it.each(['', undefined])('refuses a refresh secret that is %j, or anyone could sign a refresh token', async value => {
     process.env.NODE_ENV = 'production';
     process.env.JWT_SECRET = REAL;
-    delete process.env.JWT_REFRESH_SECRET;
-    delete process.env.SESSION_SECRET;
+    // Blank is what .env.example ships. Set before import, so dotenv leaves it.
+    process.env.JWT_REFRESH_SECRET = value ?? '';
+
+    const validateConfig = await loadValidate();
+    if (value === undefined) delete process.env.JWT_REFRESH_SECRET;
+
+    expect(() => validateConfig()).toThrow(/JWT_REFRESH_SECRET/);
+  });
+
+  it('does not demand a session secret, since nothing signs with it', async () => {
+    process.env.NODE_ENV = 'production';
+    process.env.JWT_SECRET = REAL;
+    process.env.JWT_REFRESH_SECRET = REAL;
+    process.env.SESSION_SECRET = '';
 
     const validateConfig = await loadValidate();
 

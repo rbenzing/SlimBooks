@@ -184,7 +184,6 @@ The container runs as UID 1001 with a read-only root filesystem. `./data` and
 | Status | Means |
 |---|---|
 | 401 | No token, an invalid one, or the user no longer exists |
-| 423 | The account is temporarily locked after `MAX_FAILED_LOGIN_ATTEMPTS` failures, for `ACCOUNT_LOCKOUT_DURATION` ms |
 
 If every user is suddenly signed out, the signing secrets changed. That is the
 expected effect of rotating them.

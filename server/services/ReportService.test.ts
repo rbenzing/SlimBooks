@@ -36,9 +36,13 @@ const expense = (over: Record<string, unknown> = {}) => ({
   ...over
 });
 
-/** Serves invoices/expenses/clients to whichever query asks for them. */
-const seed = (data: { invoices?: unknown[]; expenses?: unknown[]; clients?: unknown[] }) => {
+/** Serves invoices/expenses/clients/payments to whichever query asks for them. */
+const seed = (data: {
+  invoices?: unknown[]; expenses?: unknown[]; clients?: unknown[]; payments?: unknown[]
+}) => {
   db.getMany.mockImplementation((sql: string) => {
+    if (/FROM payments p\s+LEFT JOIN/.test(sql)) return data.payments ?? [];
+    if (/NOT EXISTS/.test(sql)) return [];
     if (/FROM invoices/.test(sql)) return data.invoices ?? [];
     if (/FROM expenses/.test(sql)) return data.expenses ?? [];
     if (/FROM clients/.test(sql)) return data.clients ?? [];
@@ -79,6 +83,7 @@ describe('generateProfitLossData', () => {
   it('recognises only collected revenue on the cash method', async () => {
     seed({
       invoices: [invoice({ amount: 300 }), invoice({ id: 2, amount: 200, status: 'sent' })],
+      payments: [{ date: '2026-02-20', amount: 300, net: 300, gross: 300 }],
       expenses: [expense({ amount: 50 })]
     });
 
@@ -217,7 +222,8 @@ describe('generateProfitLossData', () => {
       invoices: [
         invoice({ amount: 300, issue_date: '2026-02-15' }),
         invoice({ id: 2, amount: 200, status: 'sent', issue_date: '2026-02-16' })
-      ]
+      ],
+      payments: [{ date: '2026-02-20', amount: 300, net: 300, gross: 300 }]
     });
 
     const report = await reportService.generateProfitLossData(

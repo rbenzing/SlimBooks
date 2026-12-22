@@ -256,10 +256,13 @@ than being silently reinterpreted. Because the tick is hourly by default, the
 backup runs on the first tick after the scheduled time, not exactly at it.
 
 **On the audit trail:** logins (including failures), password changes, user and
-role changes, settings writes, and database export/import are recorded to the
+role changes, settings writes, database export/import, and changes to invoices,
+payments, expenses and clients are recorded to the
 `audit_log` table, readable by an administrator at `GET /api/audit`. Records
 carry the source IP, which is why retention has a default rather than being
-unbounded. See [ADR-0020](../adr/0020-audit-trail.md).
+unbounded. Retention does not apply to changes to invoices, payments, expenses
+and clients, which are kept for tax records. See
+[ADR-0020](../adr/0020-audit-trail.md).
 
 ## Development helpers
 

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Plus, Edit, Trash2, Eye, DollarSign, Calendar, User, Search, LayoutGrid, Table, FileText } from 'lucide-react';
+import { Plus, Edit, Trash2, Ban, Eye, DollarSign, Calendar, User, Search, LayoutGrid, Table, FileText } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { authenticatedFetch, apiDelete } from '@/utils/api';
 import { InvoiceViewModal } from './InvoiceViewModal';
@@ -10,8 +10,8 @@ import { getStatusColor } from '@/utils/themeUtils.util';
 import { filterByDateRange, getDateRangeForPeriod } from '@/utils/data';
 import { formatDateSync } from '@/components/ui/FormattedDate';
 import { FormattedCurrency } from '@/components/ui/FormattedCurrency';
-import { getInvoiceTotal } from '@/utils/business/invoice.util';
-import { createPaymentForInvoice } from '@/utils/payment.util';
+import { getInvoiceTotal, isBillableInvoice } from '@/utils/business/invoice.util';
+import { markInvoicePaid } from '@/utils/payment.util';
 import { useFiscalSettings } from '@/hooks/useFiscalSettings.hook';
 import { useRememberedPeriod } from '@/hooks/useRememberedPeriod.hook';
 import { toast } from 'sonner';
@@ -83,7 +83,7 @@ export const InvoicesTab = () => {
   });
 
   const totalInvoices = dateFilteredInvoices.length;
-  const totalAmount = dateFilteredInvoices.reduce((sum, invoice) => sum + getInvoiceTotal(invoice), 0);
+  const totalAmount = dateFilteredInvoices.filter(isBillableInvoice).reduce((sum, invoice) => sum + getInvoiceTotal(invoice), 0);
   const paidAmount = dateFilteredInvoices
     .filter(invoice => invoice.status === 'paid')
     .reduce((sum, invoice) => sum + getInvoiceTotal(invoice), 0);
@@ -108,6 +108,39 @@ export const InvoicesTab = () => {
     }
   };
 
+  const handleCancel = async (id: number) => {
+    if (!confirm('Cancel this invoice? It stays in your records but no longer counts.')) return;
+    try {
+      const response = await authenticatedFetch(`/api/invoices/${id}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'cancelled' })
+      });
+      const result = await response.json();
+      if (!result.success) throw new Error(result.error || 'Failed to cancel invoice');
+      await loadInvoices();
+      toast.success('Invoice cancelled');
+    } catch (error) {
+      console.error('Error cancelling invoice:', error);
+      toast.error(error instanceof Error ? error.message : 'Failed to cancel invoice');
+    }
+  };
+
+  /** A draft is deleted; an issued invoice is cancelled; a paid one is neither. */
+  const removeButton = (invoice: Invoice) => {
+    if (invoice.status === 'paid' || invoice.status === 'cancelled') return null;
+    const isDraft = invoice.status === 'draft';
+    return (
+      <button
+        onClick={() => (isDraft ? handleDelete(invoice.id) : handleCancel(invoice.id))}
+        className="p-1 text-muted-foreground hover:text-red-600"
+        title={isDraft ? 'Delete draft' : 'Cancel invoice'}
+      >
+        {isDraft ? <Trash2 className="h-4 w-4" /> : <Ban className="h-4 w-4" />}
+      </button>
+    );
+  };
+
   const handleEdit = (invoice: Invoice) => {
     navigate(`/invoices/edit/${invoice.id}`);
   };
@@ -125,8 +158,7 @@ export const InvoicesTab = () => {
 
   const handleMarkAsPaid = async (invoice: Invoice) => {
     try {
-      // Create payment and mark invoice as paid
-      const success = await createPaymentForInvoice(invoice);
+      const success = await markInvoicePaid(invoice);
       
       if (success) {
         // Reload invoices to show updated status
@@ -165,12 +197,7 @@ export const InvoicesTab = () => {
               >
                 <Edit className="h-4 w-4" />
               </button>
-              <button
-                onClick={() => handleDelete(invoice.id)}
-                className="p-1 text-muted-foreground hover:text-red-600"
-              >
-                <Trash2 className="h-4 w-4" />
-              </button>
+              {removeButton(invoice)}
             </div>
           </div>
 
@@ -253,12 +280,7 @@ export const InvoicesTab = () => {
                     >
                       <Edit className="h-4 w-4" />
                     </button>
-                    <button
-                      onClick={() => handleDelete(invoice.id)}
-                      className="p-1 text-muted-foreground hover:text-red-600"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
+                    {removeButton(invoice)}
                   </div>
                 </td>
               </tr>

@@ -192,12 +192,16 @@ wiring a route to it is all that archiving would need.
 | POST | `/api/invoices/generate-number` | Auth | Consume the next number |
 | POST | `/api/invoices` | Auth | Create |
 | PUT | `/api/invoices/:id` | Auth | Update |
-| PATCH | `/api/invoices/:id/status` | Auth | Change status |
+| PATCH | `/api/invoices/:id/status` | Auth | Change status. `paid` also records the outstanding balance as a payment |
 | PATCH | `/api/invoices/:id/sent` | Auth | Mark sent |
-| DELETE | `/api/invoices/:id` | Auth | Delete |
+| DELETE | `/api/invoices/:id` | Auth | Delete a draft with no payments; cancel anything else |
 | POST | `/api/invoices/:id/public-token` | Auth | Issue a public link token |
 
 Statuses: `draft`, `sent`, `paid`, `overdue`, `cancelled`, `refunded`.
+
+Recording, changing or deleting a payment recomputes its invoice's status. An
+invoice with money received against it refuses changes to its figures, and a
+paid one refuses a change of status.
 
 `/public/:id` is the only unauthenticated invoice route and is mounted **before**
 the auth middleware. It validates a token issued by
@@ -486,7 +490,7 @@ For moving between backends, prefer the CLI tools — `npm run db:export` and
 
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
-| GET | `/api/audit` | Admin | Read security events, newest first |
+| GET | `/api/audit` | Admin | Read security events and changes to the books, newest first |
 
 Query parameters: `action`, `actorUserId`, `limit` (default 50, capped at 200),
 `offset`.

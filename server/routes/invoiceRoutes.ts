@@ -22,6 +22,7 @@ import {
   validateRequest,
   validationSets
 } from '../middleware/index.js';
+import { auditRecords } from '../middleware/auditRecords.js';
 
 const router: Router = Router();
 
@@ -31,6 +32,7 @@ router.get('/public/:id', getPublicInvoiceById);
 
 // All other invoice routes require authentication
 router.use(requireAuth);
+router.use(auditRecords('invoice'));
 
 // Get all invoices
 router.get('/', getAllInvoices);

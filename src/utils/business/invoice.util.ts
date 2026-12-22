@@ -1,4 +1,4 @@
-import { type Invoice, type InvoiceItem, type InvoiceStatus } from '@/types';
+import { type Invoice, type InvoiceItem, type InvoiceStatus, type ShippingRate, type TaxRate } from '@/types';
 
 export interface InvoiceStatusPermissions {
   canEdit: boolean;
@@ -27,7 +27,7 @@ export const getInvoiceStatusPermissions = (
         canEdit: true,
         canSave: true,
         canSend: false,
-        canDelete: true,
+        canDelete: false,
         showDeleteOnly: false
       };
 
@@ -36,7 +36,16 @@ export const getInvoiceStatusPermissions = (
         canEdit: true,
         canSave: true,
         canSend: true,
-        canDelete: true,
+        canDelete: false,
+        showDeleteOnly: false
+      };
+
+    case 'cancelled':
+      return {
+        canEdit: true,
+        canSave: true,
+        canSend: false,
+        canDelete: false,
         showDeleteOnly: false
       };
 
@@ -120,6 +129,61 @@ export function parseLineItems(raw: unknown): InvoiceItem[] {
  */
 export const getInvoiceTotal = (invoice: Pick<Invoice, 'amount' | 'total_amount'>): number =>
   invoice.total_amount || invoice.amount || 0;
+
+/** A draft or a cancelled invoice is not a sale, so no total counts it. */
+export const isBillableInvoice = (invoice: Pick<Invoice, 'status'>): boolean =>
+  invoice.status === 'sent' || invoice.status === 'overdue' || invoice.status === 'paid';
+
+/**
+ * The rate choices for editing a saved invoice.
+ *
+ * The invoice keeps what it was charged: the matching choice carries the saved
+ * percentage and amount, so a later change in the settings does not reprice it.
+ */
+export const keepSavedRates = (
+  invoice: Pick<Invoice, 'amount' | 'tax_amount' | 'tax_rate_id' | 'shipping_amount' | 'shipping_rate_id'>,
+  taxRates: TaxRate[],
+  shippingRates: ShippingRate[]
+): {
+  taxRates: TaxRate[];
+  selectedTax: TaxRate | null;
+  shippingRates: ShippingRate[];
+  selectedShipping: ShippingRate | null;
+} => {
+  const keep = <T extends { id: string }>(rates: T[], saved: T): T[] =>
+    rates.some(rate => rate.id === saved.id)
+      ? rates.map(rate => (rate.id === saved.id ? saved : rate))
+      : [...rates, saved];
+
+  let selectedTax: TaxRate | null = null;
+  if (invoice.tax_amount > 0 && invoice.amount > 0) {
+    const current = taxRates.find(rate => rate.id === invoice.tax_rate_id);
+    selectedTax = {
+      id: invoice.tax_rate_id || 'saved-tax',
+      name: current?.name ?? 'Saved tax',
+      rate: Number(((invoice.tax_amount / invoice.amount) * 100).toFixed(8)),
+      isDefault: false
+    };
+  }
+
+  let selectedShipping: ShippingRate | null = null;
+  if (invoice.shipping_amount > 0) {
+    const current = shippingRates.find(rate => rate.id === invoice.shipping_rate_id);
+    selectedShipping = {
+      id: invoice.shipping_rate_id || 'saved-shipping',
+      name: current?.name ?? 'Saved shipping',
+      amount: invoice.shipping_amount,
+      isDefault: false
+    };
+  }
+
+  return {
+    taxRates: selectedTax ? keep(taxRates, selectedTax) : taxRates,
+    selectedTax,
+    shippingRates: selectedShipping ? keep(shippingRates, selectedShipping) : shippingRates,
+    selectedShipping
+  };
+};
 
 export const generateInvoiceNumberPattern = (
   prefix: string = 'INV',

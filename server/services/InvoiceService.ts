@@ -8,7 +8,11 @@ import { type ServiceOptions, type InvoiceWithClient, type InvoiceStatus } from 
 import { type PublicInvoiceDisplay, type PublicInvoiceTokenPayload } from '../types/invoice.types.js';
 import { invoiceNumberService } from './InvoiceNumberService.js';
 import { stripeService } from './StripeService.js';
-import { epochToCalendarDay, toEpochMillis, utcNow } from '../utils/utcTime.util.js';
+import { amountReceived } from './invoiceSettlement.util.js';
+import { paymentService } from './PaymentService.js';
+import { MONEY_TOLERANCE } from '../utils/invoiceRules.util.js';
+import { isDeepStrictEqual } from 'node:util';
+import { epochToCalendarDay, toEpochMillis, utcCalendarDay, utcNow } from '../utils/utcTime.util.js';
 
 /**
  * `key` is a reserved word in MySQL, so the column is backticked — a quoting
@@ -20,6 +24,44 @@ const SETTING_BY_KEY = 'SELECT value FROM settings WHERE `key` = ? AND category 
 /** Nothing left to collect. */
 const isSettled = (status: InvoiceStatus | undefined): boolean =>
   status === 'paid' || status === 'cancelled';
+
+/** What an invoice with money against it may no longer change. */
+const FIGURES = [
+  'invoice_number', 'client_id', 'amount', 'tax_amount', 'total_amount', 'shipping_amount',
+  'issue_date', 'line_items', 'items', 'tax_rate_id', 'shipping_rate_id'
+] as const;
+
+/** Whether a submitted value says something different from the stored one. */
+const differs = (stored: unknown, next: unknown): boolean => {
+  const read = (value: unknown): unknown => {
+    if (value === null || value === undefined || value === '') return null;
+    if (typeof value === 'number') return value;
+    const text = String(value);
+    try {
+      return JSON.parse(text) as unknown;
+    } catch {
+      return text;
+    }
+  };
+  const a = read(stored);
+  const b = read(next);
+  // Recomputed money differs from the stored figure by float error at most.
+  if (typeof a === 'number' && typeof b === 'number') return Math.abs(a - b) > MONEY_TOLERANCE;
+  return !isDeepStrictEqual(a, b);
+};
+
+const assertStatusChange = (from: InvoiceStatus, to: InvoiceStatus, received: number): void => {
+  if (from === to) return;
+  if (from === 'paid') {
+    throw new Error('A paid invoice cannot change status; remove or refund its payment first');
+  }
+  if (to === 'draft') {
+    throw new Error('An issued invoice cannot return to draft; cancel it instead');
+  }
+  if (to === 'cancelled' && received > MONEY_TOLERANCE) {
+    throw new Error('Refund or remove the payments before cancelling this invoice');
+  }
+};
 
 /**
  * Invoice Service
@@ -412,6 +454,23 @@ export class InvoiceService {
       throw new Error('Client not found');
     }
 
+    const received = await amountReceived(id);
+    if (invoiceData.status) {
+      assertStatusChange(existingInvoice.status, invoiceData.status, received);
+    }
+
+    if (existingInvoice.status === 'paid' || received > MONEY_TOLERANCE) {
+      const stored = existingInvoice as unknown as Record<string, unknown>;
+      const changedFigure = FIGURES.find(field =>
+        invoiceData[field] !== undefined && differs(stored[field], invoiceData[field]));
+      if (changedFigure) {
+        throw new Error(`This invoice has money recorded against it, so ${changedFigure} cannot change`);
+      }
+    }
+
+    // Becoming paid books the balance, which only updateInvoiceStatus does.
+    const becomesPaid = invoiceData.status === 'paid' && existingInvoice.status !== 'paid';
+
     // Filter allowed fields
     const allowedFields = [
       'invoice_number', 'client_id', 'design_template_id', 'recurring_template_id', 'amount', 'tax_amount',
@@ -424,12 +483,14 @@ export class InvoiceService {
     
     const updateData: Record<string, unknown> = {};
     allowedFields.forEach(field => {
+      if (becomesPaid && field === 'status') return;
       if (invoiceData[field as keyof typeof invoiceData] !== undefined) {
         updateData[field] = invoiceData[field as keyof typeof invoiceData];
       }
     });
 
     if (Object.keys(updateData).length === 0) {
+      if (becomesPaid) return this.updateInvoiceStatus(id, 'paid');
       throw new Error('No valid fields to update');
     }
 
@@ -440,6 +501,8 @@ export class InvoiceService {
     if (charge(changed) !== charge(existingInvoice) || isSettled(changed.status)) {
       await stripeService.retirePaymentLink(id);
     }
+
+    if (becomesPaid) await this.updateInvoiceStatus(id, 'paid');
 
     return success ? 1 : 0;
   }
@@ -462,9 +525,14 @@ export class InvoiceService {
       throw new Error('Invoice not found');
     }
 
-    // Prevent deletion of paid invoices
-    if (invoice.status === 'paid') {
-      throw new Error('Cannot delete paid invoices');
+    // An issued invoice is part of the books: it is cancelled, never removed.
+    if (invoice.status !== 'draft') {
+      throw new Error('Only draft invoices can be deleted; cancel an issued invoice instead');
+    }
+    if (await databaseService.getOne(
+      'SELECT id FROM payments WHERE invoice_id = ? AND deleted_at IS NULL', [id]
+    )) {
+      throw new Error('This invoice has payments recorded against it and cannot be deleted');
     }
 
     // A live link would collect money for an invoice that no longer exists.
@@ -542,23 +610,61 @@ export class InvoiceService {
       throw new Error('Invalid status');
     }
 
-    // Check if invoice exists
-    const invoiceExists = await databaseService.exists('invoices', 'id', id);
-    if (!invoiceExists) {
+    const invoice = await this.getInvoiceById(id);
+    if (!invoice) {
       throw new Error('Invoice not found');
     }
+    assertStatusChange(invoice.status, status, await amountReceived(id));
+    if (status === 'paid' && invoice.status === 'cancelled') {
+      throw new Error('A cancelled invoice cannot be marked paid');
+    }
 
-    const result = await databaseService.executeQuery(`
-      UPDATE invoices
-      SET status = ?, updated_at = ${databaseService.dialect.now()}
-      WHERE id = ?
-    `, [status, id]);
+    const changes = status === 'paid'
+      ? await this.payBalance(invoice)
+      : (await databaseService.executeQuery(`
+          UPDATE invoices
+          SET status = ?, updated_at = ${databaseService.dialect.now()}
+          WHERE id = ?
+        `, [status, id])).changes;
 
     if (isSettled(status)) {
       await stripeService.retirePaymentLink(id);
     }
 
-    return result.changes;
+    return changes;
+  }
+
+  /**
+   * Mark an invoice paid and book whatever is still owed on it.
+   *
+   * The status is claimed first, so of several requests at once only one finds
+   * the invoice unpaid and the money is booked once.
+   */
+  private async payBalance(invoice: InvoiceWithClient): Promise<number> {
+    const today = utcCalendarDay(new Date());
+
+    return databaseService.withTransaction(async () => {
+      const claimed = await databaseService.executeQuery(`
+        UPDATE invoices
+        SET status = 'paid', paid_date = ?, updated_at = ${databaseService.dialect.now()}
+        WHERE id = ? AND status != 'paid'
+      `, [today, invoice.id]);
+      if (claimed.changes === 0) return 1;
+
+      const owed = Number(invoice.total_amount || invoice.amount) - await amountReceived(invoice.id);
+      if (owed > MONEY_TOLERANCE) {
+        await paymentService.createPayment({
+          date: today,
+          client_name: invoice.client_name || 'Unknown Client',
+          invoice_id: invoice.id,
+          amount: Math.round(owed * 100) / 100,
+          method: 'bank_transfer',
+          reference: `AUTO-${invoice.invoice_number}`,
+          description: `Payment for ${invoice.invoice_number}`
+        });
+      }
+      return claimed.changes;
+    });
   }
 
   /**

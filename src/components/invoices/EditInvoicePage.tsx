@@ -6,7 +6,7 @@ import { ClientSelector } from './ClientSelector';
 import { CompanyHeader } from './CompanyHeader';
 import { useFormNavigation } from '@/hooks/useFormNavigation';
 import { validateInvoiceForSave, validateInvoiceForSend } from '@/utils/data';
-import { getInvoiceStatusPermissions, calculateInvoiceTotal, parseLineItems } from '@/utils/business/invoice.util';
+import { getInvoiceStatusPermissions, calculateInvoiceTotal, parseLineItems, keepSavedRates, } from '@/utils/business/invoice.util';
 import { invoiceService } from '@/services/invoices.svc';
 import { pdfService } from '@/services/pdf.svc';
 import { useRuntimeConfig } from '@/hooks/useRuntimeConfig.hook';
@@ -100,10 +100,12 @@ export const EditInvoicePage = () => {
   const [selectedClient, setSelectedClient] = useState<Client | null>(null);
   const [invoiceData, setInvoiceData] = useState<{
     invoice_number: string;
+    issue_date: string;
     due_date: string;
     status: InvoiceStatus;
   }>({
     invoice_number: '',
+    issue_date: '',
     due_date: '',
     status: 'draft',
   });
@@ -164,6 +166,7 @@ export const EditInvoicePage = () => {
 
         const nextInvoiceData = {
           invoice_number: record.invoice_number || '',
+          issue_date: toDateInputValue(record.issue_date),
           due_date: toDateInputValue(record.due_date),
           status: (record.status as InvoiceStatus) || 'draft',
         };
@@ -191,7 +194,7 @@ export const EditInvoicePage = () => {
         setSelectedClient(client);
 
         // Settings (tax / shipping / email)
-        await loadSettings(record);
+        const savedRateIds = await loadSettings(record);
 
         // Snapshot after everything is settled
         setOriginalSnapshot({
@@ -199,8 +202,7 @@ export const EditInvoicePage = () => {
           clientId: record.client_id ?? null,
           lineItems: finalItems,
           thankYouMessage: notes,
-          taxRateId: record.tax_rate_id ?? null,
-          shippingRateId: record.shipping_rate_id ?? null,
+          ...savedRateIds,
         });
       } catch (err) {
         console.error('Error loading invoice data:', err);
@@ -211,37 +213,28 @@ export const EditInvoicePage = () => {
     };
 
     const loadSettings = async (record: Invoice) => {
+      let saved: { taxRateId: string | null; shippingRateId: string | null } = {
+        taxRateId: null,
+        shippingRateId: null,
+      };
       try {
         const { taxRates: savedTaxRates, shippingRates: savedShippingRates } = await loadRateSettings();
-        if (savedTaxRates.length > 0) {
-          setTaxRates(savedTaxRates);
-          if (record.tax_rate_id) {
-            setSelectedTaxRate(savedTaxRates.find((r) => r.id === record.tax_rate_id) ?? null);
-          } else if (record.tax_amount && record.tax_amount > 0) {
-            setSelectedTaxRate(savedTaxRates.find((r) => r.isDefault) ?? null);
-          } else {
-            setSelectedTaxRate(null);
-          }
-        }
-
-        if (savedShippingRates.length > 0) {
-          setShippingRates(savedShippingRates);
-          if (record.shipping_rate_id) {
-            setSelectedShippingRate(
-              savedShippingRates.find((r) => r.id === record.shipping_rate_id) ?? null
-            );
-          } else if (record.shipping_amount && record.shipping_amount > 0) {
-            setSelectedShippingRate(savedShippingRates.find((r) => r.isDefault) ?? null);
-          } else {
-            setSelectedShippingRate(null);
-          }
-        }
+        const rates = keepSavedRates(record, savedTaxRates, savedShippingRates);
+        setTaxRates(rates.taxRates);
+        setSelectedTaxRate(rates.selectedTax);
+        setShippingRates(rates.shippingRates);
+        setSelectedShippingRate(rates.selectedShipping);
+        saved = {
+          taxRateId: rates.selectedTax?.id ?? null,
+          shippingRateId: rates.selectedShipping?.id ?? null,
+        };
 
         const emailStatus = await getEmailConfigurationStatus();
         setEmailConfig(emailStatus);
       } catch (err) {
         console.error('Error loading settings:', err);
       }
+      return saved;
     };
 
     load();
@@ -269,6 +262,7 @@ export const EditInvoicePage = () => {
     setIsDirty(
       originalSnapshot !== null &&
         (invoiceData.invoice_number !== originalSnapshot.invoiceData.invoice_number ||
+          invoiceData.issue_date !== originalSnapshot.invoiceData.issue_date ||
           invoiceData.due_date !== originalSnapshot.invoiceData.due_date ||
           invoiceData.status !== originalSnapshot.invoiceData.status ||
           selectedClient?.id !== originalSnapshot.clientId ||
@@ -357,6 +351,7 @@ export const EditInvoicePage = () => {
       amount: subtotal,
       total_amount: total,
       status: data.status,
+      issue_date: data.issue_date || undefined,
       due_date: data.due_date,
       description: lineItems.map((i) => i.description).join(', '),
       stripe_invoice_id: invoice.stripe_invoice_id,
@@ -367,12 +362,24 @@ export const EditInvoicePage = () => {
       client_address: formatClientAddressSingleLine(selectedClient),
       line_items: JSON.stringify(lineItems),
       tax_amount: taxAmount,
-      tax_rate_id: selectedTaxRate?.id ?? null,
+      tax_rate_id: selectedTaxRate && selectedTaxRate.id !== 'saved-tax' ? selectedTaxRate.id : null,
       shipping_amount: shippingAmount,
-      shipping_rate_id: selectedShippingRate?.id ?? null,
+      shipping_rate_id:
+        selectedShippingRate && selectedShippingRate.id !== 'saved-shipping' ? selectedShippingRate.id : null,
       notes: thankYouMessage,
     };
   };
+
+  const expectSuccess = async (response: Response) => {
+    const result = (await response.json()) as { success?: boolean; error?: string };
+    if (!result.success) throw new Error(result.error || 'The server refused the change');
+  };
+
+  const saveInvoice = async (payload: object) =>
+    expectSuccess(await authenticatedFetch(`/api/invoices/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify({ invoiceData: payload }),
+    }));
 
   const handleSave = async () => {
     if (!isValidForSave() || isSaving) return;
@@ -386,10 +393,7 @@ export const EditInvoicePage = () => {
       const payload = buildPayload();
       if (!payload) return;
 
-      await authenticatedFetch(`/api/invoices/${id}`, {
-        method: 'PUT',
-        body: JSON.stringify({ invoiceData: payload }),
-      });
+      await saveInvoice(payload);
 
       setIsDirty(false);
       toast.success('Invoice updated successfully');
@@ -401,7 +405,7 @@ export const EditInvoicePage = () => {
       navigate(target);
     } catch (err) {
       console.error('Error updating invoice:', err);
-      toast.error('Error updating invoice');
+      toast.error(err instanceof Error ? err.message : 'Error updating invoice');
     } finally {
       setIsSaving(false);
     }
@@ -420,10 +424,7 @@ export const EditInvoicePage = () => {
       const payload = buildPayload();
       if (!payload) return;
 
-      await authenticatedFetch(`/api/invoices/${id}`, {
-        method: 'PUT',
-        body: JSON.stringify({ invoiceData: payload }),
-      });
+      await saveInvoice(payload);
 
       await invoiceService.updateEmailStatus(parseInt(id!), 'sending');
 
@@ -455,7 +456,7 @@ export const EditInvoicePage = () => {
       navigate(target);
     } catch (err) {
       console.error('Error sending invoice:', err);
-      toast.error('Error sending invoice');
+      toast.error(err instanceof Error ? err.message : 'Error sending invoice');
     } finally {
       setIsSending(false);
     }
@@ -474,7 +475,7 @@ export const EditInvoicePage = () => {
   const handleDelete = async () => {
     if (!confirm('Are you sure you want to delete this invoice?')) return;
     try {
-      await authenticatedFetch(`/api/invoices/${id}`, { method: 'DELETE' });
+      await expectSuccess(await authenticatedFetch(`/api/invoices/${id}`, { method: 'DELETE' }));
       const target =
         invoice?.design_template_id || invoice?.recurring_template_id
           ? '/invoices#templates'
@@ -482,7 +483,7 @@ export const EditInvoicePage = () => {
       navigate(target);
     } catch (err) {
       console.error('Error deleting invoice:', err);
-      toast.error('Error deleting invoice');
+      toast.error(err instanceof Error ? err.message : 'Error deleting invoice');
     }
   };
 
@@ -635,6 +636,17 @@ export const EditInvoicePage = () => {
                   />
                 </div>
                 <div>
+                  <label className="text-sm text-muted-foreground">Issue Date</label>
+                  <input
+                    type="date"
+                    value={invoiceData.issue_date}
+                    onChange={(e) =>
+                      setInvoiceData({ ...invoiceData, issue_date: e.target.value })
+                    }
+                    className="block w-full border-0 border-b-2 border-border dark:border-gray-500 focus:border-primary focus:ring-0 text-right bg-transparent text-card-foreground scheme-light dark:scheme-dark"
+                  />
+                </div>
+                <div>
                   <label className="text-sm text-muted-foreground">Due Date *</label>
                   <input
                     type="date"
@@ -661,6 +673,8 @@ export const EditInvoicePage = () => {
                     <option value="draft">Draft</option>
                     <option value="sent">Sent</option>
                     <option value="paid">Paid</option>
+                    <option value="overdue">Overdue</option>
+                    <option value="cancelled">Cancelled</option>
                   </select>
                 </div>
               </div>

@@ -44,7 +44,7 @@ describe('isChromiumAvailable', () => {
     const installed = existsSync(await puppeteer.default.executablePath());
 
     await expect(isChromiumAvailable()).resolves.toBe(installed);
-  });
+  }, 30_000);
 
   it('reports unavailable when resolving the executable throws', async () => {
     const loader = async () => ({

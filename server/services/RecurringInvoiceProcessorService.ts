@@ -196,7 +196,8 @@ export class RecurringInvoiceProcessorService {
     // applies to both and the counter is not advanced twice.
     const invoiceNumber = await invoiceNumberService.generateInvoiceNumber();
 
-    const issueDate: string = utcCalendarDay(new Date());
+    // Dated by the period it bills, so a catch-up run does not move old sales to today.
+    const issueDate: string = periodDate;
     const dueDate = this.calculateDueDate(issueDate, template.payment_terms);
 
     // `recurring_invoice_templates.amount` is the GROSS total — tax and shipping

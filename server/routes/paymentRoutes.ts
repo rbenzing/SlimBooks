@@ -17,11 +17,13 @@ import {
   validateRequest,
   validationSets
 } from '../middleware/index.js';
+import { auditRecords } from '../middleware/auditRecords.js';
 
 const router: Router = Router();
 
 // All payment routes require authentication
 router.use(requireAuth);
+router.use(auditRecords('payment'));
 
 // GET /api/payments - Get all payments with optional filtering
 router.get('/', getAllPayments);

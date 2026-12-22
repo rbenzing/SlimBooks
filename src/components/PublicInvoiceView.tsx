@@ -191,6 +191,10 @@ export const PublicInvoiceView: React.FC = () => {
                   <span className="font-medium text-card-foreground">{invoice.invoice_number}</span>
                 </div>
                 <div>
+                  <span className="text-sm text-muted-foreground">Issue Date: </span>
+                  <span className="font-medium text-card-foreground">{formatDateSync(invoice.issue_date)}</span>
+                </div>
+                <div>
                   <span className="text-sm text-muted-foreground">Due Date: </span>
                   <span className="font-medium text-card-foreground">{formatDateSync(invoice.due_date)}</span>
                 </div>

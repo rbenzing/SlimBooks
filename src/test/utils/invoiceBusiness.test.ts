@@ -34,7 +34,7 @@ describe('getInvoiceStatusPermissions', () => {
     expect(permissions.canEdit).toBe(true);
     expect(permissions.canSave).toBe(true);
     expect(permissions.canSend).toBe(false);
-    expect(permissions.canDelete).toBe(true);
+    expect(permissions.canDelete).toBe(false);
   });
 
   it('allows an overdue invoice to be re-sent as a chase', () => {
@@ -54,7 +54,6 @@ describe('getInvoiceStatusPermissions', () => {
   it('defaults to draft permissions for an unknown or missing status', () => {
     const draft = getInvoiceStatusPermissions('draft');
     expect(getInvoiceStatusPermissions(undefined)).toEqual(draft);
-    expect(getInvoiceStatusPermissions('cancelled' as InvoiceStatus)).toEqual(draft);
   });
 
   it('never marks an invoice delete-only', () => {

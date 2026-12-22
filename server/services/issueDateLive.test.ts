@@ -207,8 +207,8 @@ describe.each(backends)('on $name', backend => {
     createdAt: number;
   }): Promise<void> => {
     await raw.executeQuery(
-      `INSERT INTO invoices (invoice_number, client_id, amount, total_amount, issue_date, created_at)
-       VALUES (?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO invoices (invoice_number, client_id, amount, total_amount, status, issue_date, created_at)
+       VALUES (?, ?, ?, ?, 'sent', ?, ?)`,
       [
         options.invoiceNumber,
         options.clientId,
@@ -230,7 +230,7 @@ describe.each(backends)('on $name', backend => {
       // The control: a normal invoice with a real issue_date, always visible.
       await invoiceService.createInvoice({
         invoice_number: 'INV-A',
-        client_id: clientId,
+        client_id: clientId, status: 'sent',
         amount: 100,
         issue_date: day
       });
@@ -304,7 +304,7 @@ describe.each(backends)('on $name', backend => {
     async () => {
       const clientId = await insertClient();
 
-      await invoiceService.createInvoice({ invoice_number: 'INV-G', client_id: clientId, amount: 75 });
+      await invoiceService.createInvoice({ invoice_number: 'INV-G', client_id: clientId, status: 'sent',  amount: 75 });
 
       const today = epochToCalendarDay(Date.now());
       const report = await reportService.generateInvoiceData(today, today);

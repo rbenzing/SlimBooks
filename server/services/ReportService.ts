@@ -3,6 +3,7 @@
 
 import { databaseService } from '../core/DatabaseService.js';
 import { buildPeriodBuckets, periodKeyFor } from '../utils/reportPeriods.util.js';
+import { isBillable } from '../utils/invoiceRules.util.js';
 import { utcDayEnd, utcDayStart, utcNow } from '../utils/utcTime.util.js';
 import {
   type Client,
@@ -58,6 +59,56 @@ const instantRange = (startDate: string, endDate: string): [number, number] => [
   utcDayStart(startDate) ?? 0,
   utcDayEnd(endDate) ?? Number.MAX_SAFE_INTEGER
 ];
+
+const toNumber = (value: unknown): number => {
+  if (value === null || value === undefined) return 0;
+  const num = typeof value === 'string' ? parseFloat(value) : Number(value);
+  return isNaN(num) ? 0 : num;
+};
+
+/** A rejected expense was never a cost. */
+const isCost = (expense: Expense): boolean => expense.status !== 'rejected';
+
+/** Revenue, and the day it counts on. */
+interface RevenueEntry {
+  date: string;
+  amount: number;
+}
+
+/**
+ * Money received between two days, without the tax and shipping it carried.
+ *
+ * An invoice recorded as paid with no payment row behind it, as books kept
+ * before payments settled invoices can be, counts on the day it was paid.
+ */
+const cashEntries = async (startDate: string, endDate: string): Promise<RevenueEntry[]> => {
+  const [payments, unrecorded] = await Promise.all([
+    databaseService.getMany<{ date: string; amount: number; net: number | null; gross: number | null }>(`
+      SELECT p.date, p.amount, i.amount as net, i.total_amount as gross
+      FROM payments p
+      LEFT JOIN invoices i ON p.invoice_id = i.id
+      WHERE p.status = 'received' AND p.deleted_at IS NULL
+      AND p.date >= ? AND p.date <= ?
+    `, [startDate, endDate]),
+    databaseService.getMany<RevenueEntry>(`
+      SELECT COALESCE(i.paid_date, i.issue_date) as date, i.amount
+      FROM invoices i
+      WHERE i.status = 'paid' AND i.deleted_at IS NULL
+      AND COALESCE(i.paid_date, i.issue_date) >= ? AND COALESCE(i.paid_date, i.issue_date) <= ?
+      AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.invoice_id = i.id AND p.deleted_at IS NULL)
+    `, [startDate, endDate])
+  ]);
+
+  return [
+    ...payments.map(({ date, amount, net, gross }) => ({
+      date,
+      amount: toNumber(amount) * (toNumber(gross) > 0 ? toNumber(net) / toNumber(gross) : 1)
+    })),
+    ...unrecorded.map(({ date, amount }) => ({ date, amount: toNumber(amount) }))
+  ];
+};
+
+const toCents = (amount: number): number => Math.round(amount * 100) / 100;
 
 /**
  * Report Management Service
@@ -284,32 +335,25 @@ export class ReportService {
     // which never falls inside an epoch-millisecond range. Note this is the
     // MIRROR of the scar in CLAUDE.md, which is a day string bound against a
     // timestamp column — there MySQL matches everything rather than nothing.
-    const invoices = await databaseService.getMany<InvoiceWithClient>(`
+    const invoices = (await databaseService.getMany<InvoiceWithClient>(`
       SELECT i.*, c.name as client_name
       FROM invoices i
       LEFT JOIN clients c ON i.client_id = c.id
       WHERE i.issue_date >= ? AND i.issue_date <= ?
       AND i.deleted_at IS NULL
       ORDER BY i.issue_date DESC
-    `, [startDate, endDate]);
+    `, [startDate, endDate])).filter(inv => isBillable(inv.status));
 
     // Get expenses in date range
-    const expenses = await databaseService.getMany<Expense>(`
+    const expenses = (await databaseService.getMany<Expense>(`
       SELECT *
       FROM expenses
       WHERE date >= ? AND date <= ?
       AND deleted_at IS NULL
       ORDER BY date DESC
-    `, [startDate, endDate]);
-
-    const toNumber = (value: unknown): number => {
-      if (value === null || value === undefined) return 0;
-      const num = typeof value === 'string' ? parseFloat(value) : Number(value);
-      return isNaN(num) ? 0 : num;
-    };
+    `, [startDate, endDate])).filter(isCost);
 
     // Calculate revenue
-    const totalInvoiceRevenue = invoices.reduce((sum: number, inv) => sum + toNumber(inv.amount), 0);
     const paidRevenue = invoices
       .filter((inv) => inv.status === 'paid')
       .reduce((sum: number, inv) => sum + toNumber(inv.amount), 0);
@@ -317,7 +361,11 @@ export class ReportService {
       .filter((inv) => inv.status !== 'paid')
       .reduce((sum: number, inv) => sum + toNumber(inv.amount), 0);
 
-    const recognizedRevenue = accountingMethod === 'cash' ? paidRevenue : totalInvoiceRevenue;
+    const entries: RevenueEntry[] = accountingMethod === 'cash'
+      ? await cashEntries(startDate, endDate)
+      : invoices.map(inv => ({ date: inv.issue_date, amount: toNumber(inv.amount) }));
+
+    const recognizedRevenue = toCents(entries.reduce((sum, entry) => sum + entry.amount, 0));
 
     // Calculate expenses
     const totalExpenses = expenses.reduce((sum: number, exp) => sum + toNumber(exp.amount), 0);
@@ -334,18 +382,13 @@ export class ReportService {
     const buckets = buildPeriodBuckets(startDate, endDate, breakdownPeriod, fiscalYearStartMonth);
 
     const periodColumns = buckets.map(bucket => {
-      const bucketInvoices = invoices.filter(
-        inv => periodKeyFor(inv.issue_date, breakdownPeriod, fiscalYearStartMonth) === bucket.key
-      );
       const bucketExpenses = expenses.filter(
         exp => periodKeyFor(exp.date, breakdownPeriod, fiscalYearStartMonth) === bucket.key
       );
 
-      const bucketRevenue = (
-        accountingMethod === 'cash'
-          ? bucketInvoices.filter(inv => inv.status === 'paid')
-          : bucketInvoices
-      ).reduce((sum: number, inv) => sum + toNumber(inv.amount), 0);
+      const bucketRevenue = toCents(entries
+        .filter(entry => periodKeyFor(entry.date, breakdownPeriod, fiscalYearStartMonth) === bucket.key)
+        .reduce((sum, entry) => sum + entry.amount, 0));
 
       const bucketExpenseTotal = bucketExpenses.reduce(
         (sum: number, exp) => sum + toNumber(exp.amount),
@@ -406,13 +449,9 @@ export class ReportService {
       ORDER BY date DESC
     `, [startDate, endDate]);
 
-    const toNumber = (value: unknown): number => {
-      if (value === null || value === undefined) return 0;
-      const num = typeof value === 'string' ? parseFloat(value) : Number(value);
-      return isNaN(num) ? 0 : num;
-    };
+    const costs = expenses.filter(isCost);
 
-    const expensesByCategory = expenses.reduce((acc: Record<string, number>, exp) => {
+    const expensesByCategory = costs.reduce((acc: Record<string, number>, exp) => {
       const category = exp.category || 'Uncategorized';
       acc[category] = (acc[category] || 0) + toNumber(exp.amount);
       return acc;
@@ -424,7 +463,7 @@ export class ReportService {
       return acc;
     }, {});
 
-    const totalAmount = expenses.reduce((sum: number, exp) => sum + toNumber(exp.amount), 0);
+    const totalAmount = costs.reduce((sum: number, exp) => sum + toNumber(exp.amount), 0);
 
     return {
       expenses,
@@ -450,29 +489,25 @@ export class ReportService {
       ORDER BY i.issue_date DESC
     `, [startDate, endDate]);
 
-    const toNumber = (value: unknown): number => {
-      if (value === null || value === undefined) return 0;
-      const num = typeof value === 'string' ? parseFloat(value) : Number(value);
-      return isNaN(num) ? 0 : num;
-    };
-
     const invoicesByStatus = invoices.reduce((acc: Record<string, number>, inv) => {
       const status = inv.status || 'draft';
       acc[status] = (acc[status] || 0) + toNumber(inv.amount);
       return acc;
     }, {});
 
-    const invoicesByClient = invoices.reduce((acc: Record<string, number>, inv) => {
+    const billed = invoices.filter(inv => isBillable(inv.status));
+
+    const invoicesByClient = billed.reduce((acc: Record<string, number>, inv) => {
       const clientName = inv.client_name || 'Unknown Client';
       acc[clientName] = (acc[clientName] || 0) + toNumber(inv.amount);
       return acc;
     }, {});
 
-    const totalAmount = invoices.reduce((sum: number, inv) => sum + toNumber(inv.amount), 0);
-    const paidAmount = invoices
+    const totalAmount = billed.reduce((sum: number, inv) => sum + toNumber(inv.amount), 0);
+    const paidAmount = billed
       .filter((inv) => inv.status === 'paid')
       .reduce((sum: number, inv) => sum + toNumber(inv.amount), 0);
-    const pendingAmount = invoices
+    const pendingAmount = billed
       .filter((inv) => inv.status !== 'paid')
       .reduce((sum: number, inv) => sum + toNumber(inv.amount), 0);
     const overdueAmount = invoices
@@ -523,14 +558,10 @@ export class ReportService {
       ORDER BY i.issue_date DESC
     `, params);
 
-    const toNumber = (value: unknown): number => {
-      if (value === null || value === undefined) return 0;
-      const num = typeof value === 'string' ? parseFloat(value) : Number(value);
-      return isNaN(num) ? 0 : num;
-    };
-
     const clientStats: ClientReportEntry[] = clients.map((client): ClientReportEntry => {
-      const clientInvoices = invoices.filter((inv) => inv.client_id === client.id);
+      const clientInvoices = invoices.filter(
+        (inv) => inv.client_id === client.id && isBillable(inv.status)
+      );
       const totalRevenue = clientInvoices.reduce((sum: number, inv) => sum + toNumber(inv.amount), 0);
       const paidRevenue = clientInvoices
         .filter((inv) => inv.status === 'paid')

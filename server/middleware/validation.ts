@@ -294,8 +294,8 @@ export const validationSets = {
     body('invoiceData.client_id').isInt({ min: 1 }).withMessage('Client ID must be a positive integer'),
     body('invoiceData.amount').isFloat({ min: 0 }).withMessage('Amount must be a positive number'),
     body('invoiceData.tax_amount').optional().isFloat({ min: 0 }).withMessage('Tax amount must be positive'),
-    body('invoiceData.due_date').optional().isISO8601().withMessage('Due date must be in ISO 8601 format'),
-    body('invoiceData.issue_date').optional().isISO8601().withMessage('Issue date must be in ISO 8601 format'),
+    body('invoiceData.due_date').optional().isISO8601({ strict: true }).withMessage('Due date must be in ISO 8601 format'),
+    body('invoiceData.issue_date').optional().isISO8601({ strict: true }).withMessage('Issue date must be in ISO 8601 format'),
     body('invoiceData.description')
       .optional()
       .trim()
@@ -313,15 +313,15 @@ export const validationSets = {
     body('invoiceData.client_id').optional().isInt({ min: 1 }),
     body('invoiceData.amount').optional().isFloat({ min: 0 }),
     body('invoiceData.tax_amount').optional().isFloat({ min: 0 }),
-    body('invoiceData.due_date').optional().isISO8601(),
-    body('invoiceData.issue_date').optional().isISO8601(),
+    body('invoiceData.due_date').optional().isISO8601({ strict: true }),
+    body('invoiceData.issue_date').optional().isISO8601({ strict: true }),
     body('invoiceData.description').optional().trim().isLength({ max: validationConfig.maxFieldLengths.description }),
     body('invoiceData.status').optional().isIn(['draft', 'sent', 'paid', 'overdue', 'cancelled', 'refunded'])
   ] as ValidationChain[],
   
   // Expense validation sets
   createExpense: [
-    body('expenseData.date').isISO8601().withMessage('Date must be in ISO 8601 format'),
+    body('expenseData.date').isISO8601({ strict: true }).withMessage('Date must be in ISO 8601 format'),
     body('expenseData.vendor')
       .optional()
       .trim()
@@ -342,7 +342,7 @@ export const validationSets = {
   
   updateExpense: [
     validationRules.id,
-    body('expenseData.date').optional().isISO8601(),
+    body('expenseData.date').optional().isISO8601({ strict: true }),
     body('expenseData.vendor').optional().trim().isLength({ min: 1, max: 100 }),
     body('expenseData.category').optional().trim().isLength({ min: 1, max: 50 }),
     body('expenseData.amount').optional().isFloat({ min: 0 }),
@@ -365,7 +365,7 @@ export const validationSets = {
   ] as ValidationChain[],
   
   createPayment: [
-    body('paymentData.date').isISO8601().withMessage('Date must be in ISO 8601 format'),
+    body('paymentData.date').isISO8601({ strict: true }).withMessage('Date must be in ISO 8601 format'),
     body('paymentData.client_name').trim().isLength({ min: 1, max: 100 }).withMessage('Client name is required and must be less than 100 characters'),
     body('paymentData.amount').isFloat({ min: 0.01 }).withMessage('Amount must be a positive number'),
     body('paymentData.method').isIn(['cash', 'check', 'bank_transfer', 'credit_card', 'paypal', 'other']).withMessage('Invalid payment method'),
@@ -377,7 +377,7 @@ export const validationSets = {
   
   updatePayment: [
     validationRules.id,
-    body('paymentData.date').optional().isISO8601(),
+    body('paymentData.date').optional().isISO8601({ strict: true }),
     body('paymentData.client_name').optional().trim().isLength({ min: 1, max: 100 }),
     body('paymentData.amount').optional().isFloat({ min: 0.01 }),
     body('paymentData.method').optional().isIn(['cash', 'check', 'bank_transfer', 'credit_card', 'paypal', 'other']),

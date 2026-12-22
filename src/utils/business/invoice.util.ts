@@ -1,4 +1,4 @@
-import { type InvoiceStatus } from '@/types';
+import { type Invoice, type InvoiceItem, type InvoiceStatus } from '@/types';
 
 export interface InvoiceStatusPermissions {
   canEdit: boolean;
@@ -66,6 +66,60 @@ export const getInvoiceStatusColor = (status: InvoiceStatus): string => {
       return 'gray';
   }
 };
+
+/** A stored line item, before it has been normalised into an InvoiceItem. */
+interface RawLineItem {
+  id?: number;
+  description?: string;
+  desc?: string;
+  quantity?: number | string;
+  qty?: number | string;
+  unit_price?: number | string;
+  price?: number | string;
+  rate?: number | string;
+  unitPrice?: number | string;
+  amount?: number | string;
+  total?: number | string;
+  lineTotal?: number | string;
+}
+
+export function parseLineItems(raw: unknown): InvoiceItem[] {
+  if (!raw) return [];
+  try {
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    if (!Array.isArray(parsed)) return [];
+
+    return (parsed as RawLineItem[])
+      .map((item, index) => {
+        const quantity = parseFloat(String(item.quantity ?? item.qty ?? 1));
+        const unit_price = parseFloat(String(item.unit_price ?? item.price ?? item.rate ?? item.unitPrice ?? 0));
+        const amount = parseFloat(String(item.amount ?? item.total ?? item.lineTotal ?? 0));
+        const calculated = quantity * unit_price;
+        const finalTotal = amount > 0 ? amount : calculated;
+
+        return {
+          id: item.id ?? index + 1,
+          description: item.description ?? item.desc ?? '',
+          quantity: isNaN(quantity) ? 1 : quantity,
+          unit_price: isNaN(unit_price) ? 0 : unit_price,
+          total: isNaN(finalTotal) ? 0 : finalTotal,
+        } as InvoiceItem;
+      })
+      .filter(
+        (item) =>
+          item.description.trim() !== '' || item.unit_price > 0 || item.total > 0
+      );
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * What the client owes. `amount` is the subtotal; the fallback covers rows
+ * written before `total_amount` was filled in.
+ */
+export const getInvoiceTotal = (invoice: Pick<Invoice, 'amount' | 'total_amount'>): number =>
+  invoice.total_amount || invoice.amount || 0;
 
 export const generateInvoiceNumberPattern = (
   prefix: string = 'INV',

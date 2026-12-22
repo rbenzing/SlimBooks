@@ -149,6 +149,21 @@ describe('rate limiting', () => {
     expect(captured.statusCode).toBeNull();
   });
 
+  it('counts API calls only, so loading the app cannot lock anyone out', async () => {
+    const limiter = createGeneralRateLimit(60_000, 1);
+
+    for (const path of ['/dashboard', '/assets/index.js']) {
+      expect((await hit(limiter, 3, { path })).passed).toBe(3);
+    }
+  });
+
+  it('counts an API call however it is capitalised', async () => {
+    // Express routes ignore case, so these reach the same handler.
+    const { captured } = await hit(createGeneralRateLimit(60_000, 1), 3, { path: '/API/invoices' });
+
+    expect(captured.statusCode).toBe(429);
+  });
+
   it('does not exempt an ordinary endpoint', async () => {
     const { captured } = await hit(createGeneralRateLimit(60_000, 1), 3, { path: '/api/invoices' });
 

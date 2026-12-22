@@ -63,9 +63,11 @@ export interface Runtime {
   paths: RuntimePaths;
   /** Which backend to open, and how. A config object, never a live connection. */
   database: DatabaseSettings;
-  urls: { publicUrl: string };
+  urls: { publicUrl: string; pdfAllowedHosts: readonly string[] };
   listener: ListenerConfig;
   features: FeatureSet;
+  /** Toggles explicitly `off`. Their routes are never mounted (ADR-0003). */
+  switchedOff: ReadonlySet<FeatureName>;
   storage: StorageProvider;
   /** Null when the PDF feature is disabled or Chromium is unavailable. */
   pdf: PdfProvider | null;

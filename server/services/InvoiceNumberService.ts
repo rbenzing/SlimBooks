@@ -27,7 +27,7 @@ export class InvoiceNumberService {
       const settings = await this.getInvoiceNumberSettings();
 
       // Get and increment counter
-      const counter = await this.getNextCounter();
+      const counter = await databaseService.getNextSequence('invoice_counter');
 
       // Format invoice number based on settings
       return this.formatInvoiceNumber(counter, settings.prefix);
@@ -44,7 +44,7 @@ export class InvoiceNumberService {
     try {
       const settings = await databaseService.getOne<{ value: string }>(
         'SELECT value FROM settings WHERE `key` = ? AND category = ?',
-        ['invoice_number_settings', 'general']
+        ['general.invoice_number_settings', 'general']
       );
 
       if (settings && settings.value) {
@@ -57,37 +57,6 @@ export class InvoiceNumberService {
 
     // Return default settings
     return { prefix: 'INV' };
-  }
-
-  /**
-   * Get next counter value and increment it
-   */
-  private async getNextCounter(): Promise<number> {
-    // Get current counter value
-    const counter = await databaseService.getOne<{ value: number }>(
-      'SELECT value FROM counters WHERE name = ?',
-      ['invoice_counter']
-    );
-
-    let nextNumber = 1;
-    if (counter) {
-      nextNumber = counter.value + 1;
-      // Update counter
-      await databaseService.executeQuery(
-        `UPDATE counters SET value = ?, updated_at = ${databaseService.dialect.now()} WHERE name = ?`,
-        [nextNumber, 'invoice_counter']
-      );
-    } else {
-      // Create counter if it doesn't exist
-      const now = databaseService.dialect.now();
-
-      await databaseService.executeQuery(
-        `INSERT INTO counters (name, value, created_at, updated_at) VALUES (?, ?, ${now}, ${now})`,
-        ['invoice_counter', nextNumber]
-      );
-    }
-
-    return nextNumber;
   }
 
   /**

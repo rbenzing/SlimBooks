@@ -22,20 +22,6 @@ creates `/opt/slimbooks`, configures the `ufw` firewall if it is present, adds
 a systemd unit, sets up logrotate, installs a backup script at
 `/usr/local/bin/slimbooks-backup`, and schedules it daily at 02:00 via cron.
 
-> **Known issue: the script installs Node 18.** Slimbooks requires Node 24
-> (`package.json` declares `engines: { node: ">=24 <25" }`, and `.nvmrc` pins
-> 24). Install Node 24 yourself:
->
-> ```bash
-> curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -
-> sudo apt install -y nodejs
-> ```
->
-> This only matters if you run Slimbooks directly with `npm start`. Under
-> Docker the image supplies its own Node 24 and the host's version is
-> irrelevant. Repair of the deployment scripts is part of
-> [spec 002](../specs/002-deployment-artifacts.md).
-
 Then:
 
 ```bash
@@ -51,10 +37,6 @@ nano .env                                            # review CLIENT_URL, CORS_O
 ```
 
 The application is then reachable at `https://your-pi-ip:8080`.
-
-> `scripts/deploy.sh` hardcodes `PORT=8080` and a `logs` directory the runtime
-> does not use. It works, but it does not reflect the current runtime; see
-> [spec 002](../specs/002-deployment-artifacts.md).
 
 ## Manual setup
 
@@ -90,8 +72,7 @@ git clone https://github.com/rbenzing/slimbooks.git .
 
 ### 3. Secrets
 
-**Do this before exposing the Pi to any network.** Left blank, the application
-signs tokens with a value published in this repository.
+The server will not start without these.
 
 ```bash
 ./scripts/generate-secrets.sh
@@ -106,6 +87,9 @@ is in [secrets](secrets.md).
 ```bash
 npm ci
 npm run build
+
+./scripts/generate-certificates.sh   # compose sets TLS_MODE=self
+# set DOCKER_CLIENT_URL in .env to the https address users will reach
 
 docker compose up -d
 ```

@@ -176,3 +176,17 @@
     cursor: pointer;
   }
 }
+/* The app shell scrolls inside a fixed-height flex box, which would print a
+   single clipped page with the navigation on it. */
+@media print {
+  .app-shell,
+  .app-shell > main {
+    display: block;
+    height: auto;
+    overflow: visible;
+  }
+
+  .app-shell > :not(main) {
+    display: none;
+  }
+}

@@ -111,6 +111,7 @@ export class AuthService {
           success: result.success,
           user: result.data.user,
           session_token: result.data.token, // Map token to session_token
+          refresh_token: result.data.refreshToken,
           message: result.message,
           requires_email_verification: result.requires_email_verification
         };
@@ -149,6 +150,7 @@ export class AuthService {
           success: true,
           user: result.data.user,
           session_token: result.data.token,
+          refresh_token: result.data.refreshToken,
           message: result.message
         };
       }

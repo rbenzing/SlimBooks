@@ -13,6 +13,7 @@ import {
   setAuthTokens,
   TokenPersistence
 } from '@/utils/api/auth.util';
+import { refreshAccessToken } from '@/utils/api/refresh.util';
 import { toast } from 'sonner';
 
 interface AuthContextType {
@@ -76,10 +77,14 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
         setLoading(true);
 
         // Check for existing session with simple expiry check
-        const token = getToken();
+        let token = getToken();
         if (token) {
-          // Simple expiry check before attempting backend verification
+          // An expired access token is replaced while the refresh token lasts.
           if (isTokenExpired(token)) {
+            token = await refreshAccessToken() ? getToken() : null;
+          }
+
+          if (!token) {
             clearAuthTokens();
           } else {
             // Token not expired, try to verify with backend

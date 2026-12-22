@@ -61,7 +61,7 @@ fi
 
 printf "%b📦 Installing Node.js...%b\n" "$BLUE" "$NC"
 if ! command -v node >/dev/null 2>&1; then
-    curl -fsSL https://deb.nodesource.com/setup_18.x | sudo -E bash -
+    curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -
     sudo apt install -y nodejs
     print_status "Node.js installed successfully"
 else

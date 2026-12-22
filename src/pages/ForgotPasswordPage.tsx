@@ -34,7 +34,7 @@ export const ForgotPasswordPage: React.FC = () => {
       if (result.success) {
         setSuccess(true);
       } else {
-        setError(result.message || 'Failed to send password reset email. Please try again.');
+        setError(result.error || result.message || 'Failed to send password reset email. Please try again.');
       }
     } catch (error) {
       console.error('Forgot password error:', error);

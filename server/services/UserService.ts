@@ -11,6 +11,8 @@ import {
 } from '../types/index.js';
 import { utcNow } from '../utils/utcTime.util.js';
 import { deleteUserSql, guardedUpdateSql } from '../utils/adminInvariant.util.js';
+import { isValidEmail } from '../utils/email.util.js';
+import { normalizeEmail } from '../utils/emailAddress.util.js';
 
 /**
  * User Management Service
@@ -56,7 +58,7 @@ export class UserService {
       throw new Error('Valid email is required');
     }
 
-    return databaseService.getOne<User>('SELECT * FROM users WHERE email = ?', [email]);
+    return databaseService.getOne<User>('SELECT * FROM users WHERE email = ?', [normalizeEmail(email)]);
   }
 
   /**
@@ -76,7 +78,6 @@ export class UserService {
   }): Promise<number> {
     const { 
       name, 
-      email, 
       username, 
       password_hash, 
       role = 'user', 
@@ -86,13 +87,14 @@ export class UserService {
       failed_login_attempts = 0, 
       account_locked_until 
     } = userData;
+    const email = normalizeEmail(userData.email);
     
     // Validate required fields
     if (!name || typeof name !== 'string' || name.trim().length === 0) {
       throw new Error('Valid name is required');
     }
     
-    if (!email || typeof email !== 'string' || !this.isValidEmail(email)) {
+    if (!isValidEmail(email)) {
       throw new Error('Valid email is required');
     }
 
@@ -173,7 +175,8 @@ export class UserService {
     }
 
     if (updateData.email) {
-      if (!this.isValidEmail(updateData.email as string)) {
+      updateData.email = normalizeEmail(updateData.email);
+      if (!isValidEmail(updateData.email as string)) {
         throw new Error('Invalid email format');
       }
 
@@ -341,12 +344,12 @@ export class UserService {
     if (excludeId) {
       const user = await databaseService.getOne<{id: number}>(
         'SELECT id FROM users WHERE email = ? AND id != ?',
-        [email, excludeId]
+        [normalizeEmail(email), excludeId]
       );
       return !!user;
     }
     
-    return databaseService.exists('users', 'email', email);
+    return databaseService.exists('users', 'email', normalizeEmail(email));
   }
 
   /**
@@ -479,14 +482,6 @@ export class UserService {
       locked,
       recentLogins
     };
-  }
-
-  /**
-   * Validate email format
-   */
-  private isValidEmail(email: string): boolean {
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    return emailRegex.test(email);
   }
 }
 

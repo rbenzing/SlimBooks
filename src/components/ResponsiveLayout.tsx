@@ -12,7 +12,7 @@ export const ResponsiveLayout: React.FC<ResponsiveLayoutProps> = ({
   onNavigationAttempt 
 }) => {
   return (
-    <div className="h-screen w-full flex bg-background overflow-hidden">
+    <div className="app-shell h-screen w-full flex bg-background overflow-hidden">
       {/* Sidebar */}
       <ResponsiveSidebar onNavigationAttempt={onNavigationAttempt} />
       

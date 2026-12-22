@@ -5,21 +5,17 @@ import { authenticatedFetch } from '@/utils/api';
 import { themeClasses, getButtonClasses } from '@/utils/themeUtils.util';
 import { StatCard, StatCardGrid } from '@/components/ui/StatCard';
 import { formatDateRangeSync } from '@/utils/formatting';
-import { FormattedCurrency, useCurrencyFormatter } from '@/components/ui/FormattedCurrency';
-import { pdfService } from '@/services/pdf.svc';
-import { useRuntimeConfig } from '@/hooks/useRuntimeConfig.hook';
+import { FormattedCurrency } from '@/components/ui/FormattedCurrency';
+import { useCurrency } from '@/hooks/useCurrency.hook';
 import { useFiscalSettings } from '@/hooks/useFiscalSettings.hook';
 import { getDateRangeForPeriod, toCalendarDay, dateRangeFilterOptions,
   formatDateRangeLabel, type DateRangePeriod } from '@/utils/data';
 import { type ProfitLossReportProps, type ProfitLossReportData, type ReportDateRange, type AccountingMethod, type BreakdownPeriod } from '@/types';
 
 export const ProfitLossReport: React.FC<ProfitLossReportProps> = ({ onBack, onSave }) => {
-  const { data: runtimeConfig } = useRuntimeConfig();
-  const pdfEnabled = runtimeConfig?.features.pdf === true;
   const { fiscalYearStartMonth, accountingMethod: defaultMethod } = useFiscalSettings();
   const [reportData, setReportData] = useState<ProfitLossReportData | null>(null);
   const [loading, setLoading] = useState(false);
-  const [isExportingPDF, setIsExportingPDF] = useState(false);
   const [accountingMethod, setAccountingMethod] = useState<AccountingMethod>(defaultMethod);
   const [prevDefaultMethod, setPrevDefaultMethod] = useState(defaultMethod);
   if (defaultMethod !== prevDefaultMethod) {
@@ -36,7 +32,7 @@ export const ProfitLossReport: React.FC<ProfitLossReportProps> = ({ onBack, onSa
     };
   });
 
-  const { formatAmountSync } = useCurrencyFormatter();
+  const { currency, format: formatAmountSync } = useCurrency();
 
   useEffect(() => {
     const generateReportData = async () => {
@@ -87,22 +83,6 @@ export const ProfitLossReport: React.FC<ProfitLossReportProps> = ({ onBack, onSa
     }
   };
 
-  const handleExportPDF = async () => {
-    setIsExportingPDF(true);
-    try {
-      // Create a URL for the current report view
-      const currentUrl = `${window.location.origin}/reports/profit-loss?start=${dateRange.start}&end=${dateRange.end}&method=${accountingMethod}`;
-      const reportName = `Profit-Loss-Report-${getFormattedDateRange()}`;
-
-      await pdfService.downloadReportPDF(currentUrl, reportName);
-    } catch (error) {
-      console.error('Error exporting PDF:', error);
-      alert('Failed to export PDF. Please try again.');
-    } finally {
-      setIsExportingPDF(false);
-    }
-  };
-
   if (loading) {
     return (
       <div className="p-6 space-y-6">
@@ -139,7 +119,7 @@ export const ProfitLossReport: React.FC<ProfitLossReportProps> = ({ onBack, onSa
               <p className={themeClasses.pageSubtitle}>{getFormattedDateRange()}</p>
             </div>
           </div>
-          <div className="flex space-x-3">
+          <div className="flex space-x-3 print:hidden">
             <button
               onClick={handleSave}
               className={getButtonClasses('primary')}
@@ -147,21 +127,15 @@ export const ProfitLossReport: React.FC<ProfitLossReportProps> = ({ onBack, onSa
               <Save className={themeClasses.iconButton} />
               Save Report
             </button>
-            {pdfEnabled && (
-              <button
-                onClick={handleExportPDF}
-                disabled={isExportingPDF}
-                className={getButtonClasses('secondary')}
-              >
-                <Download className={themeClasses.iconButton} />
-                {isExportingPDF ? 'Generating...' : 'Export PDF'}
-              </button>
-            )}
+            <button onClick={() => window.print()} className={getButtonClasses('secondary')}>
+              <Download className={themeClasses.iconButton} />
+              Export PDF
+            </button>
           </div>
         </div>
 
         {/* Date Range Selector */}
-        <div className={themeClasses.card}>
+        <div className={`${themeClasses.card} print:hidden`}>
           <h3 className={`${themeClasses.cardTitle} mb-4 flex items-center`}>
             <Calendar className={`${themeClasses.iconSmall} mr-2`} />
             Report Configuration
@@ -290,7 +264,7 @@ export const ProfitLossReport: React.FC<ProfitLossReportProps> = ({ onBack, onSa
               </div>
 
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[1000px] text-sm">
+                <table className="w-full min-w-[1000px] print:min-w-0 text-sm">
                   <thead>
                     <tr className="border-b-2 border-blue-600">
                       <th className="text-left py-3 px-2 min-w-[200px]"></th>
@@ -462,7 +436,7 @@ export const ProfitLossReport: React.FC<ProfitLossReportProps> = ({ onBack, onSa
 
                 {/* Currency Note */}
                 <div className="mt-4 text-right pr-2">
-                  <p className="text-xs text-gray-500 dark:text-gray-400">USD</p>
+                  <p className="text-xs text-gray-500 dark:text-gray-400">{currency}</p>
                 </div>
               </div>
             </div>

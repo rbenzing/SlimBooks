@@ -14,7 +14,7 @@ Authorization: Bearer <token>
 
 Obtain it from `POST /api/auth/login`. Access tokens expire after
 `ACCESS_TOKEN_EXPIRY` (default 2 hours) and are refreshed with
-`POST /api/auth/refresh-token`.
+`POST /api/auth/refresh-token`, using the refresh token from sign-in.
 
 **Response envelope.** JSON, with a `success` flag:
 
@@ -30,7 +30,7 @@ Obtain it from `POST /api/auth/login`. Access tokens expire after
 | 200 | OK |
 | 401 | No token, an invalid token, or the user no longer exists |
 | 403 | Authenticated but not permitted — usually an admin-only route |
-| 404 | Not found, **or a route behind a disabled feature toggle** |
+| 404 | Not found, **or a route behind a feature toggled `off`** |
 | 409 | The change would leave the install with no administrator |
 | 423 | Account temporarily locked after repeated failed logins |
 | 429 | Rate limited |
@@ -41,11 +41,12 @@ days (`due_date`, `issue_date`, `date`, …) remain `YYYY-MM-DD` strings. The tw
 are different types; see [spec 005](../specs/005-timestamp-storage.md).
 
 **Rate limiting** applies to everything: `RATE_LIMIT_MAX_REQUESTS` per
-`RATE_LIMIT_WINDOW_MS` (default 100 per 15 minutes), with a tighter limit on
-login.
+`RATE_LIMIT_WINDOW_MS` (default 1000 per 15 minutes), with a tighter limit on
+login. Only `/api/` requests count, apart from `/api/health`; pages and assets
+are not limited.
 
-**Feature toggles change the surface.** A route behind a disabled feature is
-not mounted, so it 404s rather than 403s
+**Feature toggles change the surface.** A feature set to `off` is not mounted, so
+its routes 404 rather than 403
 ([ADR-0003](../adr/0003-tri-state-feature-toggles.md)).
 
 Auth column key: **—** public · **Auth** any signed-in user · **Admin** admin
@@ -92,11 +93,12 @@ anywhere, so it cannot know its host's capabilities until it asks.
 
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
-| POST | `/api/auth/login` | — | Sign in. Returns the user and a token. |
+| POST | `/api/auth/login` | — | Sign in. Returns `user`, `token` and `refreshToken`. |
 | POST | `/api/auth/register` | — | Create an account. **Not mounted when `FEATURE_SIGNUP=off`.** |
+| POST | `/api/auth/forgot-password` | — | Email a password reset link |
 | POST | `/api/auth/reset-password` | — | Complete a password reset |
 | POST | `/api/auth/verify-email` | — | Complete email verification |
-| POST | `/api/auth/refresh-token` | — | Exchange an expired-but-valid token for a fresh one |
+| POST | `/api/auth/refresh-token` | — | Body `{ token: <refreshToken> }`. Returns a new access token. |
 | GET | `/api/auth/profile` | Auth | The signed-in user |
 | PUT | `/api/auth/profile` | Auth | Update own profile |
 | POST | `/api/auth/change-password` | Auth | Change own password |
@@ -104,12 +106,9 @@ anywhere, so it cannot know its host's capabilities until it asks.
 Every unauthenticated route above is covered by the login rate limiter, not
 just `/login`.
 
-> **`POST /api/auth/refresh-token` verifies the signature.** Before 3.0.0 it
-> called `jwt.decode()`, which parses a payload without checking anything, so a
-> token assembled by hand claiming `userId: 1` was answered with a genuinely
-> signed administrator session. It now verifies with `ignoreExpiration`, which
-> keeps the property the endpoint exists for — an expired token is still proof
-> the holder once authenticated — while rejecting a forged one.
+> **The refresh token is separate from the access token**, signed with
+> `JWT_REFRESH_SECRET`. Neither works in place of the other. Refresh is refused
+> once it expires, and for a locked or deleted user or after a password change.
 
 ## Users — `/api/users`
 
@@ -283,6 +282,8 @@ All require authentication.
 | PUT | `/api/expenses/:id` | Update |
 | DELETE | `/api/expenses/:id` | Delete |
 | POST | `/api/expenses/bulk-import` | CSV import |
+| POST | `/api/expenses/bulk-delete` | Body `{ expenseIds }`. Returns `deleted_count`. |
+| POST | `/api/expenses/bulk-update` | Body `{ expenseIds, updates }`; `updates` takes `category` or `vendor`. |
 
 Statuses: `pending`, `approved`, `rejected`, `reimbursed`. The payee field is
 `vendor`, never `merchant`.
@@ -328,9 +329,19 @@ The server converts them to instant bounds; it does not bind them directly
 > The server's return shape and the frontend type must match exactly, or the UI
 > crashes on `Object.entries(undefined)`. Change both sides together.
 
+## Setup — `/api/setup`
+
+Public, for the first-run wizard.
+
+| Method | Path |
+|---|---|
+| GET | `/api/setup/status` |
+| POST | `/api/setup` |
+
 ## Settings — `/api/settings`
 
-All require authentication; writing the general settings requires admin.
+The currency and company reads are public; writing the general settings requires
+admin.
 
 | Method | Path | Auth |
 |---|---|---|
@@ -338,8 +349,8 @@ All require authentication; writing the general settings requires admin.
 | GET | `/api/settings/:key` | Auth |
 | POST | `/api/settings` | Admin |
 | PUT | `/api/settings` | Admin |
-| GET | `/api/settings/currency` | Auth |
-| GET | `/api/settings/company` | Auth |
+| GET | `/api/settings/currency` | — |
+| GET | `/api/settings/company` | — |
 | POST | `/api/settings/company` | Auth |
 | POST | `/api/settings/company/logo` | Auth |
 | DELETE | `/api/settings/company/logo` | Auth |
@@ -374,7 +385,8 @@ All require authentication. Backs invoice numbering.
 
 ## PDF — `/api/pdf`
 
-All require authentication. Present only when `FEATURE_PDF` resolves true.
+All require authentication, except `GET /api/pdf/invoice/:id`, which is public
+and takes a signed `?token=`.
 
 | Method | Path | Purpose |
 |---|---|---|

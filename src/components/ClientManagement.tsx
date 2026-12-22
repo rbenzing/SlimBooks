@@ -61,8 +61,8 @@ export const ClientManagement: React.FC = () => {
 
   const filteredClients = clients.filter(client =>
     client.name.toLowerCase().includes(filters.searchTerm.toLowerCase()) ||
-    client.email.toLowerCase().includes(filters.searchTerm.toLowerCase()) ||
-    client.company.toLowerCase().includes(filters.searchTerm.toLowerCase())
+    (client.email || '').toLowerCase().includes(filters.searchTerm.toLowerCase()) ||
+    (client.company || '').toLowerCase().includes(filters.searchTerm.toLowerCase())
   );
 
   // Use pagination hook

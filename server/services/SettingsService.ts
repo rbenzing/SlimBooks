@@ -23,8 +23,50 @@ import { utcNow } from '../utils/utcTime.util.js';
  * not inside the service's own readers.
  */
 export const isSecretSettingKey = (key: string): boolean =>
-  key.endsWith('secret_key') || key.endsWith('client_secret')
-  || key.endsWith('webhook_secret') || key.endsWith('smtp_pass');
+  SECRET_SUFFIXES.some(suffix => key.toLowerCase().endsWith(suffix));
+
+const SECRET_SUFFIXES = [
+  'secret_key', 'client_secret', 'webhook_secret', 'jwt_secret', 'session_secret',
+  'smtp_pass', 'smtp_password'
+];
+
+/** Flag sent beside a redacted field so a screen can tell it holds a value. */
+const SET_FLAG = '_set';
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const isBlank = (value: unknown): boolean => value === undefined || value === null || value === '';
+
+/**
+ * A stored setting as it may be sent over HTTP: a secret key reads as null, and
+ * a secret field inside an object value as blank.
+ */
+export const redactSetting = (key: string, value: unknown): unknown => {
+  if (isSecretSettingKey(key)) return null;
+  if (Array.isArray(value)) return value.map(item => redactSetting('', item));
+  if (!isPlainObject(value)) return value;
+
+  return Object.fromEntries(Object.entries(value).flatMap(([field, item]) =>
+    isSecretSettingKey(field) && !isBlank(item)
+      ? [[field, ''], [`${field}${SET_FLAG}`, true]]
+      : [[field, redactSetting(field, item)]]
+  ));
+};
+
+/** A submitted value with each blank secret field replaced by the stored one. */
+const restoreSecrets = (value: unknown, stored: unknown): unknown => {
+  if (!isPlainObject(value)) return value;
+  const previous = isPlainObject(stored) ? stored : {};
+
+  return Object.fromEntries(Object.entries(value).flatMap(([field, item]) => {
+    if (field.endsWith(SET_FLAG) && isSecretSettingKey(field.slice(0, -SET_FLAG.length))) return [];
+    if (isSecretSettingKey(field) && isBlank(item)) {
+      return previous[field] === undefined ? [] : [[field, previous[field]]];
+    }
+    return [[field, restoreSecrets(item, previous[field])]];
+  }));
+};
 
 const readSetting = (settingsMap: Record<string, string>, key: string): unknown => {
   const raw = settingsMap[key];
@@ -153,41 +195,26 @@ export class SettingsService {
 
     // Include category in the key if not already present
     const settingKey = key.includes('.') ? key : `${category}.${key}`;
-    
-    const jsonValue = typeof value === 'string' ? value : JSON.stringify(value);
-
-    await databaseService.executeQuery(
-      databaseService.dialect.insertOrReplace('settings', ['key', 'value', 'category']),
-      [settingKey, jsonValue, category]
-    );
+    await this.writeSubmitted(settingKey, value, category);
 
     return true;
   }
 
   /**
-   * Update format-related settings (PDF format, date format, currency format, etc.)
+   * Write a value that came from a settings screen. The screen never receives
+   * stored credentials, so a blank one means "leave it alone", not "erase it".
    */
-  async updateFormatSettings(settings: Record<string, SettingValue>): Promise<boolean> {
-    if (!settings || typeof settings !== 'object') {
-      throw new Error('Format settings object is required');
-    }
+  private async writeSubmitted(key: string, value: SettingValue, category: string): Promise<void> {
+    if (isSecretSettingKey(key) && isBlank(value)) return;
 
-    const formatCategory = 'format';
-    const operations = async () => {
-      for (const [key, value] of Object.entries(settings)) {
-        if (value === undefined) continue;
+    const merged = isPlainObject(value)
+      ? restoreSecrets(value, await this.getSettingByKey(key))
+      : value;
 
-        const jsonValue = typeof value === 'string' ? value : JSON.stringify(value);
-
-        await databaseService.executeQuery(
-          databaseService.dialect.insertOrReplace('settings', ['key', 'value', 'category']),
-          [key, jsonValue, formatCategory]
-        );
-      }
-    };
-
-    await databaseService.executeTransaction(operations);
-    return true;
+    await databaseService.executeQuery(
+      databaseService.dialect.insertOrReplace('settings', ['key', 'value', 'category']),
+      [key, typeof merged === 'string' ? merged : JSON.stringify(merged), category]
+    );
   }
 
   /**
@@ -209,12 +236,7 @@ export class SettingsService {
 
         const { value, category = 'general' } = data;
         const settingKey = key.includes('.') ? key : `${category}.${key}`;
-        const jsonValue = typeof value === 'string' ? value : JSON.stringify(value);
-
-        await databaseService.executeQuery(
-          databaseService.dialect.insertOrReplace('settings', ['key', 'value', 'category']),
-          [settingKey, jsonValue, category]
-        );
+        await this.writeSubmitted(settingKey, value, category);
       }
     };
 

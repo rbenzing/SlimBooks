@@ -4,6 +4,7 @@
 import { type Request, type Response, type NextFunction } from 'express';
 import { body, param, query, validationResult, type ValidationChain } from 'express-validator';
 import { validationConfig } from '../config/index.js';
+import { normalizeEmail } from '../utils/emailAddress.util.js';
 
 interface SQLSanitizeResult {
   query: string;
@@ -42,8 +43,8 @@ export const validateRequest = (req: Request, res: Response, next: NextFunction)
 export const validationRules = {
   // User validation
   email: body('email')
+    .customSanitizer(normalizeEmail)
     .isEmail()
-    .normalizeEmail()
     .withMessage('Must be a valid email address')
     .isLength({ max: validationConfig.maxFieldLengths.email })
     .withMessage(`Email must be less than ${validationConfig.maxFieldLengths.email} characters`),
@@ -82,8 +83,7 @@ export const validationRules = {
   name: body('name')
     .trim()
     .isLength({ min: 1, max: validationConfig.maxFieldLengths.name })
-    .withMessage(`Name must be between 1 and ${validationConfig.maxFieldLengths.name} characters`)
-    .escape(),
+    .withMessage(`Name must be between 1 and ${validationConfig.maxFieldLengths.name} characters`),
   
   // ID validation
   id: param('id')
@@ -94,8 +94,7 @@ export const validationRules = {
   invoiceNumber: body('invoice_number')
     .trim()
     .isLength({ min: 1, max: 50 })
-    .withMessage('Invoice number must be between 1 and 50 characters')
-    .escape(),
+    .withMessage('Invoice number must be between 1 and 50 characters'),
   
   amount: body('amount')
     .isFloat({ min: 0 })
@@ -105,12 +104,11 @@ export const validationRules = {
   clientName: body('name')
     .trim()
     .isLength({ min: 1, max: validationConfig.maxFieldLengths.name })
-    .withMessage(`Client name must be between 1 and ${validationConfig.maxFieldLengths.name} characters`)
-    .escape(),
+    .withMessage(`Client name must be between 1 and ${validationConfig.maxFieldLengths.name} characters`),
   
   clientEmail: body('email')
+    .customSanitizer(normalizeEmail)
     .isEmail()
-    .normalizeEmail()
     .withMessage('Must be a valid email address'),
   
   // Settings validation
@@ -130,16 +128,14 @@ export const validationRules = {
     .optional()
     .trim()
     .isLength({ max: validationConfig.maxFieldLengths.description })
-    .withMessage(`Description must be less than ${validationConfig.maxFieldLengths.description} characters`)
-    .escape(),
+    .withMessage(`Description must be less than ${validationConfig.maxFieldLengths.description} characters`),
   
   // Notes validation
   notes: body('notes')
     .optional()
     .trim()
     .isLength({ max: validationConfig.maxFieldLengths.notes })
-    .withMessage(`Notes must be less than ${validationConfig.maxFieldLengths.notes} characters`)
-    .escape(),
+    .withMessage(`Notes must be less than ${validationConfig.maxFieldLengths.notes} characters`),
   
   // Phone validation
   phone: body('phone')
@@ -161,8 +157,7 @@ export const validationRules = {
   category: body('category')
     .trim()
     .isLength({ min: 1, max: 50 })
-    .withMessage('Category must be between 1 and 50 characters')
-    .escape(),
+    .withMessage('Category must be between 1 and 50 characters'),
   
   // Merchant validation (for expenses)
   // The expense payee is `vendor` everywhere; see validationSets.createExpense.
@@ -170,7 +165,6 @@ export const validationRules = {
     .trim()
     .isLength({ min: 1, max: 100 })
     .withMessage('Vendor must be between 1 and 100 characters')
-    .escape()
 };
 
 /**
@@ -187,11 +181,10 @@ export const validationSets = {
     body('userData.name')
       .trim()
       .isLength({ min: 1, max: validationConfig.maxFieldLengths.name })
-      .withMessage(`Name must be between 1 and ${validationConfig.maxFieldLengths.name} characters`)
-      .escape(),
+      .withMessage(`Name must be between 1 and ${validationConfig.maxFieldLengths.name} characters`),
     body('userData.email')
+      .customSanitizer(normalizeEmail)
       .isEmail()
-      .normalizeEmail()
       .withMessage('Must be a valid email address')
       .isLength({ max: validationConfig.maxFieldLengths.email })
       .withMessage(`Email must be less than ${validationConfig.maxFieldLengths.email} characters`),
@@ -235,15 +228,14 @@ export const validationSets = {
       .optional()
       .trim()
       .isLength({ min: 1, max: validationConfig.maxFieldLengths.name })
-      .withMessage(`Name must be between 1 and ${validationConfig.maxFieldLengths.name} characters`)
-      .escape(),
+      .withMessage(`Name must be between 1 and ${validationConfig.maxFieldLengths.name} characters`),
     // `normalizeEmail` is not cosmetic: login normalises before matching, so an
     // un-normalised address stored here signs in on MySQL and never on SQLite,
     // which compares case-sensitively.
     body('userData.email')
       .optional()
+      .customSanitizer(normalizeEmail)
       .isEmail()
-      .normalizeEmail()
       .withMessage('Must be a valid email address')
       .isLength({ max: validationConfig.maxFieldLengths.email })
       .withMessage(`Email must be less than ${validationConfig.maxFieldLengths.email} characters`),
@@ -258,38 +250,37 @@ export const validationSets = {
     body('clientData.name')
       .trim()
       .isLength({ min: 1, max: validationConfig.maxFieldLengths.name })
-      .withMessage(`Client name must be between 1 and ${validationConfig.maxFieldLengths.name} characters`)
-      .escape(),
+      .withMessage(`Client name must be between 1 and ${validationConfig.maxFieldLengths.name} characters`),
     body('clientData.email')
       .optional()
+      .customSanitizer(normalizeEmail)
       .isEmail()
-      .normalizeEmail()
       .withMessage('Must be a valid email address'),
-    body('clientData.phone').optional().trim().escape(),
-    body('clientData.company').optional().trim().isLength({ max: 100 }).escape(),
-    body('clientData.address').optional().trim().isLength({ max: 200 }).escape(),
-    body('clientData.city').optional().trim().isLength({ max: 100 }).escape(),
-    body('clientData.state').optional().trim().isLength({ max: 100 }).escape(),
-    body('clientData.zipCode').optional().trim().isLength({ max: 20 }).escape(),
-    body('clientData.country').optional().trim().isLength({ max: 100 }).escape(),
-    body('clientData.tax_id').optional().trim().isLength({ max: 50 }).escape(),
-    body('clientData.notes').optional().trim().isLength({ max: 1000 }).escape(),
+    body('clientData.phone').optional().trim(),
+    body('clientData.company').optional().trim().isLength({ max: 100 }),
+    body('clientData.address').optional().trim().isLength({ max: 200 }),
+    body('clientData.city').optional().trim().isLength({ max: 100 }),
+    body('clientData.state').optional().trim().isLength({ max: 100 }),
+    body('clientData.zipCode').optional().trim().isLength({ max: 20 }),
+    body('clientData.country').optional().trim().isLength({ max: 100 }),
+    body('clientData.tax_id').optional().trim().isLength({ max: 50 }),
+    body('clientData.notes').optional().trim().isLength({ max: 1000 }),
     body('clientData.is_active').optional().isBoolean()
   ] as ValidationChain[],
   
   updateClient: [
     validationRules.id,
-    body('clientData.name').optional().trim().isLength({ min: 1, max: 100 }).escape(),
-    body('clientData.email').optional().isEmail().normalizeEmail(),
-    body('clientData.phone').optional().trim().escape(),
-    body('clientData.company').optional().trim().isLength({ max: 100 }).escape(),
-    body('clientData.address').optional().trim().isLength({ max: 200 }).escape(),
-    body('clientData.city').optional().trim().isLength({ max: 100 }).escape(),
-    body('clientData.state').optional().trim().isLength({ max: 100 }).escape(),
-    body('clientData.zipCode').optional().trim().isLength({ max: 20 }).escape(),
-    body('clientData.country').optional().trim().isLength({ max: 100 }).escape(),
-    body('clientData.tax_id').optional().trim().isLength({ max: 50 }).escape(),
-    body('clientData.notes').optional().trim().isLength({ max: 1000 }).escape(),
+    body('clientData.name').optional().trim().isLength({ min: 1, max: 100 }),
+    body('clientData.email').optional().customSanitizer(normalizeEmail).isEmail(),
+    body('clientData.phone').optional().trim(),
+    body('clientData.company').optional().trim().isLength({ max: 100 }),
+    body('clientData.address').optional().trim().isLength({ max: 200 }),
+    body('clientData.city').optional().trim().isLength({ max: 100 }),
+    body('clientData.state').optional().trim().isLength({ max: 100 }),
+    body('clientData.zipCode').optional().trim().isLength({ max: 20 }),
+    body('clientData.country').optional().trim().isLength({ max: 100 }),
+    body('clientData.tax_id').optional().trim().isLength({ max: 50 }),
+    body('clientData.notes').optional().trim().isLength({ max: 1000 }),
     body('clientData.is_active').optional().isBoolean()
   ] as ValidationChain[],
   
@@ -299,8 +290,7 @@ export const validationSets = {
       .optional()
       .trim()
       .isLength({ min: 1, max: 50 })
-      .withMessage('Invoice number must be between 1 and 50 characters')
-      .escape(),
+      .withMessage('Invoice number must be between 1 and 50 characters'),
     body('invoiceData.client_id').isInt({ min: 1 }).withMessage('Client ID must be a positive integer'),
     body('invoiceData.amount').isFloat({ min: 0 }).withMessage('Amount must be a positive number'),
     body('invoiceData.tax_amount').optional().isFloat({ min: 0 }).withMessage('Tax amount must be positive'),
@@ -310,8 +300,7 @@ export const validationSets = {
       .optional()
       .trim()
       .isLength({ max: validationConfig.maxFieldLengths.description })
-      .withMessage(`Description must be less than ${validationConfig.maxFieldLengths.description} characters`)
-      .escape(),
+      .withMessage(`Description must be less than ${validationConfig.maxFieldLengths.description} characters`),
     body('invoiceData.status')
       .optional()
       .isIn(['draft', 'sent', 'paid', 'overdue', 'cancelled', 'refunded'])
@@ -320,13 +309,13 @@ export const validationSets = {
   
   updateInvoice: [
     validationRules.id,
-    body('invoiceData.invoice_number').optional().trim().isLength({ min: 1, max: 50 }).escape(),
+    body('invoiceData.invoice_number').optional().trim().isLength({ min: 1, max: 50 }),
     body('invoiceData.client_id').optional().isInt({ min: 1 }),
     body('invoiceData.amount').optional().isFloat({ min: 0 }),
     body('invoiceData.tax_amount').optional().isFloat({ min: 0 }),
     body('invoiceData.due_date').optional().isISO8601(),
     body('invoiceData.issue_date').optional().isISO8601(),
-    body('invoiceData.description').optional().trim().isLength({ max: validationConfig.maxFieldLengths.description }).escape(),
+    body('invoiceData.description').optional().trim().isLength({ max: validationConfig.maxFieldLengths.description }),
     body('invoiceData.status').optional().isIn(['draft', 'sent', 'paid', 'overdue', 'cancelled', 'refunded'])
   ] as ValidationChain[],
   
@@ -337,30 +326,27 @@ export const validationSets = {
       .optional()
       .trim()
       .isLength({ min: 1, max: 100 })
-      .withMessage('Vendor must be between 1 and 100 characters')
-      .escape(),
+      .withMessage('Vendor must be between 1 and 100 characters'),
     body('expenseData.category')
       .trim()
       .isLength({ min: 1, max: 50 })
-      .withMessage('Category must be between 1 and 50 characters')
-      .escape(),
+      .withMessage('Category must be between 1 and 50 characters'),
     body('expenseData.amount').isFloat({ min: 0 }).withMessage('Amount must be a positive number'),
     body('expenseData.description')
       .optional()
       .trim()
       .isLength({ max: validationConfig.maxFieldLengths.description })
-      .withMessage(`Description must be less than ${validationConfig.maxFieldLengths.description} characters`)
-      .escape(),
+      .withMessage(`Description must be less than ${validationConfig.maxFieldLengths.description} characters`),
     body('expenseData.status').optional().isIn(['pending', 'approved', 'rejected', 'reimbursed']).withMessage('Status must be one of: pending, approved, rejected, reimbursed')
   ] as ValidationChain[],
   
   updateExpense: [
     validationRules.id,
     body('expenseData.date').optional().isISO8601(),
-    body('expenseData.vendor').optional().trim().isLength({ min: 1, max: 100 }).escape(),
-    body('expenseData.category').optional().trim().isLength({ min: 1, max: 50 }).escape(),
+    body('expenseData.vendor').optional().trim().isLength({ min: 1, max: 100 }),
+    body('expenseData.category').optional().trim().isLength({ min: 1, max: 50 }),
     body('expenseData.amount').optional().isFloat({ min: 0 }),
-    body('expenseData.description').optional().trim().isLength({ max: validationConfig.maxFieldLengths.description }).escape(),
+    body('expenseData.description').optional().trim().isLength({ max: validationConfig.maxFieldLengths.description }),
     body('expenseData.status').optional().isIn(['pending', 'approved', 'rejected', 'reimbursed']).withMessage('Status must be one of: pending, approved, rejected, reimbursed')
   ] as ValidationChain[],
   
@@ -380,24 +366,24 @@ export const validationSets = {
   
   createPayment: [
     body('paymentData.date').isISO8601().withMessage('Date must be in ISO 8601 format'),
-    body('paymentData.client_name').trim().isLength({ min: 1, max: 100 }).withMessage('Client name is required and must be less than 100 characters').escape(),
+    body('paymentData.client_name').trim().isLength({ min: 1, max: 100 }).withMessage('Client name is required and must be less than 100 characters'),
     body('paymentData.amount').isFloat({ min: 0.01 }).withMessage('Amount must be a positive number'),
     body('paymentData.method').isIn(['cash', 'check', 'bank_transfer', 'credit_card', 'paypal', 'other']).withMessage('Invalid payment method'),
-    body('paymentData.invoice_id').optional().isInt({ min: 1 }).withMessage('Invoice ID must be a positive integer'),
-    body('paymentData.reference').optional().trim().isLength({ max: 100 }).escape(),
-    body('paymentData.description').optional().trim().isLength({ max: 500 }).escape(),
+    body('paymentData.invoice_id').optional({ values: 'null' }).isInt({ min: 1 }).withMessage('Invoice ID must be a positive integer'),
+    body('paymentData.reference').optional().trim().isLength({ max: 100 }),
+    body('paymentData.description').optional().trim().isLength({ max: 500 }),
     body('paymentData.status').optional().isIn(['received', 'pending', 'failed', 'refunded'])
   ] as ValidationChain[],
   
   updatePayment: [
     validationRules.id,
     body('paymentData.date').optional().isISO8601(),
-    body('paymentData.client_name').optional().trim().isLength({ min: 1, max: 100 }).escape(),
+    body('paymentData.client_name').optional().trim().isLength({ min: 1, max: 100 }),
     body('paymentData.amount').optional().isFloat({ min: 0.01 }),
     body('paymentData.method').optional().isIn(['cash', 'check', 'bank_transfer', 'credit_card', 'paypal', 'other']),
-    body('paymentData.invoice_id').optional().isInt({ min: 1 }),
-    body('paymentData.reference').optional().trim().isLength({ max: 100 }).escape(),
-    body('paymentData.description').optional().trim().isLength({ max: 500 }).escape(),
+    body('paymentData.invoice_id').optional({ values: 'null' }).isInt({ min: 1 }),
+    body('paymentData.reference').optional().trim().isLength({ max: 100 }),
+    body('paymentData.description').optional().trim().isLength({ max: 500 }),
     body('paymentData.status').optional().isIn(['received', 'pending', 'failed', 'refunded'])
   ] as ValidationChain[],
   
@@ -470,8 +456,7 @@ export const validationSets = {
     body('templateData.name')
       .trim()
       .isLength({ min: 2, max: 100 })
-      .withMessage('Template name must be between 2 and 100 characters')
-      .escape(),
+      .withMessage('Template name must be between 2 and 100 characters'),
     body('templateData.content').notEmpty().withMessage('Template content is required'),
     body('templateData.is_default').optional().isBoolean().withMessage('is_default must be a boolean'),
     body('templateData.variables').optional().isString()
@@ -479,7 +464,7 @@ export const validationSets = {
 
   updateTemplate: [
     validationRules.id,
-    body('templateData.name').optional().trim().isLength({ min: 2, max: 100 }).escape(),
+    body('templateData.name').optional().trim().isLength({ min: 2, max: 100 }),
     body('templateData.content').optional().notEmpty().withMessage('Template content cannot be empty'),
     body('templateData.is_default').optional().isBoolean(),
     body('templateData.variables').optional().isString()
@@ -503,8 +488,7 @@ export const validationSets = {
     body('templateData.name')
       .trim()
       .isLength({ min: 2, max: 100 })
-      .withMessage('Template name must be between 2 and 100 characters')
-      .escape(),
+      .withMessage('Template name must be between 2 and 100 characters'),
     body('templateData.client_id').isInt({ min: 1 }).withMessage('Client ID must be a positive integer'),
     body('templateData.amount').isFloat({ gt: 0 }).withMessage('Amount must be greater than zero'),
     body('templateData.frequency')
@@ -513,8 +497,7 @@ export const validationSets = {
     body('templateData.payment_terms')
       .trim()
       .isLength({ min: 1, max: 100 })
-      .withMessage('Payment terms are required and must be less than 100 characters')
-      .escape(),
+      .withMessage('Payment terms are required and must be less than 100 characters'),
     body('templateData.next_invoice_date')
       .isISO8601()
       .withMessage('Next invoice date must be in ISO 8601 format'),
@@ -528,18 +511,17 @@ export const validationSets = {
     body('templateData.description')
       .optional()
       .trim()
-      .isLength({ max: validationConfig.maxFieldLengths.description })
-      .escape(),
-    body('templateData.notes').optional().trim().isLength({ max: 1000 }).escape()
+      .isLength({ max: validationConfig.maxFieldLengths.description }),
+    body('templateData.notes').optional().trim().isLength({ max: 1000 })
   ] as ValidationChain[],
 
   updateRecurringTemplate: [
     validationRules.id,
-    body('templateData.name').optional().trim().isLength({ min: 2, max: 100 }).escape(),
+    body('templateData.name').optional().trim().isLength({ min: 2, max: 100 }),
     body('templateData.client_id').optional().isInt({ min: 1 }),
     body('templateData.amount').optional().isFloat({ gt: 0 }),
     body('templateData.frequency').optional().isIn(['weekly', 'monthly', 'quarterly', 'yearly', 'custom']),
-    body('templateData.payment_terms').optional().trim().isLength({ min: 1, max: 100 }).escape(),
+    body('templateData.payment_terms').optional().trim().isLength({ min: 1, max: 100 }),
     body('templateData.next_invoice_date').optional().isISO8601(),
     body('templateData.is_active').optional().isBoolean(),
     body('templateData.line_items').optional().isString(),
@@ -550,9 +532,8 @@ export const validationSets = {
     body('templateData.description')
       .optional()
       .trim()
-      .isLength({ max: validationConfig.maxFieldLengths.description })
-      .escape(),
-    body('templateData.notes').optional().trim().isLength({ max: 1000 }).escape()
+      .isLength({ max: validationConfig.maxFieldLengths.description }),
+    body('templateData.notes').optional().trim().isLength({ max: 1000 })
   ] as ValidationChain[],
 
   toggleRecurringTemplate: [

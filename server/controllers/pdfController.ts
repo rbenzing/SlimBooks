@@ -10,6 +10,7 @@ import {
   asyncHandler
 } from '../middleware/index.js';
 import { routeParam } from '../utils/routeParams.util.js';
+import type { Runtime } from '../runtime/types.js';
 
 /**
  * Generate and download invoice PDF for authenticated users
@@ -33,10 +34,11 @@ export const downloadInvoicePDF = asyncHandler(async (req: Request, res: Respons
 
   try {
     // Generate a proper JWT token for public access
-    const tokenData = await invoiceService.generatePublicInvoiceToken(invoiceId);
+    const { publicUrl } = (req.app.locals.runtime as Runtime).urls;
+    const tokenData = await invoiceService.generatePublicInvoiceToken(invoiceId, publicUrl);
 
     // Generate PDF
-    const pdfBuffer = await pdfService.generateInvoicePDF(invoiceId, tokenData.token);
+    const pdfBuffer = await pdfService.generateInvoicePDF(invoiceId, tokenData.token, publicUrl);
 
     // Set appropriate headers for PDF download
     res.setHeader('Content-Type', 'application/pdf');
@@ -91,7 +93,11 @@ export const downloadPublicInvoicePDF = asyncHandler(async (req: Request, res: R
 
   try {
     // Generate PDF
-    const pdfBuffer = await pdfService.generateInvoicePDF(invoiceId, token);
+    const pdfBuffer = await pdfService.generateInvoicePDF(
+      invoiceId,
+      token,
+      (req.app.locals.runtime as Runtime).urls.publicUrl
+    );
 
     // Set appropriate headers for PDF download
     res.setHeader('Content-Type', 'application/pdf');
@@ -144,12 +150,8 @@ export const generatePagePDF = asyncHandler(async (req: Request, res: Response):
     throw new ValidationError('URLs with embedded credentials are not allowed');
   }
 
-  const allowedHosts = (process.env.PDF_ALLOWED_HOSTS ?? 'localhost,127.0.0.1')
-    .split(',')
-    .map((host) => host.trim().toLowerCase())
-    .filter(Boolean);
-
-  if (!allowedHosts.includes(safeUrl.hostname.toLowerCase())) {
+  const { pdfAllowedHosts } = (req.app.locals.runtime as Runtime).urls;
+  if (!pdfAllowedHosts.includes(safeUrl.hostname.toLowerCase())) {
     throw new ValidationError('URL host is not allowed');
   }
 
@@ -160,7 +162,7 @@ export const generatePagePDF = asyncHandler(async (req: Request, res: Response):
   const normalizedUrl = safeUrl.toString();
 
   try {
-    const pdfBuffer = await pdfService.generatePagePDF(normalizedUrl, options);
+    const pdfBuffer = await pdfService.generatePagePDF(normalizedUrl, pdfAllowedHosts, options);
 
     // Set appropriate headers for PDF download
     res.setHeader('Content-Type', 'application/pdf');

@@ -7,6 +7,7 @@ import { authenticatedFetch } from '@/utils/api';
 import { themeClasses, getIconColorClasses, getStatusColor } from '@/utils/themeUtils.util';
 import { StatCard, StatCardGrid } from '@/components/ui/StatCard';
 import { FormattedCurrency } from '@/components/ui/FormattedCurrency';
+import { getInvoiceTotal } from '@/utils/business/invoice.util';
 import { useFiscalSettings } from '@/hooks/useFiscalSettings.hook';
 import { getDateRangeForPeriod, filterByDateRange, type DateRangePeriod } from '@/utils/data';
 import { type DateRange, type Invoice, type Expense } from '@/types';
@@ -45,7 +46,7 @@ export const DashboardOverview = () => {
 
   const stats = useMemo(() => {
     const totalRevenue = filteredInvoices.reduce((sum, invoice) => {
-      const amount = invoice.amount || 0;
+      const amount = getInvoiceTotal(invoice);
       return amount > 0 ? sum + amount : sum;
     }, 0);
 
@@ -60,7 +61,7 @@ export const DashboardOverview = () => {
     const draftInvoices = filteredInvoices.filter(invoice => invoice.status === 'draft').length;
 
     const creditsRefunds = Math.abs(filteredInvoices.reduce((sum, invoice) => {
-      const amount = invoice.amount || 0;
+      const amount = getInvoiceTotal(invoice);
       return amount < 0 ? sum + amount : sum;
     }, 0));
 
@@ -244,7 +245,7 @@ export const DashboardOverview = () => {
                   </div>
                   <div className="text-right">
                     <p className={`font-medium ${themeClasses.bodyText}`}>
-                      <FormattedCurrency amount={invoice.amount} />
+                      <FormattedCurrency amount={getInvoiceTotal(invoice)} />
                     </p>
                     <span className={getStatusColor(invoice.status)}>
                       {invoice.status}

@@ -1,7 +1,7 @@
 # Invoices
 
-The Invoices screen has two tabs: **Invoices** (the list) and **Templates**
-(the visual designs invoices are rendered with).
+The Invoices screen has two tabs: **Sent Invoices** (the list) and
+**Recurring Templates** (see [recurring invoices](recurring-invoices.md)).
 
 ## Creating one
 
@@ -48,28 +48,22 @@ payment is covered in [payments](payments.md).
 
 ## Sending an invoice
 
-Three ways, depending on what your install has switched on:
+Two ways, depending on what your install has switched on:
 
 **Email.** If email is configured, send the invoice directly. Ask your
 administrator to use **Settings → Email → Test Connection** first if delivery
 is unreliable — a wrong password fails there rather than silently when an
 invoice goes out.
 
-**A public link.** Generate a link that shows the invoice in a browser without
-the recipient needing an account. The link carries a token; anyone with it can
-view that invoice, so treat it as you would the invoice itself.
+The email includes a link to view the invoice, valid for 30 days.
 
 **PDF.** Download or print. Only available when PDF rendering is enabled on
 your install — on some hosts it is not, and the button will be absent.
 
 ## Design templates
 
-The **Templates** tab holds invoice designs — layout, colours, what appears
-where. Create several and pick one per invoice.
-
-> These are not the same as recurring-invoice templates, which live in
-> [recurring invoices](recurring-invoices.md). Two different things, similar
-> names.
+Invoice designs are available through the API only (`/api/templates`). There is
+no screen for them.
 
 ## Getting paid by card
 

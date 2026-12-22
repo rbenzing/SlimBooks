@@ -196,10 +196,10 @@ describe('Next Number Generation', () => {
 describe('Invoice Number Uniqueness', () => {
   describe('isInvoiceNumberUnique', () => {
     it('should return true for unique invoice number', async () => {
-      mockFetchSuccess([
+      mockFetchSuccess({ invoices: [
         { id: 1, invoice_number: 'INV-001' },
         { id: 2, invoice_number: 'INV-002' }
-      ]);
+      ] });
 
       const isUnique = await isInvoiceNumberUnique('INV-003');
 
@@ -207,10 +207,10 @@ describe('Invoice Number Uniqueness', () => {
     });
 
     it('should return false for duplicate invoice number', async () => {
-      mockFetchSuccess([
+      mockFetchSuccess({ invoices: [
         { id: 1, invoice_number: 'INV-001' },
         { id: 2, invoice_number: 'INV-002' }
-      ]);
+      ] });
 
       const isUnique = await isInvoiceNumberUnique('INV-001');
 
@@ -218,10 +218,10 @@ describe('Invoice Number Uniqueness', () => {
     });
 
     it('should exclude specific ID when checking uniqueness', async () => {
-      mockFetchSuccess([
+      mockFetchSuccess({ invoices: [
         { id: 1, invoice_number: 'INV-001' },
         { id: 2, invoice_number: 'INV-002' }
-      ]);
+      ] });
 
       // Checking if INV-001 is unique, but excluding invoice ID 1
       const isUnique = await isInvoiceNumberUnique('INV-001', 1);
@@ -230,7 +230,7 @@ describe('Invoice Number Uniqueness', () => {
     });
 
     it('should handle empty invoice list', async () => {
-      mockFetchSuccess([]);
+      mockFetchSuccess({ invoices: [] });
 
       const isUnique = await isInvoiceNumberUnique('INV-001');
 
@@ -238,9 +238,9 @@ describe('Invoice Number Uniqueness', () => {
     });
 
     it('should be case-sensitive', async () => {
-      mockFetchSuccess([
+      mockFetchSuccess({ invoices: [
         { id: 1, invoice_number: 'INV-001' }
-      ]);
+      ] });
 
       const isUniqueLower = await isInvoiceNumberUnique('inv-001');
       expect(isUniqueLower).toBe(true); // Different case = unique

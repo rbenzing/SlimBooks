@@ -173,11 +173,11 @@ export const updateRecurringTemplate = asyncHandler(async (req: Request<{ id: st
     });
   } catch (error) {
     const errorMessage = (error as Error).message;
-    if (errorMessage.includes('not found')) {
-      throw new NotFoundError('Recurring template not found');
-    }
     if (errorMessage.includes('Client not found')) {
       throw new NotFoundError('Client not found');
+    }
+    if (errorMessage.includes('not found')) {
+      throw new NotFoundError('Recurring template not found');
     }
     throw new ValidationError(errorMessage);
   }

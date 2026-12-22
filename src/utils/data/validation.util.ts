@@ -1,3 +1,4 @@
+import { toCalendarDay } from './period.util';
 import { type Client, type InvoiceItem } from '@/types';
 
 interface ValidationResult {
@@ -205,7 +206,7 @@ export const autoFillInvoiceDefaults = (
 ): InvoiceData => {
   const updatedData = { ...invoiceData };
   if (!updatedData.due_date || updatedData.due_date.trim() === '') {
-    updatedData.due_date = new Date().toISOString().split('T')[0];
+    updatedData.due_date = toCalendarDay(new Date());
   }
   return updatedData;
 };

@@ -4,9 +4,8 @@
 
 | Version | Supported |
 |---|---|
-| 2.5.x | Yes |
-| 2.4.x | Security fixes only |
-| ≤ 2.3.x | No |
+| 3.1.x | Yes |
+| ≤ 3.0.x | No |
 
 Slimbooks is self-hosted, so "supported" means fixes are published — applying
 them is the operator's job.
@@ -57,9 +56,9 @@ way a Slimbooks install gets compromised.
 
 ### Set the three signing secrets
 
-`JWT_SECRET`, `JWT_REFRESH_SECRET` and `SESSION_SECRET`. **Left blank, the
-application signs tokens with values published in this repository, which means
-anyone can mint a valid session for your install.**
+`JWT_SECRET`, `JWT_REFRESH_SECRET` and `SESSION_SECRET`. **The server refuses
+to start without `JWT_SECRET`, or with any of the three set to a placeholder
+published in this repository.**
 
 ```bash
 ./scripts/generate-secrets.sh
@@ -80,15 +79,14 @@ why `TRUST_PROXY_HOPS` is forced to `0` outside `proxy` mode.
 
 ### Turn off what you are not using
 
-`FEATURE_DEBUG=off` and `ENABLE_SAMPLE_DATA=false` in production.
-`FEATURE_SIGNUP=off` if self-registration should not be open. A toggle set to
-`off` does not mount the routes at all, rather than guarding them.
+`ENABLE_SAMPLE_DATA=false` in production. `FEATURE_SIGNUP=off` if
+self-registration should not be open. A toggle set to `off` does not mount the
+routes at all, rather than guarding them.
 
 ### Use TLS
 
 The application handles financial data. Terminate TLS at the process
-(`TLS_MODE=self`) or in front of it (`TLS_MODE=proxy`), and set `CORS_ORIGIN`
-to your own domain.
+(`TLS_MODE=self`) or in front of it (`TLS_MODE=proxy`).
 
 ### Keep backups, and restore one
 

@@ -15,8 +15,9 @@ NC="$(printf '\033[0m')" # No Color
 # Configuration
 APP_NAME="slimbooks"
 CONTAINER_NAME="slimbooks-app"
-IMAGE_NAME="slimbooks:latest"
-PORT=8080
+# The port compose publishes. Not PORT: .env sets that, to the port inside the
+# container.
+HOST_PORT=8080
 DATA_DIR="./data"
 UPLOADS_DIR="./uploads"
 LOGS_DIR="./logs"
@@ -83,7 +84,8 @@ fi
 
 # Validate critical environment variables
 printf "%s🔍 Validating environment configuration...%s\n" "$BLUE" "$NC"
-. .env
+# A bare name is looked up on PATH by POSIX sh, not in this directory.
+. ./.env
 
 # A secret is acceptable only if it is present and long. The previous check
 # looked for the strings "CHANGE_THIS" or "default", which the shipped
@@ -117,25 +119,20 @@ check_secret "SESSION_SECRET" "$SESSION_SECRET"
 
 print_status "Environment configuration validated"
 
-# Stop existing container if running
-printf "%s🛑 Stopping existing containers...%s\n" "$BLUE" "$NC"
-$DOCKER_COMPOSE down --remove-orphans || true
-print_status "Existing containers stopped"
+# Compose sets TLS_MODE=self, so the container needs a certificate pair.
+if [ ! -f certs/server.key ] || [ ! -f certs/server.crt ]; then
+    print_error "certs/server.key and server.crt are missing - run ./scripts/generate-certificates.sh"
+    exit 1
+fi
 
-# Build the application
-printf "%s🔨 Building application...%s\n" "$BLUE" "$NC"
-npm ci --only=production
-npm run build
-print_status "Application built successfully"
-
-# Build Docker image
-printf "%s🐳 Building Docker image...%s\n" "$BLUE" "$NC"
-docker build -t "$IMAGE_NAME" .
+# Build first: the running application is only replaced once the image exists.
+# The image installs and builds for itself; nothing is built on the host.
+printf "%s🔨 Building Docker image...%s\n" "$BLUE" "$NC"
+$DOCKER_COMPOSE build
 print_status "Docker image built successfully"
 
-# Start the application
 printf "%s🚀 Starting application...%s\n" "$BLUE" "$NC"
-$DOCKER_COMPOSE up -d
+$DOCKER_COMPOSE up -d --remove-orphans
 print_status "Application started successfully"
 
 # Wait for application to be ready
@@ -146,7 +143,7 @@ sleep 10
 printf "%s🏥 Performing health check...%s\n" "$BLUE" "$NC"
 i=1
 while [ "$i" -le 30 ]; do
-    if curl -f "http://localhost:$PORT/api/health" >/dev/null 2>&1; then
+    if curl -fk "https://localhost:$HOST_PORT/api/health" >/dev/null 2>&1; then
         print_status "Application is healthy and ready!"
         break
     fi
@@ -164,7 +161,7 @@ done
 # Deployment info
 printf "\n%s🎉 Deployment completed successfully!%s\n" "$GREEN" "$NC"
 printf "%s📊 Deployment Information:%s\n" "$BLUE" "$NC"
-printf "  🌐 Application URL: http://localhost:%s\n" "$PORT"
+printf "  🌐 Application URL: https://localhost:%s\n" "$HOST_PORT"
 printf "  🐳 Container Name: %s\n" "$CONTAINER_NAME"
 printf "  📁 Data Directory: %s\n" "$DATA_DIR"
 printf "  📤 Uploads Directory: %s\n" "$UPLOADS_DIR"

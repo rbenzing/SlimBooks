@@ -2,17 +2,21 @@
 import React from 'react';
 import { Upload } from 'lucide-react';
 import { useCompanySettings } from '@/hooks/useSettings.hook';
+import type { CompanySettings } from '@/types';
 
 interface CompanyHeaderProps {
   companyLogo: string | null;
   onLogoUpload?: (event: React.ChangeEvent<HTMLInputElement>) => void;
+  /** Supplied where nobody is signed in to read the settings. */
+  companySettings?: CompanySettings | null;
 }
 
-export const CompanyHeader: React.FC<CompanyHeaderProps> = ({ companyLogo, onLogoUpload }) => {
+export const CompanyHeader: React.FC<CompanyHeaderProps> = ({ companyLogo, onLogoUpload, companySettings: provided }) => {
 
-  const { settings: companySettings, isLoading } = useCompanySettings();
+  const { settings, isLoading } = useCompanySettings();
+  const companySettings = provided ?? settings;
 
-  if (isLoading) {
+  if (isLoading && !provided) {
     return <div className="flex items-center space-x-4">Loading...</div>;
   }
 

@@ -55,7 +55,7 @@ let service: InvoiceService;
 beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(console, 'error').mockImplementation(() => {});
-  authenticatedFetch.mockResolvedValue(ok({ success: true, data: [] }));
+  authenticatedFetch.mockResolvedValue(ok({ success: true, data: { invoices: [] } }));
   sendEmail.mockResolvedValue({ success: true, message: 'Email sent' });
   // The constructor is private; the singleton is the only way in.
   service = InvoiceService.getInstance();
@@ -124,11 +124,11 @@ describe('status presentation', () => {
 describe('getFailedInvoices', () => {
   it('returns only the invoices whose email failed', async () => {
     authenticatedFetch.mockResolvedValue(ok({
-      data: [
+      data: { invoices: [
         invoice({ id: 1, email_status: 'failed' }),
         invoice({ id: 2, email_status: 'sent' }),
         invoice({ id: 3, email_status: 'failed' })
-      ]
+      ] }
     }));
 
     const failed = await service.getFailedInvoices();
@@ -143,7 +143,7 @@ describe('getFailedInvoices', () => {
   });
 
   it('returns an empty list when nothing has failed', async () => {
-    authenticatedFetch.mockResolvedValue(ok({ data: [invoice({ email_status: 'sent' })] }));
+    authenticatedFetch.mockResolvedValue(ok({ data: { invoices: [invoice({ email_status: 'sent' })] } }));
 
     await expect(service.getFailedInvoices()).resolves.toEqual([]);
   });
@@ -170,7 +170,7 @@ describe('processScheduledInvoices', () => {
   const withScheduled = (invoices: unknown[]) => {
     authenticatedFetch.mockImplementation(async (url: string, init?: RequestInit) => {
       if (init?.method === 'PUT') return ok({ success: true });
-      return ok({ success: true, data: invoices });
+      return ok({ success: true, data: { invoices } });
     });
     return vi.spyOn(service, 'sendInvoiceEmail')
       .mockResolvedValue({ success: true, message: 'Email sent' });
@@ -263,7 +263,7 @@ describe('sendOverdueReminders', () => {
   const withOverdue = (invoices: unknown[]) => {
     authenticatedFetch.mockImplementation(async (url: string, init?: RequestInit) => {
       if (init?.method === 'PUT') return ok({ success: true });
-      return ok({ success: true, data: invoices });
+      return ok({ success: true, data: { invoices } });
     });
     return vi.spyOn(service, 'sendInvoiceReminder')
       .mockResolvedValue({ success: true, message: 'Reminder sent' });

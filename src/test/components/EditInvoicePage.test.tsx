@@ -11,7 +11,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { Invoice, Client } from '@/types';
@@ -53,6 +53,10 @@ vi.mock('sonner', () => ({
 }));
 
 import { EditInvoicePage } from '@/components/invoices/EditInvoicePage';
+import { invoiceService } from '@/services/invoices.svc';
+import { sqliteService } from '@/services/sqlite.svc';
+import { clearCurrencyCache } from '@/utils/formatting';
+import { getEmailConfigurationStatus } from '@/utils/emailConfig.util';
 
 const client: Client = {
   id: 1,
@@ -231,5 +235,41 @@ describe('EditInvoicePage', () => {
         expect(event.defaultPrevented).toBe(false);
       });
     });
+  });
+});
+
+describe('EditInvoicePage money and sending', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    clearCurrencyCache();
+    mockApi({ status: 'draft' });
+  });
+
+  it('shows totals in the configured currency', async () => {
+    vi.mocked(sqliteService.getSetting).mockImplementation(async (key: string) =>
+      key === 'currency_format_settings'
+        ? { currency: 'EUR', symbolPosition: 'before', decimalPlaces: 2, thousandsSeparator: ',', decimalSeparator: '.' }
+        : null);
+
+    renderPage();
+
+    expect((await screen.findAllByText('€1,500.00')).length).toBeGreaterThan(0);
+    vi.mocked(sqliteService.getSetting).mockResolvedValue(null);
+    clearCurrencyCache();
+  });
+
+  it('does not mark the invoice sent when the email fails', async () => {
+    vi.mocked(getEmailConfigurationStatus).mockResolvedValue({ canSendEmails: true, isConfigured: true } as never);
+    vi.mocked(invoiceService.sendInvoiceEmail).mockResolvedValue({ success: false, message: 'refused' });
+    renderPage();
+
+    const send = await screen.findByRole('button', { name: /send/i });
+    await waitFor(() => expect(send).toBeEnabled());
+    fireEvent.click(send);
+
+    await waitFor(() => expect(invoiceService.sendInvoiceEmail).toHaveBeenCalled());
+    const [, init] = authenticatedFetch.mock.calls.find(c => c[1]?.method === 'PUT')!;
+    expect(JSON.parse(init.body).invoiceData.status).toBe('draft');
+    expect(invoiceService.markInvoiceAsSent).not.toHaveBeenCalled();
   });
 });

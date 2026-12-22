@@ -9,7 +9,8 @@ import { FormattedCurrency } from '@/components/ui/FormattedCurrency';
 import { pdfService } from '@/services/pdf.svc';
 import { useCompanySettings } from '@/hooks/useSettings.hook';
 import { useRuntimeConfig } from '@/hooks/useRuntimeConfig.hook';
-import type { Invoice, InvoiceViewLineItem } from '@/types';
+import { getInvoiceTotal, parseLineItems } from '@/utils/business/invoice.util';
+import type { Invoice, InvoiceItem } from '@/types';
 
 interface InvoiceViewModalProps {
   invoice: Invoice | null;
@@ -39,34 +40,28 @@ export const InvoiceViewModal: React.FC<InvoiceViewModalProps> = ({ invoice, isO
   };
 
   // Handle line items - create from description if none exist
-  let lineItems: InvoiceViewLineItem[] = [];
+  let lineItems: InvoiceItem[] = [];
   let taxAmount = 0;
   let shippingAmount = 0;
   let subtotal = 0;
 
   if (invoice) {
-    if (invoice.line_items) {
-      try {
-        lineItems = JSON.parse(invoice.line_items);
-      } catch {
-        lineItems = [];
-      }
-    }
+    lineItems = parseLineItems(invoice.line_items);
 
     // If no line items exist, create one from the description and amount
     if (lineItems.length === 0 && invoice.description) {
       lineItems = [{
-        id: '1',
+        id: 1,
         description: invoice.description,
         quantity: 1,
-        rate: invoice.amount,
-        amount: invoice.amount
+        unit_price: invoice.amount,
+        total: invoice.amount
       }];
     }
 
     taxAmount = invoice.tax_amount || 0;
     shippingAmount = invoice.shipping_amount || 0;
-    subtotal = invoice.amount - taxAmount - shippingAmount;
+    subtotal = invoice.amount;
   }
 
   // Get template from localStorage or default to modern-blue
@@ -225,7 +220,7 @@ export const InvoiceViewModal: React.FC<InvoiceViewModalProps> = ({ invoice, isO
                 <h3 className={`text-3xl font-bold mb-2 ${styles.title}`}>INVOICE</h3>
                 <div className={`space-y-1 text-sm ${styles.accent}`}>
                   <p><strong>Invoice #:</strong> {invoice.invoice_number}</p>
-                  <p><strong>Date:</strong> {formatDateSync(invoice.created_at)}</p>
+                  <p><strong>Date:</strong> {formatDateSync(invoice.issue_date || invoice.created_at)}</p>
                   <p><strong>Due Date:</strong> {invoice.due_date ? formatDateSync(invoice.due_date) : 'N/A'}</p>
                   <p><strong>Status:</strong>
                     <span className={`ml-2 px-2 py-1 rounded-full text-xs font-medium ${getStatusColor(invoice.status || 'draft')}`}>
@@ -269,10 +264,10 @@ export const InvoiceViewModal: React.FC<InvoiceViewModalProps> = ({ invoice, isO
                     <td className={`py-4 px-4 ${styles.tableText}`}>{item.description}</td>
                     <td className={`py-4 px-4 text-center ${styles.tableText}`}>{item.quantity}</td>
                     <td className={`py-4 px-4 text-right ${styles.tableText}`}>
-                      <FormattedCurrency amount={item.rate || 0} />
+                      <FormattedCurrency amount={item.unit_price} />
                     </td>
                     <td className={`py-4 px-4 text-right font-medium ${styles.tableText}`}>
-                      <FormattedCurrency amount={item.amount || 0} />
+                      <FormattedCurrency amount={item.total} />
                     </td>
                   </tr>
                 )) : (
@@ -306,7 +301,7 @@ export const InvoiceViewModal: React.FC<InvoiceViewModalProps> = ({ invoice, isO
                 )}
                 <div className={`border-t ${styles.tableBorder} pt-3 flex justify-between font-bold text-lg ${styles.contentText}`}>
                   <span>Total:</span>
-                  <span><FormattedCurrency amount={invoice.amount} /></span>
+                  <span><FormattedCurrency amount={getInvoiceTotal(invoice)} /></span>
                 </div>
               </div>
             </div>

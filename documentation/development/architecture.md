@@ -71,7 +71,7 @@ mounts through `server/routes/index.ts`.
 state or a context.
 
 > **This is the stated rule, not the observed one.** `useRuntimeConfig.hook.ts`
-> is the only hook that calls `useQuery`. Every management screen —
+> and `useSetupStatus.hook.ts` are the only hooks that call `useQuery`. Every management screen —
 > `ClientManagement`, `DashboardOverview`, `ExpenseManagement`,
 > `PaymentManagement`, `ReportsManagement`, and `UserManagement` — loads data
 > with `useState` + `authenticatedFetch`, paginating the result through

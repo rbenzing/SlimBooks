@@ -13,7 +13,8 @@ Your administrator creates the first account when the install is set up. After
 that:
 
 - **Sign in** at `/login`
-- **Forgot your password** sends a reset link, valid for one hour by default
+- **Forgot your password** emails a reset link, valid for one hour by default.
+  It needs email to be set up on your install.
 - **Register** is available only when self-registration is enabled on your
   install
 
@@ -61,7 +62,7 @@ trend.
    here too: they decide what every "This Year" and "This Quarter" in the app
    means.
 2. **Settings → Company & Tax, under Tax Rates** — if you charge tax.
-3. **Clients → New Client** — who you are billing.
+3. **Clients → Add Client** — who you are billing.
 4. **Invoices → Create** — pick the client, add line items, set the issue and
    due dates.
 5. **Send it** — by email if email is configured, or share a public link, or

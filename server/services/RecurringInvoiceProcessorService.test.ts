@@ -40,6 +40,10 @@ const template = (over: Record<string, unknown> = {}) => ({
   ...over
 });
 
+/** Serves the template (and its client); no period has been billed yet. */
+const givenTemplate = (row: ReturnType<typeof template>) =>
+  db.getOne.mockImplementation((sql: string) => (/FROM invoices/.test(sql) ? undefined : row));
+
 /** The INSERT the processor built, with its columns resolved. */
 const invoiceInsert = () => {
   const query = db.queries.find(q => /INSERT INTO invoices/i.test(q.sql));
@@ -59,7 +63,7 @@ beforeEach(() => {
 });
 
 describe('createInvoiceFromTemplate', () => {
-  beforeEach(() => db.getOne.mockReturnValue(template()));
+  beforeEach(() => givenTemplate(template()));
 
   it('carries every billable field from the template onto the invoice', async () => {
     await processor.processSingleTemplate(5);
@@ -125,7 +129,7 @@ describe('createInvoiceFromTemplate', () => {
   });
 
   it('bills a template with no tax or shipping at its face value', async () => {
-    db.getOne.mockReturnValue(template({ tax_amount: 0, shipping_amount: 0 }));
+    givenTemplate(template({ tax_amount: 0, shipping_amount: 0 }));
 
     await processor.processSingleTemplate(5);
 
@@ -137,7 +141,7 @@ describe('createInvoiceFromTemplate', () => {
   it('treats a null tax or shipping amount as zero rather than NaN', async () => {
     // Both columns are DEFAULT 0, but a row written through the API directly
     // can hold null — and `1000 - null` is NaN, which would reach the invoice.
-    db.getOne.mockReturnValue(template({ tax_amount: null, shipping_amount: null }));
+    givenTemplate(template({ tax_amount: null, shipping_amount: null }));
 
     await processor.processSingleTemplate(5);
 
@@ -186,7 +190,7 @@ describe('due dates', () => {
   const dueDateFor = async (paymentTerms: string, issueDate?: string) => {
     db.reset();
     generateInvoiceNumber.mockResolvedValue('INV-202607-0042');
-    db.getOne.mockReturnValue(template({ payment_terms: paymentTerms }));
+    givenTemplate(template({ payment_terms: paymentTerms }));
     if (issueDate) vi.setSystemTime(new Date(`${issueDate}T12:00:00.000Z`));
     await processor.processSingleTemplate(5);
     return String(invoiceInsert().valueOf('due_date'));
@@ -343,8 +347,8 @@ describe('processAllDueTemplates', () => {
 
 describe('processSingleTemplate', () => {
   it('returns the new invoice id', async () => {
-    db.getOne.mockReturnValue(template());
-    db.executeQuery.mockReturnValue({ changes: 1, lastInsertRowid: 77 });
+    givenTemplate(template());
+    db.getNextSequence.mockResolvedValue(77);
     vi.spyOn(templates, 'updateNextInvoiceDate').mockResolvedValue(true);
 
     await expect(processor.processSingleTemplate(5))
@@ -361,7 +365,7 @@ describe('processSingleTemplate', () => {
 
   it('refuses a paused template', async () => {
     // Running a paused template by hand would bill a client who was put on hold.
-    db.getOne.mockReturnValue(template({ is_active: false }));
+    givenTemplate(template({ is_active: false }));
 
     await expect(processor.processSingleTemplate(5))
       .resolves.toEqual({ success: false, error: 'Recurring template is inactive' });
@@ -369,7 +373,7 @@ describe('processSingleTemplate', () => {
   });
 
   it('reports a write failure instead of throwing', async () => {
-    db.getOne.mockReturnValue(template());
+    givenTemplate(template());
     db.executeQuery.mockImplementation(() => { throw new Error('disk full'); });
 
     await expect(processor.processSingleTemplate(5))
@@ -377,7 +381,7 @@ describe('processSingleTemplate', () => {
   });
 
   it('advances the schedule by the template frequency', async () => {
-    db.getOne.mockReturnValue(template({ frequency: 'quarterly', next_invoice_date: '2026-07-01' }));
+    givenTemplate(template({ frequency: 'quarterly', next_invoice_date: '2026-07-01' }));
 
     await processor.processSingleTemplate(5);
 

@@ -7,6 +7,8 @@ import { CompanyHeader } from './CompanyHeader';
 import { useFormNavigation } from '@/hooks/useFormNavigation';
 import { themeClasses } from '@/utils/themeUtils.util';
 import { calculateInvoiceTotal } from '@/utils/business/invoice.util';
+import { loadRateSettings } from '@/utils/business/rateSettings.util';
+import { useCurrency } from '@/hooks/useCurrency.hook';
 import type { Client, InvoiceTemplate, TaxRate, ShippingRate } from '@/types';
 
 interface LineItem {
@@ -24,6 +26,7 @@ interface CreateRecurringInvoicePageProps {
 
 export const CreateRecurringInvoicePage: React.FC<CreateRecurringInvoicePageProps> = ({ onBack, editingTemplate }) => {
   const { id } = useParams<{ id: string }>();
+  const { format } = useCurrency();
   const [clients, setClients] = useState<Client[]>([]);
   const [selectedClient, setSelectedClient] = useState<Client | null>(null);
   // `recurring_invoice_templates` tracks scheduling state in `is_active`; there
@@ -99,21 +102,11 @@ export const CreateRecurringInvoicePage: React.FC<CreateRecurringInvoicePageProp
           }
         }
 
-        // Load tax rates from settings
-        const savedTaxRates = localStorage.getItem('tax_rates');
-        if (savedTaxRates) {
-          const rates = JSON.parse(savedTaxRates);
-          setTaxRates(rates);
-          setSelectedTaxRate(rates.find((r: TaxRate) => r.isDefault) || rates[0]);
-        }
-
-        // Load shipping rates from settings
-        const savedShippingRates = localStorage.getItem('shipping_rates');
-        if (savedShippingRates) {
-          const rates = JSON.parse(savedShippingRates);
-          setShippingRates(rates);
-          setSelectedShippingRate(rates.find((r: ShippingRate) => r.isDefault) || rates[0]);
-        }
+        const rates = await loadRateSettings();
+        setTaxRates(rates.taxRates);
+        setSelectedTaxRate(rates.taxRates.find(r => r.isDefault) ?? rates.taxRates[0] ?? null);
+        setShippingRates(rates.shippingRates);
+        setSelectedShippingRate(rates.shippingRates.find(r => r.isDefault) ?? rates.shippingRates[0] ?? null);
 
       } catch (error) {
         console.error('Error loading data:', error);
@@ -189,22 +182,11 @@ export const CreateRecurringInvoicePage: React.FC<CreateRecurringInvoicePageProp
   if (rateSyncInputs.some((input, index) => input !== previousRateSyncInputs[index])) {
     setPreviousRateSyncInputs(rateSyncInputs);
     const template: InvoiceTemplate | null = editingTemplate || loadedTemplate;
-    if (template && taxRates.length > 0 && shippingRates.length > 0) {
-      // Set tax rate if saved in template
-      if (template.tax_rate_id) {
-        const savedTaxRate = taxRates.find((r: TaxRate) => r.id === template.tax_rate_id);
-        if (savedTaxRate) {
-          setSelectedTaxRate(savedTaxRate);
-        }
-      }
-
-      // Set shipping rate if saved in template
-      if (template.shipping_rate_id) {
-        const savedShippingRate = shippingRates.find((r: ShippingRate) => r.id === template.shipping_rate_id);
-        if (savedShippingRate) {
-          setSelectedShippingRate(savedShippingRate);
-        }
-      }
+    // A saved template keeps exactly what it was saved with, including none;
+    // the defaults above are only for a new one.
+    if (template) {
+      setSelectedTaxRate(taxRates.find((r: TaxRate) => r.id === template.tax_rate_id) ?? null);
+      setSelectedShippingRate(shippingRates.find((r: ShippingRate) => r.id === template.shipping_rate_id) ?? null);
     }
   }
 
@@ -476,7 +458,7 @@ export const CreateRecurringInvoicePage: React.FC<CreateRecurringInvoicePageProp
                       />
                     </td>
                     <td className="py-3 text-right font-medium text-card-foreground">
-                      ${item.total.toFixed(2)}
+                      {format(item.total)}
                     </td>
                     <td className="py-3">
                       {lineItems.length > 1 && (
@@ -537,7 +519,7 @@ export const CreateRecurringInvoicePage: React.FC<CreateRecurringInvoicePageProp
                   <option value="">No Shipping</option>
                   {shippingRates.map((rate) => (
                     <option key={rate.id} value={rate.id}>
-                      {rate.name} (${rate.amount.toFixed(2)})
+                      {rate.name} ({format(rate.amount)})
                     </option>
                   ))}
                 </select>
@@ -548,23 +530,23 @@ export const CreateRecurringInvoicePage: React.FC<CreateRecurringInvoicePageProp
               <div className="space-y-2">
                 <div className="flex justify-between text-card-foreground">
                   <span>Subtotal:</span>
-                  <span>${subtotal.toFixed(2)}</span>
+                  <span>{format(subtotal)}</span>
                 </div>
                 {selectedTaxRate && selectedTaxRate.rate > 0 && (
                   <div className="flex justify-between text-card-foreground">
                     <span>Tax ({selectedTaxRate.name}):</span>
-                    <span>${taxAmount.toFixed(2)}</span>
+                    <span>{format(taxAmount)}</span>
                   </div>
                 )}
                 {selectedShippingRate && selectedShippingRate.amount > 0 && (
                   <div className="flex justify-between text-card-foreground">
                     <span>Shipping ({selectedShippingRate.name}):</span>
-                    <span>${shippingAmount.toFixed(2)}</span>
+                    <span>{format(shippingAmount)}</span>
                   </div>
                 )}
                 <div className="border-t border-border pt-2 flex justify-between font-bold text-lg text-card-foreground">
                   <span>Total:</span>
-                  <span>${total.toFixed(2)}</span>
+                  <span>{format(total)}</span>
                 </div>
               </div>
             </div>

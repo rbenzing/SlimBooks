@@ -1,7 +1,7 @@
 import React, { useState, useCallback } from 'react';
 import { Upload, Download, FileText, CheckCircle, AlertCircle } from 'lucide-react';
 import Modal from '@/components/ui/modal.cpt';
-import { exportToCSV, parseCSV, validatePaymentData, getDateRangeForPeriod } from '@/utils/data';
+import { exportToCSV, parseCSV, validatePaymentData, getDateRangeForPeriod, toCalendarDay } from '@/utils/data';
 import {
   type PaymentValidationResult,
   type FieldMapping,
@@ -15,6 +15,7 @@ import { themeClasses, getIconColorClasses, getButtonClasses } from '@/utils/the
 import { parseDisplayDate } from '@/utils/formatting';
 import { useFiscalSettings } from '@/hooks/useFiscalSettings.hook';
 import { ImportResult } from '@/components/ui/ImportResult.cpt';
+import { FormattedCurrency } from '@/components/ui/FormattedCurrency';
 import { type PaymentMethod, type PaymentStatus, type Payment } from '@/types';
 import { PAYMENT_METHODS, PAYMENT_STATUSES } from '@/types';
 import { authenticatedFetch } from '@/utils/api';
@@ -182,9 +183,9 @@ export const PaymentImportExport: React.FC<ImportExportProps> = ({
             // Try to normalize date format
             const dateStr = String(value);
             try {
-              const parsedDate = new Date(dateStr);
+              const parsedDate = parseDisplayDate(dateStr);
               if (!isNaN(parsedDate.getTime())) {
-                value = parsedDate.toISOString().split('T')[0]; // YYYY-MM-DD format
+                value = toCalendarDay(parsedDate); // YYYY-MM-DD format
               }
             } catch {
               // Keep original value if can't parse
@@ -251,9 +252,9 @@ export const PaymentImportExport: React.FC<ImportExportProps> = ({
             } else if (mapping.dbField === 'date') {
               const dateStr = String(value);
               try {
-                const parsedDate = new Date(dateStr);
+                const parsedDate = parseDisplayDate(dateStr);
                 if (!isNaN(parsedDate.getTime())) {
-                  value = parsedDate.toISOString().split('T')[0];
+                  value = toCalendarDay(parsedDate);
                 }
               } catch {
                 // Keep original value
@@ -454,7 +455,7 @@ export const PaymentImportExport: React.FC<ImportExportProps> = ({
                         </td>
                         {PAYMENT_FIELDS.map(field => (
                           <td key={field.key} className="px-4 py-2 text-sm text-foreground">
-                            {field.key === 'amount' ? `$${row[field.key] || 0}` : (row[field.key] || '-')}
+                            {field.key === 'amount' ? <FormattedCurrency amount={Number(row[field.key]) || 0} /> : (row[field.key] || '-')}
                           </td>
                         ))}
                       </tr>

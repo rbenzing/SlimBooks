@@ -5,6 +5,7 @@ import { databaseService } from '../core/DatabaseService.js';
 import { settingsService } from './SettingsService.js';
 import { type User, type UserPublic } from '../types/index.js';
 import { utcNow, utcTimestamp } from '../utils/utcTime.util.js';
+import { legacyEmailForm, normalizeEmail } from '../utils/emailAddress.util.js';
 
 /**
  * Authentication Service
@@ -18,7 +19,22 @@ export class AuthService {
     if (!email || typeof email !== 'string') {
       throw new Error('Valid email is required');
     }
-    return databaseService.getOne<User>('SELECT * FROM users WHERE email = ?', [email]);
+    return this.findByEmail('SELECT * FROM users WHERE email = ? AND deleted_at IS NULL', email);
+  }
+
+  /**
+   * The account an address belongs to, trying it as given, normalised, and in
+   * the form older accounts were stored in.
+   */
+  private async findByEmail(query: string, email: string): Promise<User | null> {
+    const spellings = new Set([email, normalizeEmail(email), await legacyEmailForm(email)]);
+
+    for (const spelling of spellings) {
+      const user = await databaseService.getOne<User>(query, [spelling]);
+      if (user) return user;
+    }
+
+    return null;
   }
 
   /**
@@ -29,7 +45,8 @@ export class AuthService {
       throw new Error('Valid user ID is required');
     }
     return databaseService.getOne<UserPublic>(
-      'SELECT id, name, email, username, role, email_verified FROM users WHERE id = ?', 
+      `SELECT id, name, email, username, role, email_verified, account_locked_until, password_updated_at
+       FROM users WHERE id = ? AND deleted_at IS NULL`,
       [userId]
     );
   }
@@ -45,7 +62,8 @@ export class AuthService {
     role?: 'user' | 'admin';
     email_verified?: number;
   }): Promise<number> {
-    const { name, email, username, password_hash, role = 'user', email_verified = 0 } = userData;
+    const { name, username, password_hash, role = 'user', email_verified = 0 } = userData;
+    const email = normalizeEmail(userData.email);
     
     if (!name || !email || !password_hash) {
       throw new Error('Name, email, and password hash are required');
@@ -172,11 +190,11 @@ export class AuthService {
       throw new Error('Valid email is required');
     }
 
-    return databaseService.getOne<User>(`
+    return this.findByEmail(`
       SELECT id, name, email, username, password_hash, role, email_verified, 
              failed_login_attempts, account_locked_until, last_login
-      FROM users WHERE email = ?
-    `, [email]);
+      FROM users WHERE email = ? AND deleted_at IS NULL
+    `, email);
   }
 
   /**
@@ -186,12 +204,13 @@ export class AuthService {
     name?: string;
     username?: string;
     email?: string;
+    email_verified?: number;
   }): Promise<boolean> {
     if (!userId || typeof userId !== 'number') {
       throw new Error('Valid user ID is required');
     }
 
-    const allowedFields = ['name', 'username', 'email'];
+    const allowedFields = ['name', 'username', 'email', 'email_verified'];
     const updateData: Record<string, unknown> = {};
     
     // Filter to only allowed fields
@@ -207,6 +226,7 @@ export class AuthService {
 
     // Check email uniqueness if email is being updated
     if (updateData.email) {
+      updateData.email = normalizeEmail(updateData.email);
       const existingUser = await databaseService.getOne<{id: number}>(
         'SELECT id FROM users WHERE email = ? AND id != ?',
         [updateData.email, userId]
@@ -288,12 +308,12 @@ export class AuthService {
     if (excludeUserId) {
       const user = await databaseService.getOne<{id: number}>(
         'SELECT id FROM users WHERE email = ? AND id != ?',
-        [email, excludeUserId]
+        [normalizeEmail(email), excludeUserId]
       );
       return !!user;
     }
 
-    return databaseService.exists('users', 'email', email);
+    return databaseService.exists('users', 'email', normalizeEmail(email));
   }
 
   /**

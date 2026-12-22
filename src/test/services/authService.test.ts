@@ -279,3 +279,18 @@ describe('session state', () => {
     expect(AuthService.getInstance()).toBe(AuthService.getInstance());
   });
 });
+
+describe('refresh token', () => {
+  it('is passed through from login and setup', async () => {
+    const data = { user: { id: 1 }, token: 'access', refreshToken: 'long-lived' };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true, data }) }));
+
+    const auth = AuthService.getInstance();
+
+    await expect(auth.login({ email: 'a@b.co', password: 'x' })).resolves
+      .toMatchObject({ refresh_token: 'long-lived' });
+    await expect(auth.completeSetup({ name: 'a', email: 'a@b.co', username: 'a', password: 'x' })).resolves
+      .toMatchObject({ refresh_token: 'long-lived' });
+    vi.unstubAllGlobals();
+  });
+});

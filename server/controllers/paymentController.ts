@@ -12,12 +12,13 @@ import {
 import { type PaymentMethod, type PaymentStatus } from '../types/index.js';
 import { type PaymentRequest } from '../types/api.types.js';
 import { routeParam } from '../utils/routeParams.util.js';
+import { LIST_LIMIT } from '../utils/listLimit.util.js';
 
 /**
  * Get all payments
  */
 export const getAllPayments = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-  const { status, method, date_from, date_to, limit = '50', offset = '0' } = req.query;
+  const { status, method, date_from, date_to, limit = String(LIST_LIMIT), offset = '0' } = req.query;
   
   const parsedLimit = parseInt(limit as string, 10);
   const parsedOffset = parseInt(offset as string, 10);
@@ -195,7 +196,7 @@ export const bulkDeletePayments = asyncHandler(async (req: Request<object, objec
     
     res.json({ 
       success: true, 
-      data: { changes },
+      data: { deleted_count: changes },
       message: `${changes} payments deleted successfully`
     });
   } catch (error) {

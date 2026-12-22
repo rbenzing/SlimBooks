@@ -6,7 +6,8 @@ import type {
   InvoiceTemplate,
   InvoiceTemplateFormData,
   Client,
-  CompanySettings
+  CompanySettings,
+  CurrencySettings
 } from '@/types';
 
 /**
@@ -28,6 +29,7 @@ export interface InvoiceWithClient extends Invoice {
 export interface PublicInvoiceData extends InvoiceWithClient {
   companySettings?: CompanySettings | null;
   invoiceTemplate?: string;
+  currencySettings?: CurrencySettings | null;
 }
 
 /**
@@ -38,19 +40,6 @@ export interface PublicInvoiceData extends InvoiceWithClient {
 export interface RecurringTemplateWithClient extends InvoiceTemplate {
   client_name: string;
   client_email?: string;
-}
-
-/**
- * Line-item shape rendered by the read-only invoice views: rows parsed out of
- * `invoice.line_items` plus the fallback row synthesised from the invoice
- * description. Every field is optional because stored rows predate the schema.
- */
-export interface InvoiceViewLineItem {
-  id?: string | number;
-  description?: string;
-  quantity?: number;
-  rate?: number;
-  amount?: number;
 }
 
 export interface InvoiceViewModalProps {

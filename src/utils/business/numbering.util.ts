@@ -183,7 +183,7 @@ export const isInvoiceNumberUnique = async (invoiceNumber: string, excludeId?: n
   const existingInvoicesResponse = await authenticatedFetch("/api/invoices");
   if (existingInvoicesResponse.ok) {
     const existingInvoices = await existingInvoicesResponse.json();
-    return !existingInvoices.data.some(invoice =>
+    return !existingInvoices.data.invoices.some(invoice =>
       invoice.invoice_number === invoiceNumber &&
       (excludeId === undefined || invoice.id !== excludeId)
     );

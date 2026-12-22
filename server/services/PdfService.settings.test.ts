@@ -59,7 +59,7 @@ describe('getPDFFormat', () => {
 describe('getPDFOptionsFromSettings', () => {
   it('uses the stored format in the generated options', async () => {
     getSettingByKey.mockImplementation(async (key: string) =>
-      key === 'pdf_format' ? { format: 'Letter' } : null
+      key === 'appearance.pdf_format' ? { format: 'Letter' } : null
     );
 
     const options = await pdfService.getPDFOptionsFromSettings();
@@ -75,6 +75,19 @@ describe('getPDFOptionsFromSettings', () => {
     const options = await pdfService.getPDFOptionsFromSettings();
 
     expect(options.format).toBe('A4');
+  });
+});
+
+describe('setting keys', () => {
+  // Saved settings are namespaced by category; the bare names matched nothing.
+  it('reads the keys the settings screens write', async () => {
+    getSettingByKey.mockResolvedValue(null);
+
+    await pdfService.getPDFOptionsFromSettings();
+    await pdfService.getCompanySettingsForPDF();
+
+    expect(new Set(getSettingByKey.mock.calls.map(([key]) => key)))
+      .toEqual(new Set(['appearance.pdf_format', 'company.company_settings']));
   });
 });
 

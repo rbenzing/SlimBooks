@@ -39,9 +39,12 @@ export const createGeneralRateLimit = (
     } as RateLimitResponse,
     standardHeaders: true, // Return rate limit info in the `RateLimit-*` headers
     legacyHeaders: false, // Disable the `X-RateLimit-*` headers
-    // Skip rate limiting for health checks
+    // The budget is for API calls. A page load fetches dozens of assets, and
+    // health checks must not be able to lock monitoring out. Routes ignore
+    // case, so this does too.
     skip: (req: Request): boolean => {
-      return req.path === '/api/health' || req.path === '/health';
+      const path = req.path.toLowerCase();
+      return !path.startsWith('/api/') || path === '/api/health';
     },
     handler: (_req: Request, res: Response): void => {
       res.status(429).json({

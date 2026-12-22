@@ -13,12 +13,14 @@ import {
 import { type InvoiceStatus } from '../types/index.js';
 import { type InvoiceRequest } from '../types/api.types.js';
 import { routeParam } from '../utils/routeParams.util.js';
+import type { Runtime } from '../runtime/types.js';
+import { LIST_LIMIT } from '../utils/listLimit.util.js';
 
 /**
  * Get all invoices
  */
 export const getAllInvoices = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-  const { status, client_id, limit = '50', offset = '0' } = req.query;
+  const { status, client_id, search, limit = String(LIST_LIMIT), offset = '0' } = req.query;
   
   const parsedLimit = parseInt(limit as string, 10);
   const parsedOffset = parseInt(offset as string, 10);
@@ -32,7 +34,9 @@ export const getAllInvoices = asyncHandler(async (req: Request, res: Response): 
   const filters: {
     status?: InvoiceStatus;
     client_id?: number;
+    search?: string;
   } = {
+    ...(typeof search === 'string' && search && { search }),
     ...(status && { status: status as InvoiceStatus }),
     ...(parsedClientId && !isNaN(parsedClientId) && { client_id: parsedClientId })
   };
@@ -129,7 +133,7 @@ export const getPublicInvoiceById = asyncHandler(async (req: Request, res: Respo
 
 /**
  * Generate secure public token for invoice
- * Creates a JWT token with 24-hour expiration
+ * Creates a JWT token with a 30-day expiration
  */
 export const generatePublicInvoiceToken = asyncHandler(async (req: Request, res: Response): Promise<void> => {
   const id = routeParam(req, 'id');
@@ -145,7 +149,10 @@ export const generatePublicInvoiceToken = asyncHandler(async (req: Request, res:
   }
 
   try {
-    const tokenData = await invoiceService.generatePublicInvoiceToken(invoiceId);
+    const tokenData = await invoiceService.generatePublicInvoiceToken(
+      invoiceId,
+      (req.app.locals.runtime as Runtime).urls.publicUrl
+    );
     res.json({
       success: true,
       data: tokenData

@@ -70,7 +70,7 @@ TEST_MYSQL_URL=mysql://root:root@127.0.0.1:3307/slimbooks_test npm test
 For MariaDB, swap the image and the variable names: `mariadb:10.11`,
 `MARIADB_ROOT_PASSWORD`, `MARIADB_DATABASE`, and a different port.
 
-CI runs MySQL 8.0 and MariaDB 10.11 on every push, via
+CI runs MySQL 8.0 and MariaDB 10.11 on pushes to `main`, pull requests and weekly, via
 `npx vitest run server/` against a service container.
 
 ## Standing guards

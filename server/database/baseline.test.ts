@@ -169,7 +169,7 @@ describe('buildMysqlBaseline', () => {
     expect(at('users')).toBeLessThan(at('password_reset_tokens'));
   });
 
-  it('records every migration as applied, running only 016 (repairsData) and finding nothing to do', async () => {
+  it('records every migration as applied, running only the data repairs (016, 018), which find nothing to do', async () => {
     await buildMysqlBaseline(fake.db);
 
     // Pinned rather than derived from the registry: comparing the recorder's
@@ -190,7 +190,7 @@ describe('buildMysqlBaseline', () => {
     // redundant.
     expect(fake.inserts.map(insert => insert.params[0])).toEqual([
       '001', '002', '003', '004', '006', '007', '008', '009', '010', '011', '012', '013',
-      '014', '015', '016', '017'
+      '014', '015', '016', '017', '018'
     ]);
 
     // 016's up() ran (it queried invoices for offenders), but there was

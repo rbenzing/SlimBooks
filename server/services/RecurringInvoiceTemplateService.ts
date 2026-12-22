@@ -85,9 +85,11 @@ export class RecurringInvoiceTemplateService {
    */
   async getTemplatesDueForProcessing(): Promise<RecurringInvoiceTemplate[]> {
     return databaseService.getMany<RecurringInvoiceTemplate>(
-      `SELECT * FROM recurring_invoice_templates
-       WHERE is_active = 1 AND next_invoice_date <= ${databaseService.dialect.today()}
-       ORDER BY next_invoice_date ASC`
+      `SELECT rt.* FROM recurring_invoice_templates rt
+       JOIN clients c ON rt.client_id = c.id
+       WHERE rt.is_active = 1 AND c.deleted_at IS NULL
+         AND rt.next_invoice_date <= ${databaseService.dialect.today()}
+       ORDER BY rt.next_invoice_date ASC`
     );
   }
 
@@ -363,29 +365,28 @@ export class RecurringInvoiceTemplateService {
   /**
    * Calculate next invoice date based on frequency
    */
-  calculateNextInvoiceDate(currentDate: string, frequency: string): string {
+  calculateNextInvoiceDate(currentDate: string, frequency: string, anchorDay?: number): string {
     // `new Date('2026-12-01')` parses as UTC midnight, so the arithmetic must
     // read and write UTC components too. Mixing the two shifts the schedule by
     // a day west of UTC — '2026-12-01' monthly landed on 2026-12-31.
     const date = new Date(currentDate);
 
-    switch (frequency) {
-      case 'weekly':
-        date.setUTCDate(date.getUTCDate() + 7);
-        break;
-      case 'monthly':
-        date.setUTCMonth(date.getUTCMonth() + 1);
-        break;
-      case 'quarterly':
-        date.setUTCMonth(date.getUTCMonth() + 3);
-        break;
-      case 'yearly':
-        date.setUTCFullYear(date.getUTCFullYear() + 1);
-        break;
-      default:
-        // For custom frequency, don't auto-calculate
-        return currentDate;
+    if (frequency === 'weekly') {
+      date.setUTCDate(date.getUTCDate() + 7);
+      return utcCalendarDay(date);
     }
+
+    const months = new Map([['monthly', 1], ['quarterly', 3], ['yearly', 12]]).get(frequency);
+    // For custom frequency, don't auto-calculate
+    if (months === undefined) return currentDate;
+
+    // Clamp to the end of a shorter month: adding a month to 31 January rolls
+    // over into March, skipping February and drifting from then on.
+    const day = anchorDay ?? date.getUTCDate();
+    date.setUTCDate(1);
+    date.setUTCMonth(date.getUTCMonth() + months);
+    const lastDay = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
+    date.setUTCDate(Math.min(day, lastDay));
 
     return utcCalendarDay(date); // Return YYYY-MM-DD format
   }

@@ -10,6 +10,8 @@ export {
   optionalAuth,
   generateToken,
   verifyToken,
+  generateRefreshToken,
+  verifyRefreshToken,
   isAccountLocked
 } from './auth.js';
 

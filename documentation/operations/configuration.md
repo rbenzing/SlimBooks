@@ -63,7 +63,6 @@ relatively.
 | `DATA_DIR` | `./data` | runtime | The database and its backups. **Must survive a redeploy** under `DB_DRIVER=sqlite`. |
 | `UPLOAD_DIR` | `./uploads` | runtime | Uploaded logos. **Must survive a redeploy** under `STORAGE_DRIVER=disk`. |
 | `STATIC_DIR` | `dist/client` | runtime | Where the built SPA lives. Rarely set. |
-| `UPLOAD_PATH` | `uploads` | legacy | Superseded by `UPLOAD_DIR`. Prefer `UPLOAD_DIR`. |
 
 ## Database
 
@@ -79,7 +78,6 @@ relatively.
 | `DB_PASSWORD` | — | runtime | MySQL. **Required to be present**, may be empty. An empty password is a configuration; an absent one is a mistake. |
 | `DB_SSL` | `false` | runtime | MySQL. |
 | `DB_POOL_SIZE` | `10` | runtime | MySQL. |
-| `DB_BACKUP_PATH` | `data/backups` | legacy | Where `backup()` writes. |
 
 A MySQL boot fails naming **every** missing variable at once, rather than
 erroring on the first query. See [database backends](database-backends.md).
@@ -107,7 +105,6 @@ Ignored entirely under `DB_DRIVER=sqlite`.
 | Variable | Default | Read by | Notes |
 |---|---|---|---|
 | `STORAGE_DRIVER` | `disk` | runtime | `disk` or `database`. Use `database` on any host whose filesystem is wiped on redeploy — with `disk` there, every logo disappears on the next deploy. |
-| `MAX_FILE_SIZE` | `10485760` | legacy | Bytes. 10 MB. |
 
 ## TLS and proxying
 
@@ -157,9 +154,11 @@ Read only when the scheduler feature is enabled.
 
 | Variable | Default | Read by | Notes |
 |---|---|---|---|
-| `JWT_SECRET` | a published placeholder | legacy | **Set this.** Left blank, tokens are signed with a value published in this repository. |
-| `JWT_REFRESH_SECRET` | a published placeholder | legacy | **Set this.** |
-| `SESSION_SECRET` | a published placeholder | legacy | **Set this.** |
+| `JWT_SECRET` | none | legacy | **Required.** The server will not start without it, or with a published placeholder. |
+| `JWT_REFRESH_SECRET` | a published placeholder | legacy | Signs refresh tokens. A placeholder value is refused. |
+| `SESSION_SECRET` | a published placeholder | legacy | As above. |
+| `PDF_ALLOWED_HOSTS` | `CLIENT_URL` host, `localhost`, `127.0.0.1` | runtime | Hosts `POST /api/pdf/page` may visit. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | none | runtime | Google OAuth credentials. |
 | `ACCESS_TOKEN_EXPIRY` | `7200000` | legacy | 2 hours, in ms. |
 | `REFRESH_TOKEN_EXPIRY` | `604800000` | legacy | 7 days. |
 | `EMAIL_TOKEN_EXPIRY` | `86400000` | legacy | 24 hours. |
@@ -190,7 +189,7 @@ Generate the three secrets with `./scripts/generate-secrets.sh` — see
 | `CORS_ORIGIN` | `http://localhost:8080` | legacy |
 | `CORS_CREDENTIALS` | `false` unless the literal string `true` | legacy |
 | `RATE_LIMIT_WINDOW_MS` | `900000` (15 min) | legacy |
-| `RATE_LIMIT_MAX_REQUESTS` | `100` | legacy |
+| `RATE_LIMIT_MAX_REQUESTS` | `1000` | legacy |
 | `LOGIN_RATE_LIMIT_WINDOW_MS` | `900000` | legacy |
 | `LOGIN_RATE_LIMIT_MAX_ATTEMPTS` | `5` | legacy |
 
@@ -287,10 +286,9 @@ a stale `ENABLE_HTTPS` would reintroduce the bug that motivated the change.
 Documented rather than hidden, because a template that lies is worse than one
 that admits a gap.
 
-- **`.env.example` sets `DB_TIMEOUT=5000`, which nothing reads.** The code
-  reads `DB_TIMEOUT_MS`, defaulting to `30000`. Set `DB_TIMEOUT_MS`.
-- **`UPLOAD_PATH` and `UPLOAD_DIR` both appear** in the template. `UPLOAD_DIR`
-  is the one the runtime resolves.
+- **`server/config/index.ts` still reads `UPLOAD_PATH`, `MAX_FILE_SIZE` and
+  `DB_BACKUP_PATH`, and nothing uses the values.** Upload limits are fixed: 5 MB
+  for a logo, 100 MB for a database import.
 - **`server/config/index.ts` still defines an `enableDebugEndpoints` flag from
   `ENABLE_DEBUG_ENDPOINTS`**, but that variable is rejected at boot, so the
   flag can only ever be false. `FEATURE_DEBUG` is the live control.

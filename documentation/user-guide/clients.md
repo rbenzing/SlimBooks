@@ -5,7 +5,7 @@ templates, payments, the client report — hangs off this record.
 
 ## Adding one
 
-**Clients → New Client.** Name and email are what you will actually use;
+**Clients → Add Client.** Name and email are what you will actually use;
 address fields are what appear on the invoice.
 
 The postal-code field is **ZIP code** throughout the interface and the API.
@@ -26,7 +26,7 @@ For a full picture across all clients, use the **client report** — see
 
 ## Importing from a spreadsheet
 
-**Bulk import** accepts a CSV.
+**Import/Export** accepts a CSV.
 
 - Export from your existing system as CSV.
 - The importer accepts some legacy column spellings for compatibility, so a

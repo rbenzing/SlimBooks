@@ -13,17 +13,15 @@ Nothing else. SQLite is embedded, and there is no external service to run.
 
 ```bash
 git clone https://github.com/rbenzing/SlimBooks.git
-cd slimbooks
+cd SlimBooks
 
 npm install
 
-cp .env.example .env
+./scripts/generate-secrets.sh   # creates .env with the signing secrets
 ```
 
-Set `CLIENT_URL` in `.env` — it is the one variable with no default and the
-server will not start without it. For local work, `http://localhost:8080`.
-
-For anything beyond local work, generate real secrets:
+Set `CLIENT_URL` in `.env`; for local work, `http://localhost:8080`. The server
+will not start without it or without `JWT_SECRET`. See
 [secrets](../operations/secrets.md).
 
 ## The daily loop
@@ -104,7 +102,7 @@ camelCase, with a suffix naming the kind:
 
 ### Types
 
-Three declarations are maintained by hand and must stay in sync — see the
+Four declarations are maintained by hand and must stay in sync — see the
 [schema change checklist](architecture.md#schema-change-checklist). A
 half-updated schema compiles and fails at runtime.
 

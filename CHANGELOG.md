@@ -12,6 +12,65 @@ Upgrade instructions live in
 
 ## [Unreleased]
 
+### Upgrading
+
+- Migration 018 runs on the next boot: it decodes text that had been stored
+  HTML-escaped, lowercases stored email addresses and repairs the user id
+  counter. It also decodes an entity someone typed on purpose, such as `&amp;`.
+- `JWT_REFRESH_SECRET` is now used. Existing sessions keep working but cannot be
+  refreshed until the next sign-in.
+- If your `.env` sets `RATE_LIMIT_MAX_REQUESTS=100`, raise it. Normal use
+  reaches that within a few pages.
+
+### Security
+
+- `POST /api/pdf/page` could write a file anywhere the server could, through the
+  `path` option. Only layout options are accepted now.
+- Settings responses no longer return the SMTP password or other stored secrets.
+  A blank secret field keeps the saved value.
+- Refresh tokens are separate from access tokens, and are refused after a
+  password change, lockout or removal of the user. Lockout applies to signed-in
+  sessions too.
+- A feature toggled `off` no longer mounts its routes.
+- The PDF renderer only visits this installation's own host unless
+  `PDF_ALLOWED_HOSTS` says otherwise.
+- Checking an email address no longer takes quadratic time.
+
+### Changed
+
+- Public invoice links are valid for 30 days instead of one.
+- The default `RATE_LIMIT_MAX_REQUESTS` is 1000, and only API requests count.
+- A client with active recurring templates cannot be deleted.
+- Email addresses are only trimmed and lowercased; dots in Gmail addresses are
+  kept.
+- Report "Export PDF" buttons use the browser's print dialog.
+- Removed `cookie-parser`: nothing read a cookie.
+- The CI workflow now runs with a read-only token.
+
+### Fixed
+
+- Sign-in and account: forgot-password and verification emails are now sent;
+  session refresh works; changing your profile email asks you to verify it when
+  verification is required; a partial project settings save no longer resets the
+  other sections.
+- Invoices: emailed links open; "Save" then "Send" no longer creates two
+  invoices; a failed send no longer marks an invoice sent; emailing a paid
+  invoice no longer reopens it; dates use your local day; the saved PDF format
+  and company details are used; links work when `CLIENT_URL` ends in a slash.
+- Recurring invoices: numbering no longer collides with manual invoices; 15, 60
+  and 90 day terms and month-end schedules are correct; deleted clients are not
+  billed.
+- Stripe: stale payment links are retired, a webhook cannot book a payment
+  twice, and payments carry the client's name.
+- Amounts, tax and shipping rates and your currency setting are shown correctly
+  across invoices, emails, reports and the public invoice page.
+- Expenses and payments: bulk actions work, lists are no longer cut off at 50 or
+  100 rows, a description is optional and optional fields can be cleared.
+- Clients: search and CSV export no longer fail, and a deleted client's email
+  can be used again.
+- Untouched invoice forms no longer warn about unsaved changes.
+- `scripts/deploy.sh` and the Raspberry Pi setup script work.
+
 ## [3.1.3] — 2026-12-22
 
 Nothing here needs an operator to do anything: no environment variable changed,

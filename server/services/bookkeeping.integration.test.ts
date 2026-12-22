@@ -1,0 +1,541 @@
+/**
+ * Bookkeeping regressions, against a real engine.
+ *
+ * Numbering, recurring billing, Stripe reconciliation and the list endpoints,
+ * run over the real schema rather than a statement-matching mock: every defect
+ * here was about what the database ends up holding. SQLite always runs; MySQL
+ * runs too when TEST_MYSQL_URL is set.
+ */
+
+import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest';
+import express from 'express';
+import { request as httpRequest, type Server } from 'node:http';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { AddressInfo } from 'node:net';
+
+vi.mock('../middleware/auth.js', () => {
+  const pass = (_req: unknown, _res: unknown, next: () => void) => next();
+  return { requireAuth: pass, requireAdmin: pass, optionalAuth: pass, requireOwnershipOrAdmin: () => pass };
+});
+
+const stripeApi = {
+  accounts: { retrieve: vi.fn() },
+  prices: { create: vi.fn() },
+  paymentLinks: { create: vi.fn(), update: vi.fn() },
+  webhooks: { constructEvent: vi.fn() }
+};
+
+vi.mock('stripe', () => {
+  const Stripe = function () {
+    return stripeApi;
+  } as unknown as { errors: { StripeError: typeof Error } };
+  Stripe.errors = { StripeError: class extends Error {} };
+  return { default: Stripe };
+});
+
+const { initializeDatabase, closeDatabase } = await import('../database/index.js');
+const { scratchSettingsFrom, ensureScratchDatabase } = await import('../database/mysqlScratch.test-helper.js');
+const { databaseService } = await import('../core/DatabaseService.js');
+const { settingsService } = await import('./SettingsService.js');
+const { clientService } = await import('./ClientService.js');
+const { invoiceService } = await import('./InvoiceService.js');
+const { paymentService } = await import('./PaymentService.js');
+const { expenseService } = await import('./ExpenseService.js');
+const { stripeService } = await import('./StripeService.js');
+const { invoiceNumberService } = await import('./InvoiceNumberService.js');
+const { recurringInvoiceTemplateService: templates } = await import('./RecurringInvoiceTemplateService.js');
+const { recurringInvoiceProcessorService: processor } = await import('./RecurringInvoiceProcessorService.js');
+const { default: expenseRoutes } = await import('../routes/expenseRoutes.js');
+const { default: clientRoutes } = await import('../routes/clientRoutes.js');
+const { default: invoiceRoutes } = await import('../routes/invoiceRoutes.js');
+const { default: paymentRoutes } = await import('../routes/paymentRoutes.js');
+const { errorHandler } = await import('../middleware/index.js');
+
+const mysqlUrl = process.env.TEST_MYSQL_URL;
+const backends = mysqlUrl ? ['sqlite', 'mysql'] : ['sqlite'];
+
+const TABLES = [
+  'payments', 'invoices', 'recurring_invoice_templates', 'expenses', 'clients',
+  'counters', 'settings', 'stripe_events'
+];
+
+interface Reply { status: number; body: { success: boolean; data?: unknown; error?: string } }
+
+let server: Server;
+let origin: string;
+
+const call = (method: string, path: string, body?: unknown): Promise<Reply> =>
+  new Promise((resolve, reject) => {
+    const payload = body === undefined ? '' : JSON.stringify(body);
+    const req = httpRequest(
+      `${origin}${path}`,
+      { method, headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload) } },
+      response => {
+        const chunks: Buffer[] = [];
+        response.on('data', chunk => chunks.push(chunk as Buffer));
+        response.on('end', () => resolve({
+          status: response.statusCode ?? 0,
+          body: JSON.parse(Buffer.concat(chunks).toString() || '{}') as Reply['body']
+        }));
+      }
+    );
+    req.on('error', reject);
+    req.end(payload);
+  });
+
+const count = async (table: string): Promise<number> =>
+  Number((await databaseService.getOne<{ n: number }>(`SELECT COUNT(*) as n FROM ${table}`))!.n);
+
+const counter = async (name: string): Promise<number> =>
+  Number((await databaseService.getOne<{ value: number }>(
+    'SELECT value FROM counters WHERE name = ?', [name]
+  ))?.value ?? 0);
+
+const aClient = (name = 'Acme Ltd') => clientService.createClient({ name });
+
+const aTemplate = (clientId: number, over: Record<string, unknown> = {}) =>
+  templates.createRecurringTemplate({
+    name: 'Retainer',
+    client_id: clientId,
+    amount: 100,
+    frequency: 'monthly',
+    payment_terms: 'net_30',
+    next_invoice_date: '2026-01-31',
+    ...over
+  } as never);
+
+const anInvoice = async (clientId: number, amount = 100) =>
+  invoiceService.createInvoice({ client_id: clientId, amount, status: 'sent' });
+
+const periods = async (templateId: number): Promise<string[]> =>
+  (await databaseService.getMany<{ recurring_period_date: string }>(
+    'SELECT recurring_period_date FROM invoices WHERE recurring_template_id = ? ORDER BY recurring_period_date',
+    [templateId]
+  )).map(row => row.recurring_period_date);
+
+const invoiceRow = (id: number) =>
+  databaseService.getOne<Record<string, unknown>>('SELECT * FROM invoices WHERE id = ?', [id]);
+
+const deliver = (type: string, object: Record<string, unknown>, eventId: string) => {
+  stripeApi.webhooks.constructEvent.mockReturnValue({ id: eventId, type, data: { object } });
+  return stripeService.handleWebhook(Buffer.from('{}'), 'sig');
+};
+
+const session = (invoiceId: number, intent: string, id = `cs_${intent}`) => ({
+  id, payment_status: 'paid', payment_intent: intent, payment_link: 'plink_1',
+  amount_total: 10000, currency: 'usd', metadata: { invoice_id: String(invoiceId) }
+});
+
+const intentObject = (invoiceId: number, id: string) => ({
+  id, amount: 10000, amount_received: 10000, currency: 'usd',
+  metadata: { invoice_id: String(invoiceId) }
+});
+
+describe.each(backends)('bookkeeping on %s', backend => {
+  let dir: string;
+
+  beforeAll(async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    dir = mkdtempSync(join(tmpdir(), 'slimbooks-books-'));
+    const paths = { dataDir: dir, dbFile: join(dir, 'books.db') };
+
+    if (backend === 'mysql') {
+      const settings = scratchSettingsFrom(mysqlUrl!, 'bookkeeping');
+      await ensureScratchDatabase(settings);
+      await initializeDatabase({ paths, database: settings }, { seed: false });
+    } else {
+      await initializeDatabase({ paths, database: { driver: 'sqlite' } as never }, { seed: false });
+    }
+
+    const app = express();
+    app.use(express.json());
+    app.use('/api/expenses', expenseRoutes);
+    app.use('/api/clients', clientRoutes);
+    app.use('/api/invoices', invoiceRoutes);
+    app.use('/api/payments', paymentRoutes);
+    app.use(errorHandler);
+    await new Promise<void>(resolve => { server = app.listen(0, '127.0.0.1', resolve); });
+    origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  }, 120_000);
+
+  afterAll(async () => {
+    await new Promise<void>(resolve => { server.close(() => resolve()); });
+    await closeDatabase();
+    rmSync(dir, { recursive: true, force: true });
+  }, 120_000);
+
+  beforeEach(async () => {
+    for (const table of TABLES) await databaseService.executeQuery(`DELETE FROM ${table}`);
+
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(settingsService, 'getStripeCredentials').mockResolvedValue({
+      enabled: true, testMode: true, secretKey: 'sk_test', publishableKey: 'pk_test',
+      webhookSecret: 'whsec', configured: true, currency: 'usd'
+    });
+    stripeApi.prices.create.mockReset().mockResolvedValue({ id: 'price_1' });
+    stripeApi.paymentLinks.create.mockReset().mockResolvedValue({ id: 'plink_1', url: 'https://pay/1' });
+    stripeApi.paymentLinks.update.mockReset().mockResolvedValue({});
+  }, 60_000);
+
+  describe('numbering', () => {
+    it('lets a manual invoice follow a recurring one', async () => {
+      const client = await aClient();
+      await anInvoice(client);
+      await aTemplate(client);
+      await processor.processAllDueTemplates();
+
+      await expect(anInvoice(client)).resolves.toBeGreaterThan(0);
+      expect(await count('invoices')).toBe(3);
+    });
+
+    it('recovers when rows already sit above the counter', async () => {
+      const client = await aClient();
+      const id = await anInvoice(client);
+      await databaseService.executeQuery('UPDATE counters SET value = 0 WHERE name = ?', ['invoices']);
+
+      await expect(anInvoice(client)).resolves.toBeGreaterThan(id);
+    });
+
+    it('gives concurrent creates distinct ids and numbers', async () => {
+      const client = await aClient();
+
+      const ids = await Promise.all(Array.from({ length: 12 }, () => anInvoice(client)));
+
+      expect(new Set(ids).size).toBe(12);
+    });
+
+    it('uses the saved invoice number prefix', async () => {
+      await settingsService.saveMultipleSettings({
+        invoice_number_settings: { value: { prefix: 'SB' }, category: 'general' }
+      });
+
+      await expect(invoiceNumberService.generateInvoiceNumber()).resolves.toMatch(/^SB-/);
+    });
+  });
+
+  describe('public invoice', () => {
+    it('carries the saved company details and template', async () => {
+      await settingsService.saveMultipleSettings({
+        company_settings: { value: { companyName: 'Mine' }, category: 'company' },
+        currency_format_settings: { value: { currency: 'EUR' }, category: 'general' },
+        invoice_template: { value: 'classic-white', category: 'appearance' }
+      });
+      const id = await anInvoice(await aClient());
+      const { token } = await invoiceService.generatePublicInvoiceToken(id, 'https://books.example.com');
+
+      const shown = await invoiceService.getPublicInvoiceById(id, token);
+
+      expect(shown.companySettings).toEqual({ companyName: 'Mine' });
+      expect(shown.invoiceTemplate).toBe('classic-white');
+      expect(shown.currencySettings).toEqual({ currency: 'EUR' });
+    });
+  });
+
+  describe('recurring billing', () => {
+    it.each([['net_15', 15], ['net_60', 60], ['net_90', 90], ['Net 45', 45]])(
+      'dates %s correctly',
+      async (terms, days) => {
+        const client = await aClient();
+        await aTemplate(client, { payment_terms: terms });
+        await processor.processAllDueTemplates();
+
+        const row = await databaseService.getOne<{ issue_date: string; due_date: string }>(
+          'SELECT issue_date, due_date FROM invoices'
+        );
+        expect((Date.parse(row!.due_date) - Date.parse(row!.issue_date)) / 86_400_000).toBe(days);
+      }
+    );
+
+    it('takes no number for a custom template already billed for its date', async () => {
+      const client = await aClient();
+      await aTemplate(client, { frequency: 'custom' });
+      await processor.processAllDueTemplates();
+      const taken = await counter('invoice_counter');
+
+      const again = await processor.processAllDueTemplates();
+
+      expect(again).toEqual({ created: 0, skipped: 1, errors: [] });
+      expect(await counter('invoice_counter')).toBe(taken);
+    });
+
+    it('keeps a month-end schedule on month ends', async () => {
+      const client = await aClient();
+      const template = await aTemplate(client);
+
+      for (let run = 0; run < 4; run++) await processor.processAllDueTemplates();
+
+      expect(await periods(template)).toEqual(['2026-01-31', '2026-02-28', '2026-03-31', '2026-04-30']);
+    });
+
+    it('returns to the 30th after February', async () => {
+      const client = await aClient();
+      const template = await aTemplate(client, { next_invoice_date: '2026-01-30' });
+
+      for (let run = 0; run < 3; run++) await processor.processAllDueTemplates();
+
+      expect(await periods(template)).toEqual(['2026-01-30', '2026-02-28', '2026-03-30']);
+    });
+
+    it('refuses to delete a client who has an active template', async () => {
+      const client = await aClient();
+      await aTemplate(client);
+
+      await expect(clientService.deleteClient(client)).rejects.toThrow(/recurring/i);
+      expect(await count('recurring_invoice_templates')).toBe(1);
+    });
+
+    it('does not bill a soft-deleted client', async () => {
+      const client = await aClient();
+      const template = await aTemplate(client);
+      await databaseService.executeQuery(
+        `UPDATE clients SET deleted_at = ${databaseService.dialect.now()} WHERE id = ?`, [client]
+      );
+
+      await expect(processor.processAllDueTemplates()).resolves.toMatchObject({ created: 0 });
+      await expect(processor.processSingleTemplate(template)).resolves.toMatchObject({ success: false });
+      expect(await count('invoices')).toBe(0);
+    });
+  });
+
+  describe('stripe', () => {
+    it('books a recurring invoice payment under the client name', async () => {
+      const client = await aClient('Globex');
+      await aTemplate(client);
+      await processor.processAllDueTemplates();
+      const invoice = await databaseService.getOne<{ id: number }>('SELECT id FROM invoices');
+
+      await deliver('checkout.session.completed', session(invoice!.id, 'pi_1'), 'evt_1');
+
+      const payment = await databaseService.getOne<{ client_name: string }>('SELECT client_name FROM payments');
+      expect(payment!.client_name).toBe('Globex');
+    });
+
+    it('books the payment on retry after a failed delivery', async () => {
+      const id = await anInvoice(await aClient());
+      const failing = vi.spyOn(paymentService, 'createPayment').mockRejectedValueOnce(new Error('disk full'));
+
+      await expect(deliver('checkout.session.completed', session(id, 'pi_1'), 'evt_1')).rejects.toThrow('disk full');
+      failing.mockRestore();
+      await deliver('checkout.session.completed', session(id, 'pi_1'), 'evt_1');
+
+      expect(await count('payments')).toBe(1);
+      expect((await invoiceRow(id))!.status).toBe('paid');
+    });
+
+    it('books one payment for the two events of one checkout', async () => {
+      const id = await anInvoice(await aClient());
+
+      await deliver('checkout.session.completed', session(id, 'pi_1'), 'evt_1');
+      await deliver('payment_intent.succeeded', intentObject(id, 'pi_1'), 'evt_2');
+
+      expect(await count('payments')).toBe(1);
+    });
+
+    it('records a genuine second charge on the same invoice', async () => {
+      const id = await anInvoice(await aClient());
+
+      await deliver('checkout.session.completed', session(id, 'pi_1'), 'evt_1');
+      await deliver('checkout.session.completed', session(id, 'pi_2'), 'evt_2');
+
+      expect(await count('payments')).toBe(2);
+    });
+
+    it('limits a link to one payment', async () => {
+      const id = await anInvoice(await aClient());
+
+      await stripeService.createPaymentLinkForInvoice(id);
+
+      expect(stripeApi.paymentLinks.create.mock.calls[0]![0].restrictions)
+        .toEqual({ completed_sessions: { limit: 1 } });
+    });
+
+    const retired = async (id: number) => {
+      expect(stripeApi.paymentLinks.update).toHaveBeenCalledWith('plink_1', { active: false });
+      expect((await invoiceRow(id))!.stripe_payment_link_id).toBeNull();
+    };
+
+    const linked = async () => {
+      const id = await anInvoice(await aClient());
+      await stripeService.createPaymentLinkForInvoice(id);
+      return id;
+    };
+
+    it('retires the link when the amount changes', async () => {
+      const id = await linked();
+
+      await invoiceService.updateInvoice(id, { amount: 250, total_amount: 250 });
+
+      await retired(id);
+    });
+
+    it('keeps the link when an edit leaves the amount alone', async () => {
+      const id = await linked();
+
+      await invoiceService.updateInvoice(id, { amount: 100, total_amount: 100, notes: 'hi' });
+
+      expect((await invoiceRow(id))!.stripe_payment_link_id).toBe('plink_1');
+    });
+
+    it('retires the link when Stripe reports payment', async () => {
+      const id = await linked();
+
+      await deliver('checkout.session.completed', session(id, 'pi_1'), 'evt_1');
+
+      await retired(id);
+    });
+
+    it('retires the link when the invoice is marked paid by hand', async () => {
+      const id = await linked();
+
+      await invoiceService.updateInvoiceStatus(id, 'paid');
+
+      await retired(id);
+    });
+
+    it('retires the link when the invoice is deleted', async () => {
+      const id = await linked();
+
+      await invoiceService.deleteInvoice(id);
+
+      expect(stripeApi.paymentLinks.update).toHaveBeenCalledWith('plink_1', { active: false });
+    });
+
+    it('still saves the invoice when Stripe cannot be reached', async () => {
+      const id = await linked();
+      stripeApi.paymentLinks.update.mockRejectedValue(new Error('offline'));
+
+      await invoiceService.updateInvoice(id, { total_amount: 250 });
+
+      expect((await invoiceRow(id))!.total_amount).toBe(250);
+      expect((await invoiceRow(id))!.stripe_payment_link_id).toBeNull();
+    });
+  });
+
+  describe('invoices', () => {
+    it('leaves a paid invoice paid when it is emailed again', async () => {
+      const id = await anInvoice(await aClient());
+      await invoiceService.updateInvoiceStatus(id, 'paid');
+
+      await invoiceService.markInvoiceAsSent(id);
+
+      expect((await invoiceRow(id))!.status).toBe('paid');
+    });
+
+    it('searches by invoice number and client name', async () => {
+      const wanted = await anInvoice(await aClient('Initech'));
+      await anInvoice(await aClient('Umbrella'));
+
+      const reply = await call('GET', '/api/invoices?search=init');
+
+      const data = reply.body.data as { invoices: { id: number }[]; pagination: { total: number } };
+      expect(data.invoices.map(invoice => invoice.id)).toEqual([wanted]);
+      expect(data.pagination.total).toBe(1);
+    });
+  });
+
+  describe('lists without a limit', () => {
+    it('returns every client, invoice, expense and payment', async () => {
+      let client = 0;
+      for (let i = 0; i < 101; i++) client = await aClient(`Client ${i}`);
+      for (let i = 0; i < 51; i++) {
+        await anInvoice(client);
+        await expenseService.createExpense({ amount: 1, date: '2026-01-01' } as never);
+        await paymentService.createPayment({ date: '2026-01-01', client_name: 'A', amount: 1, method: 'cash' });
+      }
+
+      const data = async (path: string) => (await call('GET', path)).body.data as never;
+
+      expect((await data('/api/clients') as unknown[]).length).toBe(101);
+      expect((await data('/api/invoices') as { invoices: unknown[] }).invoices.length).toBe(51);
+      expect((await data('/api/expenses') as { data: unknown[] }).data.length).toBe(51);
+      expect((await data('/api/payments') as { payments: unknown[] }).payments.length).toBe(51);
+      expect((await data('/api/invoices?limit=5') as { invoices: unknown[] }).invoices.length).toBe(5);
+    }, 60_000);
+  });
+
+  describe('expenses', () => {
+    const anExpense = () =>
+      expenseService.createExpense({ amount: 5, date: '2026-01-01', category: 'Office' } as never);
+
+    it('saves an expense with no description', async () => {
+      await expect(anExpense()).resolves.toBeGreaterThan(0);
+    });
+
+    it('bulk deletes the chosen expenses', async () => {
+      const ids = [await anExpense(), await anExpense()];
+      await anExpense();
+
+      const reply = await call('POST', '/api/expenses/bulk-delete', { expenseIds: ids });
+
+      expect(reply.body).toMatchObject({ success: true, data: { deleted_count: 2 } });
+      expect(await count('expenses')).toBe(1);
+    });
+
+    it.each([['category', 'Travel'], ['vendor', "O'Brien & Sons"]])('bulk updates the %s', async (field, value) => {
+      const ids = [await anExpense(), await anExpense()];
+
+      const reply = await call('POST', '/api/expenses/bulk-update', { expenseIds: ids, updates: { [field]: value } });
+
+      expect(reply.body).toMatchObject({ success: true, data: { changes: 2 } });
+      const rows = await databaseService.getMany<Record<string, unknown>>('SELECT * FROM expenses');
+      expect(rows.map(row => row[field])).toEqual([value, value]);
+    });
+
+    it.each([
+      [{ expenseIds: [] }],
+      [{ expenseIds: ['1'] }],
+      [{ expenseIds: [999999] }]
+    ])('rejects a bulk delete of %j', async body => {
+      expect((await call('POST', '/api/expenses/bulk-delete', body)).status).toBe(400);
+    });
+
+    it('rejects a bulk update of any other field', async () => {
+      const id = await anExpense();
+
+      const reply = await call('POST', '/api/expenses/bulk-update', { expenseIds: [id], updates: { amount: 0 } });
+
+      expect(reply.status).toBe(400);
+    });
+  });
+
+  describe('clients', () => {
+    it('lets a deleted client\'s email be used again', async () => {
+      await settingsService.saveMultipleSettings({
+        clients_soft_delete_enabled: { value: true, category: 'data' }
+      });
+      const first = await clientService.createClient({ name: 'Old', email: 'a@example.com' });
+      await clientService.deleteClient(first);
+
+      await expect(clientService.createClient({ name: 'New', email: 'a@example.com' })).resolves.not.toBe(first);
+    });
+  });
+
+  describe('payments', () => {
+    it('clears a reference, description and linked invoice', async () => {
+      const invoice = await anInvoice(await aClient());
+      const id = await paymentService.createPayment({
+        date: '2026-01-01', client_name: 'A', amount: 1, method: 'cash',
+        invoice_id: invoice, reference: 'r', description: 'd'
+      });
+
+      const reply = await call('PUT', `/api/payments/${id}`, {
+        paymentData: { reference: '', description: '', invoice_id: null }
+      });
+
+      expect(reply.status).toBe(200);
+      const row = await paymentService.getPaymentById(id) as unknown as Record<string, unknown>;
+      expect([row.reference, row.description, row.invoice_id]).toEqual(['', '', null]);
+    });
+
+    it('reports how many payments a bulk delete removed', async () => {
+      const id = await paymentService.createPayment({ date: '2026-01-01', client_name: 'A', amount: 1, method: 'cash' });
+
+      const reply = await call('POST', '/api/payments/bulk-delete', { payment_ids: [id] });
+
+      expect(reply.body.data).toEqual({ deleted_count: 1 });
+    });
+  });
+});

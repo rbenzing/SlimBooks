@@ -1,6 +1,7 @@
 // SQLite Database Implementation
 // Implements the abstract database interface with SQLite-specific functionality
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import Database from 'better-sqlite3';
 import type { 
   IDatabase, 
@@ -24,6 +25,10 @@ export class SQLiteDatabase implements IDatabase {
   private _connected = false;
   private queryCount = 0;
   private connectionTime = 0;
+  /** Set for the async chain that owns the open transaction. */
+  private readonly inTransaction = new AsyncLocalStorage<{ open: boolean }>();
+  /** Settles when the last queued transaction has finished. */
+  private transactionQueue: Promise<unknown> = Promise.resolve();
 
   constructor() {
     // Don't auto-connect in constructor - let it be explicit
@@ -200,26 +205,41 @@ export class SQLiteDatabase implements IDatabase {
    * createTables() sets PRAGMA synchronous and SQLite forbids a safety-level
    * change inside a transaction.
    *
+   * There is one connection, so a nested call joins the outer transaction (as
+   * MySQLDatabase does) and an unrelated caller waits its turn rather than
+   * failing on BEGIN or sharing someone else's rollback.
+   *
    * The rollback is itself guarded: if the callback failed because the
    * connection is gone, ROLLBACK will fail too, and the original error is the
    * one worth reporting.
    */
   async transaction<T>(callback: TransactionCallback<T>): Promise<T> {
     this.ensureConnected();
-    this.db!.prepare('BEGIN').run();
 
-    try {
-      const result = await callback();
-      this.db!.prepare('COMMIT').run();
-      return result;
-    } catch (error) {
+    if (this.inTransaction.getStore()?.open) return callback();
+
+    const run = this.transactionQueue.then(async () => {
+      const scope = { open: true };
+      this.db!.prepare('BEGIN').run();
+
       try {
-        this.db!.prepare('ROLLBACK').run();
-      } catch {
-        // Preserve the original failure; a failed rollback is a symptom.
+        const result = await this.inTransaction.run(scope, callback);
+        this.db!.prepare('COMMIT').run();
+        return result;
+      } catch (error) {
+        try {
+          this.db!.prepare('ROLLBACK').run();
+        } catch {
+          // Preserve the original failure; a failed rollback is a symptom.
+        }
+        throw error;
+      } finally {
+        scope.open = false;
       }
-      throw error;
-    }
+    });
+    this.transactionQueue = run.catch(() => undefined);
+
+    return run;
   }
 
   /**

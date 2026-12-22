@@ -10,6 +10,7 @@ import { getStatusColor } from '@/utils/themeUtils.util';
 import { filterByDateRange, getDateRangeForPeriod } from '@/utils/data';
 import { formatDateSync } from '@/components/ui/FormattedDate';
 import { FormattedCurrency } from '@/components/ui/FormattedCurrency';
+import { getInvoiceTotal } from '@/utils/business/invoice.util';
 import { createPaymentForInvoice } from '@/utils/payment.util';
 import { useFiscalSettings } from '@/hooks/useFiscalSettings.hook';
 import { useRememberedPeriod } from '@/hooks/useRememberedPeriod.hook';
@@ -55,7 +56,7 @@ export const InvoicesTab = () => {
 
   const filteredInvoices = invoices.filter(invoice => {
     const matchesSearch = (invoice.invoice_number || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-                         invoice.client_name.toLowerCase().includes(searchTerm.toLowerCase());
+                         (invoice.client_name || '').toLowerCase().includes(searchTerm.toLowerCase());
     const matchesStatus = statusFilter === 'all' || invoice.status === statusFilter;
     const matchesClient = clientFilter === 'all' || invoice.client_name === clientFilter;
     
@@ -72,7 +73,7 @@ export const InvoicesTab = () => {
     }
   })();
 
-  const uniqueClients = [...new Set(invoices.map(invoice => invoice.client_name))];
+  const uniqueClients = [...new Set(invoices.map(invoice => invoice.client_name).filter(Boolean))];
 
   // Use pagination hook
   const pagination = usePagination({
@@ -82,13 +83,13 @@ export const InvoicesTab = () => {
   });
 
   const totalInvoices = dateFilteredInvoices.length;
-  const totalAmount = dateFilteredInvoices.reduce((sum, invoice) => sum + invoice.amount, 0);
+  const totalAmount = dateFilteredInvoices.reduce((sum, invoice) => sum + getInvoiceTotal(invoice), 0);
   const paidAmount = dateFilteredInvoices
     .filter(invoice => invoice.status === 'paid')
-    .reduce((sum, invoice) => sum + invoice.amount, 0);
+    .reduce((sum, invoice) => sum + getInvoiceTotal(invoice), 0);
   const pendingAmount = dateFilteredInvoices
     .filter(invoice => invoice.status === 'sent')
-    .reduce((sum, invoice) => sum + invoice.amount, 0);
+    .reduce((sum, invoice) => sum + getInvoiceTotal(invoice), 0);
 
   const handleDelete = async (id: number) => {
     if (confirm('Are you sure you want to delete this invoice?')) {
@@ -176,7 +177,7 @@ export const InvoicesTab = () => {
           <div className="space-y-3">
             <div className="flex items-center text-sm text-muted-foreground">
               <DollarSign className="h-4 w-4 mr-2" />
-              <span><FormattedCurrency amount={invoice.amount} /></span>
+              <span><FormattedCurrency amount={getInvoiceTotal(invoice)} /></span>
             </div>
 
             <div className="flex items-center text-sm text-muted-foreground">
@@ -227,7 +228,7 @@ export const InvoicesTab = () => {
                 </td>
                 <td className="py-4 px-6 text-sm text-card-foreground">{invoice.client_name}</td>
                 <td className="py-4 px-6 text-sm font-medium text-card-foreground">
-                  <FormattedCurrency amount={invoice.amount} />
+                  <FormattedCurrency amount={getInvoiceTotal(invoice)} />
                 </td>
                 <td className="py-4 px-6 text-sm">
                   <span className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${getStatusColor(invoice.status || 'draft')}`}>

@@ -70,6 +70,8 @@ Upgrade instructions live in
   100 rows, a description is optional and optional fields can be cleared.
 - Clients: search and CSV export no longer fail, and a deleted client's email
   can be used again.
+- MySQL: simultaneous requests no longer fail with a deadlock, such as when
+  creating the first invoice, client, expense or payment, or saving settings.
 - Untouched invoice forms no longer warn about unsaved changes.
 - `scripts/deploy.sh` and the Raspberry Pi setup script work.
 

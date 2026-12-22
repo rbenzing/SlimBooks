@@ -6,7 +6,6 @@ export default defineConfig({
   plugins: [react()],
   test: {
     globals: true,
-    environment: 'happy-dom',
     // CI runs on ubuntu-latest, which is UTC, and under UTC a date bug that
     // shifts the day cannot express itself — `new Date('2026-01-17')` is still
     // the 17th locally, so a test written to catch it passes against the broken
@@ -18,9 +17,27 @@ export default defineConfig({
     // day-key tests compose `toCalendarDay` with `parseDisplayDate`, both of
     // which read local parts, so they hold at any offset.
     env: { TZ: 'America/New_York' },
-    setupFiles: ['./src/test/setup.ts'],
-    include: ['src/**/*.test.{ts,tsx}', 'server/**/*.test.ts'],
-    exclude: ['node_modules', 'dist', '.git'],
+    // Only the frontend needs a DOM. Starting one for every server file was half
+    // of the run's time, and slow enough to push server tests past their timeout.
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'client',
+          environment: 'happy-dom',
+          setupFiles: ['./src/test/setup.ts'],
+          include: ['src/**/*.test.{ts,tsx}']
+        }
+      },
+      {
+        extends: true,
+        test: {
+          name: 'server',
+          environment: 'node',
+          include: ['server/**/*.test.ts']
+        }
+      }
+    ],
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json', 'html'],

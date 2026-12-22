@@ -57,6 +57,47 @@ suite('MySQLDatabase', () => {
     `);
   });
 
+  describe('deadlocks', () => {
+    const bump = (name: string) => db.executeQuery('UPDATE widgets SET qty = qty + 1 WHERE name = ?', [name]);
+    const quantities = async () =>
+      (await db.getMany<{ qty: number }>('SELECT qty FROM widgets ORDER BY name')).map(row => row.qty);
+
+    beforeEach(async () => {
+      await db.executeQuery("INSERT INTO widgets (name, qty) VALUES ('a', 0), ('b', 0)");
+    });
+
+    it('runs the rolled-back transaction again, including when nested', async () => {
+      // Both hold their first row before either asks for the other's.
+      let arrived = 0;
+      let release!: () => void;
+      const bothHolding = new Promise<void>(resolve => { release = resolve; });
+      let runs = 0;
+      const crossing = (first: string, second: string) => db.transaction(async () => {
+        runs++;
+        await bump(first);
+        if (++arrived === 2) release();
+        await bothHolding;
+        await db.transaction(() => bump(second));
+      });
+
+      await Promise.all([crossing('a', 'b'), crossing('b', 'a')]);
+
+      expect(runs).toBe(3);
+      expect(await quantities()).toEqual([2, 2]);
+    });
+
+    it('does not repeat a transaction that failed for another reason', async () => {
+      let runs = 0;
+
+      await expect(db.transaction(async () => {
+        runs++;
+        await db.executeQuery("INSERT INTO widgets (name) VALUES ('a')");
+      })).rejects.toThrow(/Duplicate/);
+
+      expect(runs).toBe(1);
+    });
+  });
+
   it('carries the mysql dialect', () => {
     expect(db.dialect.name).toBe('mysql');
   });

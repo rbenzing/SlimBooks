@@ -207,12 +207,37 @@ describe.each(backends)('bookkeeping on %s', backend => {
       expect(new Set(ids).size).toBe(12);
     });
 
+    it('hands every concurrent caller of a new counter its own value', async () => {
+      for (let round = 0; round < 25; round++) {
+        const values = await Promise.all(
+          Array.from({ length: 8 }, () => databaseService.getNextSequence(`counter_${round}`))
+        );
+
+        expect(values.sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+      }
+    });
+
     it('uses the saved invoice number prefix', async () => {
       await settingsService.saveMultipleSettings({
         invoice_number_settings: { value: { prefix: 'SB' }, category: 'general' }
       });
 
       await expect(invoiceNumberService.generateInvoiceNumber()).resolves.toMatch(/^SB-/);
+    });
+  });
+
+  describe('concurrent settings saves', () => {
+    it('all succeed when they write the same keys in different orders', async () => {
+      const keys = ['a', 'b', 'c', 'd', 'e', 'f'];
+      const save = (order: string[]) => settingsService.saveMultipleSettings(
+        Object.fromEntries(order.map(key => [key, { value: 'x', category: 'general' }]))
+      );
+
+      for (let round = 0; round < 20; round++) {
+        await Promise.all([save(keys), save([...keys].reverse()), save(keys)]);
+      }
+
+      expect(await count('settings')).toBe(keys.length);
     });
   });
 

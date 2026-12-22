@@ -4,6 +4,19 @@
 import { databaseService } from '../core/DatabaseService.js';
 import { type Expense, type ExpenseStatus, type ServiceOptions } from '../types/index.js';
 import { utcNow } from '../utils/utcTime.util.js';
+import { isLockedExpense } from '../utils/expenseRules.util.js';
+
+const RECEIPT_COUNT =
+  '(SELECT COUNT(*) FROM expense_receipts r WHERE r.expense_id = expenses.id) as receipt_count';
+
+/** Deleting an expense deletes its receipts, so an accepted one with any stays. */
+const assertEvidenceStays = (expenses: Expense[]): void => {
+  const held = expenses.find(expense =>
+    isLockedExpense(expense.status) && Number(expense.receipt_count) > 0);
+  if (held) {
+    throw new Error(`Expense ${held.id} is ${held.status} and has receipts, so it cannot be deleted`);
+  }
+};
 
 /**
  * Expense Service
@@ -28,7 +41,7 @@ export class ExpenseService {
     const { limit = 50, offset = 0 } = options;
     const { category, date_from, date_to, is_billable, client_id } = filters;
     
-    let query = 'SELECT * FROM expenses';
+    let query = `SELECT expenses.*, ${RECEIPT_COUNT} FROM expenses`;
     const conditions: string[] = [];
     const params: (string | number | null | boolean)[] = [];
     
@@ -95,7 +108,9 @@ export class ExpenseService {
       throw new Error('Valid expense ID is required');
     }
 
-    return databaseService.getOne<Expense>('SELECT * FROM expenses WHERE id = ?', [id]);
+    return databaseService.getOne<Expense>(
+      `SELECT expenses.*, ${RECEIPT_COUNT} FROM expenses WHERE id = ?`, [id]
+    );
   }
 
   /**
@@ -264,6 +279,8 @@ export class ExpenseService {
       throw new Error('Expense not found');
     }
 
+    assertEvidenceStays([existingExpense]);
+
     const success = await databaseService.deleteById('expenses', id);
     return success ? 1 : 0;
   }
@@ -273,6 +290,10 @@ export class ExpenseService {
    */
   async bulkDeleteExpenses(expenseIds: number[]): Promise<number> {
     const placeholders = await this.requireExpenses(expenseIds);
+    assertEvidenceStays(await databaseService.getMany<Expense>(
+      `SELECT expenses.*, ${RECEIPT_COUNT} FROM expenses WHERE id IN (${placeholders})`,
+      expenseIds
+    ));
     const result = await databaseService.executeQuery(
       `DELETE FROM expenses WHERE id IN (${placeholders})`,
       expenseIds

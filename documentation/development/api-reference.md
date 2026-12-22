@@ -283,7 +283,11 @@ All require authentication.
 | GET | `/api/expenses/:id` | One expense |
 | POST | `/api/expenses` | Create |
 | PUT | `/api/expenses/:id` | Update |
-| DELETE | `/api/expenses/:id` | Delete |
+| DELETE | `/api/expenses/:id` | Delete. 409 if approved or reimbursed with receipts. |
+| GET | `/api/expenses/:id/receipts` | List receipts |
+| POST | `/api/expenses/:id/receipts` | Attach one: multipart field `receipt`, JPEG, PNG or PDF, 10 MB |
+| GET | `/api/expenses/:id/receipts/:receiptId` | Download |
+| DELETE | `/api/expenses/:id/receipts/:receiptId` | Remove. 409 once approved or reimbursed. |
 | POST | `/api/expenses/bulk-import` | CSV import |
 | POST | `/api/expenses/bulk-delete` | Body `{ expenseIds }`. Returns `deleted_count`. |
 | POST | `/api/expenses/bulk-update` | Body `{ expenseIds, updates }`; `updates` takes `category` or `vendor`. |

@@ -21,8 +21,16 @@ import {
   validationSets
 } from '../middleware/index.js';
 import { auditRecords } from '../middleware/auditRecords.js';
+import multer from 'multer';
+import { addReceipt, downloadReceipt, listReceipts, removeReceipt } from '../controllers/receiptController.js';
+import { MAX_RECEIPT_BYTES } from '../services/ReceiptService.js';
 
 const router: Router = Router();
+
+const receiptUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_RECEIPT_BYTES, files: 1 }
+});
 
 // All expense routes require authentication
 router.use(requireAuth);
@@ -46,6 +54,12 @@ router.get('/:id',
   validateRequest,
   getExpenseById
 );
+
+// Receipts of one expense
+router.get('/:id/receipts', listReceipts);
+router.post('/:id/receipts', receiptUpload.single('receipt'), addReceipt);
+router.get('/:id/receipts/:receiptId', downloadReceipt);
+router.delete('/:id/receipts/:receiptId', removeReceipt);
 
 // Create new expense
 router.post('/', 

@@ -162,6 +162,22 @@ CREATE TABLE IF NOT EXISTS expenses (
 ) STRICT;
 
 -- =====================================================
+-- EXPENSE RECEIPTS TABLE
+-- =====================================================
+CREATE TABLE IF NOT EXISTS expense_receipts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    expense_id INTEGER NOT NULL,
+    filename TEXT NOT NULL,
+    content_type TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    sha256 TEXT NOT NULL,
+    data BLOB NOT NULL,
+    created_at INTEGER NOT NULL DEFAULT (CAST(unixepoch('now', 'subsec') * 1000 AS INTEGER)),
+
+    FOREIGN KEY (expense_id) REFERENCES expenses (id) ON DELETE CASCADE
+) STRICT;
+
+-- =====================================================
 -- PAYMENTS TABLE
 -- =====================================================
 CREATE TABLE IF NOT EXISTS payments (

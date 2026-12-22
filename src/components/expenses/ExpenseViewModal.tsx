@@ -3,6 +3,7 @@ import { Calendar, DollarSign, FileText, Tag, Receipt, Clock } from 'lucide-reac
 import Modal from '@/components/ui/modal.cpt';
 import { getStatusColor } from '@/utils/themeUtils.util';
 import { formatDateSync } from '@/components/ui/FormattedDate';
+import { ReceiptList } from './ReceiptList';
 import { FormattedCurrency } from '@/components/ui/FormattedCurrency';
 import { type ExpenseViewModalProps } from '@/types/components/expense.types';
 
@@ -79,17 +80,17 @@ export const ExpenseViewModal: React.FC<ExpenseViewModalProps> = ({ expense, isO
                 <Receipt className="h-5 w-5 text-orange-600 dark:text-orange-400" />
                 <div>
                   <p className="text-sm text-muted-foreground">Receipt</p>
-                  {expense.receipt_url ? (
+                  <ReceiptList expenseId={expense.id} canRemove={false} />
+                  {/* A link brought in by an import, not a file held here. */}
+                  {/^https?:\/\//i.test(expense.receipt_url ?? '') && (
                     <a
                       href={expense.receipt_url}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300 font-medium"
                     >
-                      View Receipt
+                      Linked receipt
                     </a>
-                  ) : (
-                    <p className="text-muted-foreground">No receipt attached</p>
                   )}
                 </div>
               </div>

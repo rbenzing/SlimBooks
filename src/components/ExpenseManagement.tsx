@@ -155,12 +155,29 @@ export const ExpenseManagement: React.FC = () => {
     updateUiState({ isViewModalOpen: true });
   };
 
-  const handleSaveExpense = async (expenseData: Omit<Expense, 'id' | 'created_at' | 'updated_at'>) => {
+  const attachReceipts = async (expenseId: number, receipts: File[]) => {
+    for (const file of receipts) {
+      const form = new FormData();
+      form.append('receipt', file);
+      try {
+        await authenticatedFetch(`/api/expenses/${expenseId}/receipts`, { method: 'POST', body: form });
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : 'upload failed';
+        toast.error(`The expense was saved, but ${file.name} was not attached: ${reason}`);
+      }
+    }
+  };
+
+  const handleSaveExpense = async (
+    expenseData: Omit<Expense, 'id' | 'created_at' | 'updated_at'>,
+    receipts: File[]
+  ) => {
     try {
       if (activeItem.editing) {
         const response = await apiPut(`/api/expenses/${activeItem.editing.id}`, { expenseData });
         if (response.success) {
           toast.success('Expense updated successfully');
+          await attachReceipts(activeItem.editing.id, receipts);
         } else {
           throw new Error(response.error || 'Failed to update expense');
         }
@@ -168,6 +185,7 @@ export const ExpenseManagement: React.FC = () => {
         const response = await apiPost('/api/expenses', { expenseData });
         if (response.success) {
           toast.success('Expense created successfully');
+          await attachReceipts((response.data as { id: number }).id, receipts);
         } else {
           throw new Error(response.error || 'Failed to create expense');
         }
@@ -301,10 +319,10 @@ export const ExpenseManagement: React.FC = () => {
               </div>
             )}
 
-            {expense.receipt_url && (
+            {!!expense.receipt_count && (
               <div className="flex items-center text-sm text-blue-600">
                 <Receipt className="h-4 w-4 mr-1" />
-                <span>Receipt attached</span>
+                <span>{expense.receipt_count === 1 ? '1 receipt' : `${expense.receipt_count} receipts`}</span>
               </div>
             )}
           </div>

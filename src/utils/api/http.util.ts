@@ -44,7 +44,8 @@ export const authenticatedFetch = async (
     const token = getToken();
 
     const headers: HeadersInit = {
-      'Content-Type': 'application/json',
+      // For a file upload the browser sets the type, with its part boundary.
+      ...(!(options.body instanceof FormData) && { 'Content-Type': 'application/json' }),
       ...options.headers,
     };
 

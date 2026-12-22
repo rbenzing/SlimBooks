@@ -11,6 +11,8 @@ export interface Expense {
   amount: number;
   description?: string;
   receipt_url?: string;
+  /** How many files are attached. */
+  receipt_count?: number;
   notes?: string;
   currency?: string;
   is_billable?: boolean;
@@ -33,6 +35,16 @@ export interface ExpenseFormData {
   is_billable?: boolean;
   client_id?: number;
   project?: string;
+}
+
+export interface ExpenseReceipt {
+  id: number;
+  expense_id: number;
+  filename: string;
+  content_type: string;
+  size: number;
+  sha256: string;
+  created_at: number;
 }
 
 // For expense statistics and reports

@@ -158,7 +158,8 @@ describe('getAllExpenses', () => {
   it('applies no WHERE clause when unfiltered', async () => {
     await expenseService.getAllExpenses();
     const sql = flattenSql(db.getMany.mock.calls[0][0] as string);
-    expect(sql).not.toMatch(/WHERE/);
+    // The receipt count's own subquery has a WHERE; the list itself must not.
+    expect(sql).not.toMatch(/FROM expenses WHERE/);
   });
 
   it('filters by category', async () => {

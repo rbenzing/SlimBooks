@@ -5,7 +5,12 @@ import { useFormNavigation } from '@/hooks/useFormNavigation';
 import { themeClasses, getButtonClasses } from '@/utils/themeUtils.util';
 import { useCurrency } from '@/hooks/useCurrency.hook';
 import { toCalendarDay } from '@/utils/data';
+import { toast } from 'sonner';
+import { ReceiptList } from './ReceiptList';
 import { EXPENSE_CATEGORIES, EXPENSE_STATUSES, type ExpenseStatus, type ExpenseFormProps } from '@/types';
+
+const RECEIPT_TYPES = ['image/jpeg', 'image/png', 'application/pdf'];
+const MAX_RECEIPT_BYTES = 10 * 1024 * 1024;
 
 const buildFormData = (expense: ExpenseFormProps['expense']) => ({
   date: expense?.date || toCalendarDay(new Date()),
@@ -13,7 +18,6 @@ const buildFormData = (expense: ExpenseFormProps['expense']) => ({
   category: expense?.category || 'Office Supplies',
   amount: expense?.amount?.toString() || '',
   description: expense?.description || '',
-  receipt_url: expense?.receipt_url || '',
   status: expense?.status || 'pending' as const
 });
 
@@ -21,7 +25,7 @@ export const ExpenseForm: React.FC<ExpenseFormProps> = ({ expense, onSave, onCan
   const [formData, setFormData] = useState(() => buildFormData(expense));
   const { symbol } = useCurrency();
 
-  const [receiptFile, setReceiptFile] = useState<File | null>(null);
+  const [receipts, setReceipts] = useState<File[]>([]);
   const [originalFormData, setOriginalFormData] = useState(() => buildFormData(expense));
   const [previousExpense, setPreviousExpense] = useState(expense);
 
@@ -32,7 +36,7 @@ export const ExpenseForm: React.FC<ExpenseFormProps> = ({ expense, onSave, onCan
   }
 
   // Track if form has been modified
-  const isDirty = JSON.stringify(formData) !== JSON.stringify(originalFormData);
+  const isDirty = receipts.length > 0 || JSON.stringify(formData) !== JSON.stringify(originalFormData);
   
   const { confirmNavigation, NavigationGuard } = useFormNavigation({
     isDirty,
@@ -60,25 +64,27 @@ export const ExpenseForm: React.FC<ExpenseFormProps> = ({ expense, onSave, onCan
       category: formData.category,
       amount: parseFloat(formData.amount),
       description: formData.description,
-      receipt_url: formData.receipt_url,
       status: formData.status
     };
     
-    onSave(expenseData);
+    onSave(expenseData, receipts);
   };
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      setReceiptFile(file);
-      // In a real app, you'd upload this file and get a URL
-      setFormData({ ...formData, receipt_url: `receipt_${Date.now()}.${file.name.split('.').pop()}` });
-    }
-  };
-
-  const removeReceipt = () => {
-    setReceiptFile(null);
-    setFormData({ ...formData, receipt_url: '' });
+    const chosen = Array.from(e.target.files ?? []).filter(file => {
+      if (!RECEIPT_TYPES.includes(file.type)) {
+        toast.error(`${file.name} is not a JPEG, PNG or PDF file`);
+        return false;
+      }
+      if (file.size > MAX_RECEIPT_BYTES) {
+        toast.error(`${file.name} is larger than 10 MB`);
+        return false;
+      }
+      return true;
+    });
+    setReceipts(current => [...current, ...chosen]);
+    // So the same file can be chosen again after being taken off the list.
+    e.target.value = '';
   };
 
   return (
@@ -195,42 +201,47 @@ export const ExpenseForm: React.FC<ExpenseFormProps> = ({ expense, onSave, onCan
               />
             </div>
 
-            {/* Receipt Upload */}
-            <div>
+            {/* Receipts */}
+            <div className="space-y-3">
               <label className={themeClasses.label}>
-                Receipt
+                Receipts
               </label>
-              {!receiptFile && !formData.receipt_url ? (
-                <div className="border-2 border-dashed border-border rounded-lg p-6 text-center bg-muted/30">
-                  <Upload className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
-                  <p className="text-sm text-muted-foreground mb-2">Upload receipt image</p>
-                  <label className={`cursor-pointer ${getButtonClasses('primary')}`}>
-                    Choose File
-                    <input
-                      type="file"
-                      accept="image/*,.pdf"
-                      onChange={handleFileUpload}
-                      className="hidden"
-                    />
-                  </label>
-                </div>
-              ) : (
-                <div className="flex items-center justify-between p-3 bg-muted/30 rounded-lg border border-border">
+              {expense && (
+                <ReceiptList
+                  expenseId={expense.id}
+                  canRemove={expense.status !== 'approved' && expense.status !== 'reimbursed'}
+                />
+              )}
+              {receipts.map((file, index) => (
+                <div key={`${file.name}-${index}`} className="flex items-center justify-between p-3 bg-muted/30 rounded-lg border border-border">
                   <div className="flex items-center">
                     <Receipt className="h-5 w-5 text-muted-foreground mr-2" />
-                    <span className="text-sm text-foreground">
-                      {receiptFile?.name || 'Receipt uploaded'}
-                    </span>
+                    <span className="text-sm text-foreground">{file.name}</span>
                   </div>
                   <button
                     type="button"
-                    onClick={removeReceipt}
+                    aria-label={`Do not attach ${file.name}`}
+                    onClick={() => setReceipts(current => current.filter((_, other) => other !== index))}
                     className="text-red-600 hover:text-red-800 dark:text-red-400 dark:hover:text-red-300"
                   >
                     <X className="h-4 w-4" />
                   </button>
                 </div>
-              )}
+              ))}
+              <div className="border-2 border-dashed border-border rounded-lg p-6 text-center bg-muted/30">
+                <Upload className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
+                <p className="text-sm text-muted-foreground mb-2">JPEG, PNG or PDF, up to 10 MB each</p>
+                <label className={`cursor-pointer ${getButtonClasses('primary')}`}>
+                  Choose Files
+                  <input
+                    type="file"
+                    multiple
+                    accept={RECEIPT_TYPES.join(',')}
+                    onChange={handleFileUpload}
+                    className="hidden"
+                  />
+                </label>
+              </div>
             </div>
 
             {/* Form Actions */}

@@ -78,7 +78,9 @@ export class BackupService {
   async run(db: IDatabase, settings: BackupSettings, at: Date = new Date()): Promise<BackupResult> {
     await mkdir(settings.directory, { recursive: true });
 
-    const dump = await exportDatabase(db, at.toISOString());
+    // Receipt files sit beside the dumps and are shared by all of them; pruning
+    // only removes dumps.
+    const dump = await exportDatabase(db, at.toISOString(), join(settings.directory, 'receipts'));
     const body = JSON.stringify(dump);
     const path = join(settings.directory, `${FILE_PREFIX}${stamp(at)}${FILE_SUFFIX}`);
 

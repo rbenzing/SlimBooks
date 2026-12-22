@@ -220,10 +220,11 @@ export const ExpensesList: React.FC<ExpensesListProps> = ({
                   </span>
                 </td>
                 <td className="py-4 px-6">
-                  {expense.receipt_url ? (
-                    <button className="text-blue-600 hover:text-blue-800">
-                      <Receipt className="h-4 w-4" />
-                    </button>
+                  {expense.receipt_count ? (
+                    <span className="flex items-center text-blue-600 text-sm">
+                      <Receipt className="h-4 w-4 mr-1" />
+                      {expense.receipt_count}
+                    </span>
                   ) : (
                     <span className="text-muted-foreground text-sm">None</span>
                   )}

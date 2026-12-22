@@ -7,6 +7,16 @@ export * from './api.types.js';
 // Re-export commonly needed types for server use
 export type PaymentStatus = 'received' | 'pending' | 'failed' | 'refunded';
 export type PaymentMethod = 'cash' | 'check' | 'bank_transfer' | 'credit_card' | 'paypal' | 'stripe' | 'other';
+export interface ExpenseReceipt {
+  id: number;
+  expense_id: number;
+  filename: string;
+  content_type: string;
+  size: number;
+  sha256: string;
+  created_at: number;
+}
+
 export type InvoiceStatus = 'draft' | 'sent' | 'paid' | 'overdue' | 'cancelled';
 export type UserRole = 'admin' | 'user' | 'viewer';
 
@@ -131,6 +141,8 @@ export interface Expense extends BaseEntity {
   status: ExpenseStatus;
   notes?: string;
   receipt_url?: string;
+  /** How many files are attached; selected with the expense, not stored. */
+  receipt_count?: number;
   is_billable?: boolean;
   client_id?: number;
   project?: string;

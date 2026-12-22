@@ -4,7 +4,7 @@
 // compiled with the server so every installed artifact carries it.
 
 import { writeFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveRuntime } from '../runtime/index.js';
 import { activeDatabase, initializeDatabase, closeDatabase } from '../database/index.js';
@@ -28,7 +28,8 @@ const main = async (): Promise<void> => {
   // never been started would otherwise fail on a table that does not exist yet.
   await initializeDatabase(runtime);
 
-  const dump = await exportDatabase(activeDatabase(), new Date().toISOString());
+  const receipts = join(dirname(resolve(target)), 'receipts');
+  const dump = await exportDatabase(activeDatabase(), new Date().toISOString(), receipts);
   const rows = dump.tables.reduce((total, table) => total + table.rows.length, 0);
 
   await writeFile(resolve(target), JSON.stringify(dump, null, 2), 'utf8');

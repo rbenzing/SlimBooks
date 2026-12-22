@@ -137,7 +137,7 @@ error naming the three legal states.
 | `FEATURE_SCHEDULER` | None — `off` mounts `/api/cron` behind admin auth instead |
 | `FEATURE_UPLOADS` | The storage provider |
 | `FEATURE_DB_ADMIN` | None — operational surface |
-| `FEATURE_SIGNUP` | None — whether self-registration is open |
+| `FEATURE_SIGNUP` | None — self-registration. **`auto` is closed**; only `on` opens it |
 | `FEATURE_DEBUG` | None — **never `on` in production** |
 
 ## Scheduler

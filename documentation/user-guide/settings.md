@@ -19,7 +19,8 @@ environment file**, so Settings is the place to configure a running install.
 
 Your business name, address and contact details, plus a **logo** that appears
 on every invoice. Set this up before issuing your first invoice — it is what
-your clients see.
+your clients see. Only an administrator can change it; other users see it read
+only.
 
 The logo is stored by the application rather than linked from elsewhere, so it
 keeps working regardless of how the install is hosted.
@@ -88,6 +89,8 @@ the six corners and edge centres.
 
 Both apply across the whole application. Nothing in the interface hard-codes a
 colour, so a preset changes everything consistently.
+
+Only an administrator can save this tab.
 
 ## Stripe
 

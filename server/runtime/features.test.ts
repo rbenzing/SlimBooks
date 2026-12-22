@@ -67,6 +67,12 @@ describe('resolveFeatures', () => {
     expect(resolveFeatures({}, allAvailable).pdf).toBe(true);
   });
 
+  it('keeps self-registration closed until it is asked for', () => {
+    expect(resolveFeatures({}, allAvailable).signup).toBe(false);
+    expect(resolveFeatures({ FEATURE_SIGNUP: 'auto' }, allAvailable).signup).toBe(false);
+    expect(resolveFeatures({ FEATURE_SIGNUP: 'on' }, allAvailable).signup).toBe(true);
+  });
+
   it('honours an explicit off for one feature without affecting others', () => {
     const features = resolveFeatures({ FEATURE_PDF: 'off' }, allAvailable);
 

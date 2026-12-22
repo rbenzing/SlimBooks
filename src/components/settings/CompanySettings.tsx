@@ -6,6 +6,7 @@ import { CompanyDetailsSection } from './CompanyDetailsSection';
 import { TaxRatesSection } from './TaxRatesSection';
 import { type CompanySettings as CompanySettingsType } from '@/types/shared/common.types';
 import { useCompanySettings } from '@/hooks/useSettings.hook';
+import { useAuth } from '@/contexts/AuthContext';
 import { themeClasses } from '@/utils/themeUtils.util';
 import type { SettingsTabRef } from '@/types';
 
@@ -14,6 +15,7 @@ interface CompanySettingsProps {
 }
 
 export const CompanySettings = ({ ref }: CompanySettingsProps) => {
+  const { isAdmin } = useAuth();
   const {
     settings,
     setSettings,
@@ -84,7 +86,13 @@ export const CompanySettings = ({ ref }: CompanySettingsProps) => {
         <h3 className="text-lg font-medium text-card-foreground">Company Information</h3>
       </div>
 
-      <div className="space-y-6">
+      {!isAdmin && (
+        <p className="mb-6 text-xs bg-yellow-100 text-yellow-800 px-2 py-1 rounded">
+          Read Only - Admin access required
+        </p>
+      )}
+
+      <fieldset disabled={!isAdmin} className="space-y-6">
         <BrandingImageSection
           settings={settings}
           onImageUpload={handleImageUpload}
@@ -96,7 +104,7 @@ export const CompanySettings = ({ ref }: CompanySettingsProps) => {
         />
         <div className={themeClasses.divider} />
         <TaxRatesSection />
-      </div>
+      </fieldset>
     </div>
   );
 };

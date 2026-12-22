@@ -12,7 +12,7 @@ import {
   updatePDFFormat,
   getPDFFormat
 } from '../controllers/pdfController.js';
-import { requireAuth, validateRequest } from '../middleware/index.js';
+import { requireAuth, requireAdmin, validateRequest } from '../middleware/index.js';
 import type { Runtime } from '../runtime/types.js';
 
 /**
@@ -100,6 +100,7 @@ export const createPdfRoutes = (runtime: Runtime): Router => {
 
   router.post('/initialize',
     requireAuth,
+    requireAdmin,
     initializePDFService
   );
 
@@ -111,6 +112,7 @@ export const createPdfRoutes = (runtime: Runtime): Router => {
 
   router.put('/format',
     requireAuth,
+    requireAdmin,
     [
       body('format').isIn(['A4', 'Letter', 'Legal', 'A3', 'A5']).withMessage('Invalid PDF format')
     ],

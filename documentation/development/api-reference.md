@@ -94,7 +94,7 @@ anywhere, so it cannot know its host's capabilities until it asks.
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
 | POST | `/api/auth/login` | — | Sign in. Returns `user`, `token` and `refreshToken`. |
-| POST | `/api/auth/register` | — | Create an account. **Not mounted when `FEATURE_SIGNUP=off`.** |
+| POST | `/api/auth/register` | — | Create an account. **Mounted only when `FEATURE_SIGNUP=on`.** |
 | POST | `/api/auth/forgot-password` | — | Email a password reset link |
 | POST | `/api/auth/reset-password` | — | Complete a password reset |
 | POST | `/api/auth/verify-email` | — | Complete email verification |
@@ -351,11 +351,11 @@ admin.
 | PUT | `/api/settings` | Admin |
 | GET | `/api/settings/currency` | — |
 | GET | `/api/settings/company` | — |
-| POST | `/api/settings/company` | Auth |
-| POST | `/api/settings/company/logo` | Auth |
-| DELETE | `/api/settings/company/logo` | Auth |
+| POST | `/api/settings/company` | Admin |
+| POST | `/api/settings/company/logo` | Admin |
+| DELETE | `/api/settings/company/logo` | Admin |
 | GET | `/api/settings/appearance` | Auth |
-| PUT | `/api/settings/appearance` | Auth |
+| PUT | `/api/settings/appearance` | Admin |
 | GET | `/api/settings/general` | Auth |
 | GET | `/api/settings/notification` | Auth |
 
@@ -394,9 +394,9 @@ and takes a signed `?token=`.
 | GET | `/api/pdf/invoice/:id/download` | Render as a download |
 | POST | `/api/pdf/page` | Render a page of this installation |
 | GET | `/api/pdf/status` | Provider state |
-| POST | `/api/pdf/initialize` | Start the provider |
+| POST | `/api/pdf/initialize` | Start the provider (admin) |
 | GET | `/api/pdf/format` | Page format settings |
-| PUT | `/api/pdf/format` | Update page format settings |
+| PUT | `/api/pdf/format` | Update page format settings (admin) |
 
 **`POST /api/pdf/page` accepts only URLs on this installation's own origin** —
 the scheme, host and port of `CLIENT_URL`. Anything else is a 400 before the

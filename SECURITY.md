@@ -79,8 +79,8 @@ why `TRUST_PROXY_HOPS` is forced to `0` outside `proxy` mode.
 
 ### Turn off what you are not using
 
-`ENABLE_SAMPLE_DATA=false` in production. `FEATURE_SIGNUP=off` if
-self-registration should not be open. A toggle set to `off` does not mount the
+`ENABLE_SAMPLE_DATA=false` in production. Self-registration is closed unless
+`FEATURE_SIGNUP=on`; anyone who registers can read all the records. A toggle set to `off` does not mount the
 routes at all, rather than guarding them.
 
 ### Use TLS

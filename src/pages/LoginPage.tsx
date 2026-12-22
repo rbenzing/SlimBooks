@@ -5,6 +5,7 @@ import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { Eye, EyeOff, Mail, Lock, AlertCircle } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProjectSettings } from '@/hooks/useProjectSettings';
+import { useRuntimeConfig } from '@/hooks/useRuntimeConfig.hook';
 import { AuthUtils } from '@/utils/api';
 
 export const LoginPage: React.FC = () => {
@@ -19,6 +20,7 @@ export const LoginPage: React.FC = () => {
 
   const { login, isAuthenticated, loading: authLoading } = useAuth();
   const { settings: projectSettings } = useProjectSettings();
+  const { data: runtimeConfig } = useRuntimeConfig();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -190,14 +192,16 @@ export const LoginPage: React.FC = () => {
             </button>
           </form>
 
-          <div className="mt-6 text-center">
-            <p className="text-sm text-muted-foreground">
-              Don't have an account?{' '}
-              <Link to="/register" className="text-primary hover:text-primary/80 font-medium">
-                Sign up
-              </Link>
-            </p>
-          </div>
+          {runtimeConfig?.features.signup && (
+            <div className="mt-6 text-center">
+              <p className="text-sm text-muted-foreground">
+                Don't have an account?{' '}
+                <Link to="/register" className="text-primary hover:text-primary/80 font-medium">
+                  Sign up
+                </Link>
+              </p>
+            </div>
+          )}
         </div>
       </div>
     </div>

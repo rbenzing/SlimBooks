@@ -39,7 +39,8 @@ The nine toggles are `FEATURE_PDF`, `FEATURE_EMAIL`, `FEATURE_STRIPE`,
 
 - `on` converts a silent production degradation into a startup failure an
   operator cannot miss. That is the entire point of the third state.
-- `auto` lets one image serve hosts of differing capability.
+- `auto` lets one image serve hosts of differing capability. The exception is
+  signup, which depends on no host capability and which `auto` leaves closed.
 - `off` is a security control as much as a capability one: `FEATURE_DEBUG=off`
   and `FEATURE_SIGNUP=off` remove routes rather than guarding them.
   `FEATURE_SCHEDULER=off` is what mounts `/api/cron` — see

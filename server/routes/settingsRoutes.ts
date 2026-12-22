@@ -113,8 +113,8 @@ router.get('/company', async (_req: Request, res: Response): Promise<void> => {
   }
 });
 
-// Upload company logo (requires auth but not admin)
-router.post('/company/logo', requireAuth, uploadImage.single('logo'), async (req: Request, res: Response): Promise<void> => {
+// Upload company logo (admin only)
+router.post('/company/logo', requireAuth, requireAdmin, uploadImage.single('logo'), async (req: Request, res: Response): Promise<void> => {
   try {
     if (!req.file) {
       res.status(400).json({ success: false, error: 'No file uploaded' });
@@ -175,8 +175,8 @@ router.post('/company/logo', requireAuth, uploadImage.single('logo'), async (req
   }
 });
 
-// Delete company logo (requires auth but not admin)
-router.delete('/company/logo', requireAuth, async (req: Request, res: Response): Promise<void> => {
+// Delete company logo (admin only)
+router.delete('/company/logo', requireAuth, requireAdmin, async (req: Request, res: Response): Promise<void> => {
   try {
     const { settingsService } = await import('../services/SettingsService.js');
     const runtime = req.app.locals.runtime as Runtime;
@@ -227,8 +227,8 @@ router.delete('/company/logo', requireAuth, async (req: Request, res: Response):
   }
 });
 
-// Save company settings (requires auth but not admin)
-router.post('/company', requireAuth, async (req: Request, res: Response): Promise<void> => {
+// Save company settings (admin only)
+router.post('/company', requireAuth, requireAdmin, async (req: Request, res: Response): Promise<void> => {
   try {
     const { settingsService } = await import('../services/SettingsService.js');
     const {
@@ -284,8 +284,8 @@ router.get('/appearance', requireAuth, async (req: Request, res: Response): Prom
   }
 });
 
-// Save appearance settings (user-level, no admin required)
-router.put('/appearance', requireAuth, async (req: Request, res: Response): Promise<void> => {
+// Save appearance settings (admin only: the template and PDF format apply to everyone)
+router.put('/appearance', requireAuth, requireAdmin, async (req: Request, res: Response): Promise<void> => {
   try {
     const { settings } = req.body;
     

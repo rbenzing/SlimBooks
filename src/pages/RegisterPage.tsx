@@ -1,11 +1,12 @@
 // Registration page with email verification
 
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, Mail, Lock, User, AlertCircle, CheckCircle, Check, X } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { AuthUtils } from '@/utils/api';
 import { useProjectSettings } from '@/hooks/useProjectSettings';
+import { useRuntimeConfig } from '@/hooks/useRuntimeConfig.hook';
 import { PasswordRequirementsChecklist } from '@/components/PasswordRequirementsChecklist';
 import { validatePasswordAgainstPolicy, DEFAULT_PASSWORD_POLICY } from '@shared/passwordPolicy.util';
 
@@ -30,6 +31,7 @@ export const RegisterPage: React.FC = () => {
   const { register } = useAuth();
   const navigate = useNavigate();
   const { settings: projectSettings } = useProjectSettings();
+  const { data: runtimeConfig } = useRuntimeConfig();
   const passwordPolicy = projectSettings?.security?.password_policy ?? DEFAULT_PASSWORD_POLICY;
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -117,6 +119,8 @@ export const RegisterPage: React.FC = () => {
   const getPasswordStrengthWidth = (score: number) => {
     return `${Math.min(score, 100)}%`;
   };
+
+  if (runtimeConfig && !runtimeConfig.features.signup) return <Navigate to="/login" replace />;
 
   return (
     <div className="min-h-screen bg-background flex items-center justify-center p-4">

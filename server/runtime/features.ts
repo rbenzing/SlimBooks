@@ -23,6 +23,12 @@ export const FEATURE_ENV_KEYS: Readonly<Record<FeatureName, string>> = Object.fr
 export type FeatureProbes = Readonly<Record<FeatureName, boolean>>;
 
 /**
+ * Features `auto` leaves off. Anyone who can register can read the whole set of
+ * books, so that has to be asked for.
+ */
+const OPT_IN: ReadonlySet<FeatureName> = new Set<FeatureName>(['signup']);
+
+/**
  * Decide one feature from its toggle state and whether its dependency resolved.
  *
  * `on` throwing is the whole point: it converts a silent production
@@ -42,7 +48,7 @@ export const resolveFeature = (
     );
   }
 
-  return state === 'on' ? true : available;
+  return state === 'on' ? true : available && !OPT_IN.has(name);
 };
 
 /**

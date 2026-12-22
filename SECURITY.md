@@ -4,8 +4,8 @@
 
 | Version | Supported |
 |---|---|
-| 3.1.x | Yes |
-| ≤ 3.0.x | No |
+| 3.2.x | Yes |
+| ≤ 3.1.x | No |
 
 Slimbooks is self-hosted, so "supported" means fixes are published — applying
 them is the operator's job.

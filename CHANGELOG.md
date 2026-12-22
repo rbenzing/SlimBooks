@@ -12,6 +12,8 @@ Upgrade instructions live in
 
 ## [Unreleased]
 
+## [3.2.0] — 2026-12-22
+
 ### Upgrading
 
 - Migration 018 runs on the next boot: it decodes text that had been stored
@@ -706,6 +708,7 @@ Earlier history is in the git log.
 
 ---
 
+[3.2.0]: https://github.com/rbenzing/SlimBooks/releases/tag/v3.2.0
 [3.1.3]: https://github.com/rbenzing/SlimBooks/releases/tag/v3.1.3
 [3.1.2]: https://github.com/rbenzing/SlimBooks/releases/tag/v3.1.2
 [3.1.1]: https://github.com/rbenzing/SlimBooks/releases/tag/v3.1.1

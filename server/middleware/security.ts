@@ -1,7 +1,7 @@
 // Security middleware for Slimbooks server
 // Implements rate limiting, input validation, and security headers
 
-import rateLimit, { type RateLimitRequestHandler } from 'express-rate-limit';
+import { rateLimit, type RateLimitRequestHandler } from 'express-rate-limit';
 import helmet, { type HelmetOptions } from 'helmet';
 import { type Request, type Response, type NextFunction } from 'express';
 import { body, param, validationResult } from 'express-validator';

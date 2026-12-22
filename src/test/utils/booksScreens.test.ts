@@ -4,6 +4,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   getInvoiceStatusPermissions,
+  invoiceRevenue,
   isBillableInvoice,
   keepSavedRates
 } from '@/utils/business/invoice.util';
@@ -23,6 +24,13 @@ describe('invoice rules on screen', () => {
     ['draft', true], ['sent', false], ['overdue', false], ['paid', false], ['cancelled', false]
   ] as const)('offers delete for a %s invoice: %s', (status, expected) => {
     expect(getInvoiceStatusPermissions(status as InvoiceStatus).canDelete).toBe(expected);
+  });
+});
+
+describe('revenue on screen', () => {
+  it('is the invoice total less its sales tax, as the reports count it', () => {
+    expect(invoiceRevenue({ amount: 100, tax_amount: 10, total_amount: 125 })).toBe(115);
+    expect(invoiceRevenue({ amount: 100, tax_amount: 0, total_amount: 0 })).toBe(100);
   });
 });
 

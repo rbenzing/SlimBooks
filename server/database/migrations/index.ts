@@ -19,13 +19,16 @@ import { up as migration015 } from './015_epoch_timestamps.js';
 import { up as migration016 } from './016_backfill_issue_date.js';
 import { up as migration017 } from './017_add_audit_log.js';
 import { up as migration018 } from './018_repair_escaped_text.js';
+import { up as migration019 } from './019_add_payment_refunded_date.js';
+import { up as migration020 } from './020_settle_covered_invoices.js';
 
 export interface Migration {
   id: string;
   name: string;
   up: (db: IDatabase) => Promise<void>;
   /**
-   * Marks this migration as a data repair rather than schema archaeology.
+   * Marks a migration that must also run on an existing MySQL install: a data
+   * repair, or a change to a table that already exists.
    *
    * Schema archaeology (001-015, the default/omitted case) exists only to
    * replay SQLite's own history of ALTER/PRAGMA steps toward the shape
@@ -130,6 +133,20 @@ const migrations: Migration[] = [
     id: '018',
     name: 'repair_escaped_text',
     up: migration018,
+    repairsData: true
+  },
+  {
+    id: '019',
+    name: 'add_payment_refunded_date',
+    up: migration019,
+    // A new column on an existing table: CREATE TABLE IF NOT EXISTS never adds
+    // it, so this has to run on MySQL too.
+    repairsData: true
+  },
+  {
+    id: '020',
+    name: 'settle_covered_invoices',
+    up: migration020,
     repairsData: true
   }
 ];

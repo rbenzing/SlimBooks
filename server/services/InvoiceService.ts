@@ -8,7 +8,7 @@ import { type ServiceOptions, type InvoiceWithClient, type InvoiceStatus } from 
 import { type PublicInvoiceDisplay, type PublicInvoiceTokenPayload } from '../types/invoice.types.js';
 import { invoiceNumberService } from './InvoiceNumberService.js';
 import { stripeService } from './StripeService.js';
-import { amountReceived } from './invoiceSettlement.util.js';
+import { amountReceived, balanceOwed } from './invoiceSettlement.util.js';
 import { paymentService } from './PaymentService.js';
 import { MONEY_TOLERANCE } from '../utils/invoiceRules.util.js';
 import { isDeepStrictEqual } from 'node:util';
@@ -651,7 +651,7 @@ export class InvoiceService {
       `, [today, invoice.id]);
       if (claimed.changes === 0) return 1;
 
-      const owed = Number(invoice.total_amount || invoice.amount) - await amountReceived(invoice.id);
+      const owed = await balanceOwed(invoice);
       if (owed > MONEY_TOLERANCE) {
         await paymentService.createPayment({
           date: today,

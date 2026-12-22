@@ -3,7 +3,7 @@
 
 import { databaseService } from '../core/DatabaseService.js';
 import { type Payment, type ServiceOptions, type PaymentStatus, type PaymentMethod } from '../types/index.js';
-import { utcDayStart, utcNow } from '../utils/utcTime.util.js';
+import { utcCalendarDay, utcDayStart, utcNow } from '../utils/utcTime.util.js';
 import { settleInvoice } from './invoiceSettlement.util.js';
 import { stripeService } from './StripeService.js';
 
@@ -109,6 +109,7 @@ export class PaymentService {
     description?: string;
     status?: PaymentStatus;
     stripe_payment_id?: string;
+    refunded_date?: string;
   }): Promise<number> {
     if (!paymentData || !paymentData.date || !paymentData.client_name || !paymentData.amount || !paymentData.method) {
       throw new Error('Invalid payment data - date, client_name, amount, and method are required');
@@ -131,6 +132,9 @@ export class PaymentService {
     if (!this.isValidDate(paymentData.date)) {
       throw new Error('Invalid date format');
     }
+
+    const refundedDate = paymentData.status === 'refunded' ? paymentData.refunded_date ?? null : null;
+    this.assertRefundDate(refundedDate, paymentData.date);
 
     // Validate invoice exists if invoice_id provided
     if (paymentData.invoice_id && !(await databaseService.exists('invoices', 'id', paymentData.invoice_id))) {
@@ -157,6 +161,7 @@ export class PaymentService {
       // reconciliation idempotent — Stripe retries an event until it is
       // acknowledged, and the same charge must not book twice.
       stripe_payment_id: paymentData.stripe_payment_id || null,
+      refunded_date: refundedDate,
       created_at: now,
       updated_at: now
     };
@@ -165,13 +170,13 @@ export class PaymentService {
     await databaseService.executeQuery(`
       INSERT INTO payments (
         id, date, client_name, invoice_id, amount, method, reference,
-        description, status, stripe_payment_id, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        description, status, stripe_payment_id, refunded_date, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `, [
       paymentRecord.id, paymentRecord.date, paymentRecord.client_name,
       paymentRecord.invoice_id, paymentRecord.amount, paymentRecord.method,
       paymentRecord.reference, paymentRecord.description, paymentRecord.status,
-      paymentRecord.stripe_payment_id,
+      paymentRecord.stripe_payment_id, paymentRecord.refunded_date,
       paymentRecord.created_at, paymentRecord.updated_at
     ]);
 
@@ -192,17 +197,16 @@ export class PaymentService {
     change: () => Promise<{ result: T; invoiceIds: Array<number | null | undefined> }>,
     retireLinks = true
   ): Promise<T> {
-    const { result, settled } = await databaseService.withTransaction(async () => {
+    const { result, touched } = await databaseService.withTransaction(async () => {
       const { result, invoiceIds } = await change();
-      const settled: number[] = [];
-      for (const invoiceId of new Set(invoiceIds)) {
-        if (invoiceId && await settleInvoice(invoiceId)) settled.push(invoiceId);
-      }
-      return { result, settled };
+      const touched = [...new Set(invoiceIds)].filter((id): id is number => !!id);
+      for (const invoiceId of touched) await settleInvoice(invoiceId);
+      return { result, touched };
     });
 
+    // A link charges what was owed when it was made, which is no longer right.
     if (retireLinks) {
-      for (const invoiceId of settled) await stripeService.retirePaymentLink(invoiceId);
+      for (const invoiceId of touched) await stripeService.retirePaymentLink(invoiceId);
     }
 
     return result;
@@ -220,6 +224,7 @@ export class PaymentService {
     reference: string;
     description: string;
     status: PaymentStatus;
+    refunded_date: string;
   }>): Promise<number> {
     if (!id || typeof id !== 'number') {
       throw new Error('Valid payment ID is required');
@@ -264,19 +269,38 @@ export class PaymentService {
       }
     });
 
+    const status = paymentData.status ?? existingPayment.status;
+    if (status === 'refunded') {
+      // Money that was in the books goes out today unless told otherwise.
+      const refundedDate = paymentData.refunded_date
+        ?? (existingPayment.status === 'received' ? utcCalendarDay(new Date()) : undefined);
+      if (refundedDate) updateData.refunded_date = refundedDate;
+    } else if (existingPayment.status === 'refunded') {
+      updateData.refunded_date = null;
+    }
+
     if (Object.keys(updateData).length === 0) {
       throw new Error('No valid fields to update');
     }
 
+    if (status === 'refunded') {
+      this.assertRefundDate(
+        (updateData.refunded_date as string | undefined) ?? existingPayment.refunded_date ?? null,
+        paymentData.date ?? existingPayment.date
+      );
+    }
+
+    const invoiceId = paymentData.invoice_id !== undefined ? paymentData.invoice_id : existingPayment.invoice_id;
+    const countedBefore = existingPayment.status === 'received' ? Number(existingPayment.amount) : 0;
+    const countedAfter = status === 'received' ? Number(paymentData.amount ?? existingPayment.amount) : 0;
+    const moneyMoved = countedBefore !== countedAfter
+      || (countedAfter > 0 && invoiceId !== existingPayment.invoice_id);
+
     return this.settling(async () => {
       const success = await databaseService.updateRecord('payments', id, updateData);
-      const wasOrIsMoney =
-        existingPayment.status === 'received' || updateData.status === 'received';
       return {
         result: success ? 1 : 0,
-        invoiceIds: wasOrIsMoney
-          ? [existingPayment.invoice_id, updateData.invoice_id as number | undefined]
-          : []
+        invoiceIds: moneyMoved ? [existingPayment.invoice_id, invoiceId] : []
       };
     });
   }
@@ -629,33 +653,12 @@ export class PaymentService {
    * Update payment status
    */
   async updatePaymentStatus(id: number, status: PaymentStatus): Promise<number> {
-    if (!id || typeof id !== 'number') {
-      throw new Error('Valid payment ID is required');
-    }
-
     const validStatuses: PaymentStatus[] = ['received', 'pending', 'failed', 'refunded'];
     if (!status || !validStatuses.includes(status)) {
       throw new Error('Invalid status. Must be received, pending, failed, or refunded');
     }
 
-    const existingPayment = await this.getPaymentById(id);
-    if (!existingPayment) {
-      throw new Error('Payment not found');
-    }
-
-    return this.settling(async () => {
-      const result = await databaseService.executeQuery(`
-        UPDATE payments
-        SET status = ?, updated_at = ${databaseService.dialect.now()}
-        WHERE id = ?
-      `, [status, id]);
-      return {
-        result: result.changes,
-        invoiceIds: existingPayment.status === 'received' || status === 'received'
-          ? [existingPayment.invoice_id]
-          : []
-      };
-    });
+    return this.updatePayment(id, { status });
   }
 
   /**
@@ -758,6 +761,17 @@ export class PaymentService {
     }
 
     return databaseService.exists('payments', 'id', id);
+  }
+
+  /** A refund day, where one is recorded, is a real day on or after the receipt. */
+  private assertRefundDate(refundedDate: string | null, paymentDate: string): void {
+    if (refundedDate === null) return;
+    if (!this.isValidDate(refundedDate)) {
+      throw new Error('Invalid date format');
+    }
+    if (refundedDate < paymentDate) {
+      throw new Error('A refund cannot be dated before the payment it returns');
+    }
   }
 
   /**

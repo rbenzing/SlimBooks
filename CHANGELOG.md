@@ -22,6 +22,11 @@ Upgrade instructions live in
 - **Report figures from 3.x were wrong.** Profit and loss, invoice and client
   reports counted drafts, cancellations and rejected expenses, and the cash
   basis ignored payments. Run any report you have relied on again.
+- Migration 020 marks fully paid invoices as paid. Read the boot log: it names
+  invoices with more money recorded than they total, which may be double
+  entries, and Stripe payment links to deactivate. No payment is removed.
+- Revenue is now the invoice total less sales tax, so shipping charged to a
+  customer counts. Reports and the dashboard agree.
 - Only draft invoices can be deleted. Cancel an issued invoice instead.
 - An invoice with money recorded against it can no longer have its figures
   changed, and a paid invoice cannot change status while its payments stand.
@@ -31,13 +36,17 @@ Upgrade instructions live in
 - Payments now set invoice status: paid once received in full, owed again when a
   payment is refunded, reduced or deleted.
 - "Mark as Paid" books only the outstanding balance, once.
-- The cash basis counts money received on the day it arrived, without its tax.
+- The cash basis counts money received on the day it arrived, without its sales
+  tax, and takes a refund out on the day it was refunded.
+- A Stripe payment link charges the balance owed, and is retired when money
+  received against the invoice changes.
 - A recurring invoice caught up late is issued on the date of its period.
 - Editing an invoice keeps the tax and shipping it was issued with.
 
 ### Added
 
 - Issue date on the invoice editor and the public invoice and its PDF.
+- Refund date on a refunded payment.
 - Changes to invoices, payments, expenses and clients are recorded in the audit
   trail, which keeps them past the retention period.
 
@@ -64,6 +73,7 @@ Upgrade instructions live in
 - Report, dashboard and list totals counted drafts, cancellations, rejected
   expenses and payments that never arrived.
 - Impossible dates such as 30 February were accepted.
+- A Stripe payment could not be edited, so could not be marked refunded.
 - The invoice editor reported success when the server had refused the change.
 
 ## [3.2.0] — 2026-12-22

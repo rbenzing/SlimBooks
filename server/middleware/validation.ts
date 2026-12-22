@@ -372,7 +372,8 @@ export const validationSets = {
     body('paymentData.invoice_id').optional({ values: 'null' }).isInt({ min: 1 }).withMessage('Invoice ID must be a positive integer'),
     body('paymentData.reference').optional().trim().isLength({ max: 100 }),
     body('paymentData.description').optional().trim().isLength({ max: 500 }),
-    body('paymentData.status').optional().isIn(['received', 'pending', 'failed', 'refunded'])
+    body('paymentData.status').optional().isIn(['received', 'pending', 'failed', 'refunded']),
+    body('paymentData.refunded_date').optional({ values: 'null' }).isISO8601({ strict: true })
   ] as ValidationChain[],
   
   updatePayment: [
@@ -380,7 +381,9 @@ export const validationSets = {
     body('paymentData.date').optional().isISO8601({ strict: true }),
     body('paymentData.client_name').optional().trim().isLength({ min: 1, max: 100 }),
     body('paymentData.amount').optional().isFloat({ min: 0.01 }),
-    body('paymentData.method').optional().isIn(['cash', 'check', 'bank_transfer', 'credit_card', 'paypal', 'other']),
+    // 'stripe' only arrives on edits: the webhook creates those rows itself.
+    body('paymentData.method').optional().isIn(['cash', 'check', 'bank_transfer', 'credit_card', 'paypal', 'stripe', 'other']),
+    body('paymentData.refunded_date').optional({ values: 'null' }).isISO8601({ strict: true }),
     body('paymentData.invoice_id').optional({ values: 'null' }).isInt({ min: 1 }),
     body('paymentData.reference').optional().trim().isLength({ max: 100 }),
     body('paymentData.description').optional().trim().isLength({ max: 500 }),

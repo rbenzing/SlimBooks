@@ -157,7 +157,7 @@ describe('updatePaymentStatus', () => {
       db.reset();
       db.getOne.mockReturnValue({ id: 1, status: 'pending' });
       await expect(paymentService.updatePaymentStatus(1, status)).resolves.toBe(1);
-      expect(db.queries[0].params).toEqual([status, 1]);
+      expect(db.updateRecord.mock.calls[0]![2]).toEqual({ status });
     }
   });
 

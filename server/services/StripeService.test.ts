@@ -304,7 +304,7 @@ describe('createPaymentLinkForInvoice', () => {
   it('refuses a zero-value invoice, which Stripe cannot charge for', async () => {
     db.getOne.mockReturnValue(anInvoice({ amount: 0, total_amount: 0 }));
 
-    await expect(stripeService.createPaymentLinkForInvoice(7)).rejects.toThrow(/greater than zero/i);
+    await expect(stripeService.createPaymentLinkForInvoice(7)).rejects.toThrow(/nothing is owed/i);
   });
 
   it('reports a missing invoice', async () => {

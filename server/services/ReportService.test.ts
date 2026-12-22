@@ -41,6 +41,7 @@ const seed = (data: {
   invoices?: unknown[]; expenses?: unknown[]; clients?: unknown[]; payments?: unknown[]
 }) => {
   db.getMany.mockImplementation((sql: string) => {
+    if (/p\.refunded_date as date/.test(sql)) return [];
     if (/FROM payments p\s+LEFT JOIN/.test(sql)) return data.payments ?? [];
     if (/NOT EXISTS/.test(sql)) return [];
     if (/FROM invoices/.test(sql)) return data.invoices ?? [];

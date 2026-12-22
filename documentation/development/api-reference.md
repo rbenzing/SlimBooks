@@ -309,6 +309,10 @@ All require authentication.
 Methods: `cash`, `check`, `bank_transfer`, `credit_card`, `paypal`, `other`.
 Statuses: `received`, `pending`, `failed`, `refunded`.
 
+A refunded payment carries `refunded_date` (`YYYY-MM-DD`, not before `date`). It
+defaults to today when a received payment is refunded.
+`stripe` is also accepted as the method when updating a payment Stripe created.
+
 ## Reports — `/api/reports`
 
 All require authentication.
@@ -448,7 +452,7 @@ All require authentication; the administrative routes require admin.
 |---|---|---|---|
 | GET | `/api/stripe/status` | Auth | Integration state — **no credentials** |
 | POST | `/api/stripe/test-connection` | Admin | Verify the keys against Stripe |
-| POST | `/api/stripe/invoices/:id/payment-link` | Auth | Create or return an invoice's payment link |
+| POST | `/api/stripe/invoices/:id/payment-link` | Auth | Create or return a payment link for the balance owed |
 | DELETE | `/api/stripe/payment-links/:linkId` | Admin | Deactivate a link |
 
 The secret key is read server-side only and never reaches the browser.

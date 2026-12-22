@@ -27,7 +27,8 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({
     method: payment?.method || 'bank_transfer' as const,
     reference: payment?.reference || '',
     description: payment?.description || '',
-    status: payment?.status || 'received' as const
+    status: payment?.status || 'received' as const,
+    refunded_date: payment?.refunded_date || ''
   });
 
   const { symbol } = useCurrency();
@@ -44,7 +45,8 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({
     method: payment?.method || 'bank_transfer' as const,
     reference: payment?.reference || '',
     description: payment?.description || '',
-    status: payment?.status || 'received' as const
+    status: payment?.status || 'received' as const,
+    refunded_date: payment?.refunded_date || ''
   }), [payment, preselectedInvoiceId, preselectedClientName, preselectedAmount]);
 
   // Track if form has been modified
@@ -96,7 +98,9 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({
       method: formData.method,
       reference: formData.reference,
       description: formData.description,
-      status: formData.status
+      status: formData.status,
+      // Left out when blank: the server then dates a new refund today.
+      ...(formData.status === 'refunded' && formData.refunded_date && { refunded_date: formData.refunded_date })
     };
     
     onSave(paymentData);
@@ -214,6 +218,7 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({
                   <option value="bank_transfer">Bank Transfer</option>
                   <option value="credit_card">Credit Card</option>
                   <option value="paypal">PayPal</option>
+                  {payment?.method === 'stripe' && <option value="stripe">Stripe</option>}
                   <option value="other">Other</option>
                 </select>
               </div>
@@ -347,6 +352,21 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({
                   <option value="refunded">Refunded</option>
                 </select>
               </div>
+
+              {formData.status === 'refunded' && (
+                <div>
+                  <label className={themeClasses.label}>
+                    Refund Date
+                  </label>
+                  <input
+                    type="date"
+                    className={themeClasses.dateInput}
+                    min={formData.date}
+                    value={formData.refunded_date}
+                    onChange={(e) => setFormData({ ...formData, refunded_date: e.target.value })}
+                  />
+                </div>
+              )}
 
               <div>
                 <label className={themeClasses.label}>

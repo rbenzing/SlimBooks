@@ -222,7 +222,7 @@ export class EmailService {
       const { transporter, credentials } = await this.getTransporter();
 
       const info = await transporter.sendMail({
-        from: `"${credentials.fromName}" <${credentials.fromEmail}>`,
+        from: { name: credentials.fromName, address: credentials.fromEmail },
         to: args.to,
         subject: args.subject,
         html: args.html,

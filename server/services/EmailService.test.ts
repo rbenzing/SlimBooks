@@ -268,11 +268,22 @@ describe('sendEmail', () => {
     await emailService.sendEmail({ to: 'client@example.com', subject: 'Hi', html: '<p>Hi</p>' });
 
     expect(transport.sendMail).toHaveBeenCalledWith(expect.objectContaining({
-      from: '"Slimbooks" <billing@example.com>',
+      from: { name: 'Slimbooks', address: 'billing@example.com' },
       to: 'client@example.com',
       subject: 'Hi',
       html: '<p>Hi</p>'
     }));
+  });
+
+  it('hands the sender name over unparsed, whatever punctuation it holds', async () => {
+    // Spliced into "name" <address>, a quote was dropped and a trailing
+    // backslash made nodemailer refuse the whole message.
+    const name = 'Bob "The Builder" \\';
+    getSettingByKey.mockResolvedValue(stored({ from_name: name }));
+
+    await emailService.sendEmail({ to: 'a@b.co', subject: 'Hi', html: '<p>Hi</p>' });
+
+    expect(transport.sendMail.mock.calls[0][0].from).toEqual({ name, address: 'billing@example.com' });
   });
 
   it('includes a plain-text alternative when one is given', async () => {

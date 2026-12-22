@@ -4,7 +4,7 @@ What you have actually been paid, as distinct from what you have invoiced.
 
 ## Recording a payment
 
-**Payments → New Payment.**
+**Payments → Add Payment.**
 
 | Field | Notes |
 |---|---|
@@ -34,7 +34,7 @@ distinction shows up in your numbers — see [reports](reports.md).
 
 ## Bulk actions
 
-- **Bulk import** — CSV, for a bank export
+- **Import/Export** — CSV, for a bank export
 - **Bulk delete** — for cleaning up after an import that went wrong
 
 As with any import, try it on a test install first if you can.
@@ -45,8 +45,8 @@ If your install has Stripe configured, clients can pay invoices by card.
 
 ### Sending a payment link
 
-Generate a payment link for an invoice and send it to the client. The link
-takes them to Stripe's own checkout — card details never touch your install.
+There is no button for this yet. A link can be created through the API
+(`POST /api/stripe/invoices/:id/payment-link`). It takes the client to Stripe
 
 ### Automatic reconciliation
 
@@ -65,7 +65,8 @@ Your administrator will find it in
 
 ### Deactivating a link
 
-Payment links can be deactivated when an invoice is cancelled or superseded.
+Deactivating a link is also API only, and admin only:
+`DELETE /api/stripe/payment-links/:linkId`.
 
 ## Reconciling
 

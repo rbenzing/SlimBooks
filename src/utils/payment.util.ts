@@ -1,6 +1,7 @@
 // Utility functions for payment-related operations
 import { toast } from 'sonner';
 import { authenticatedFetch } from './api';
+import { toCalendarDay } from './data';
 import { type Invoice } from '@/types';
 import { type PaymentFormData } from '@/types';
 
@@ -10,7 +11,7 @@ import { type PaymentFormData } from '@/types';
 export const createPaymentForInvoice = async (
   invoice: Invoice,
   paymentMethod: PaymentFormData['method'] = 'bank_transfer',
-  paymentDate: string = new Date().toISOString().split('T')[0]
+  paymentDate: string = toCalendarDay(new Date())
 ): Promise<boolean> => {
   try {
     // Create payment record

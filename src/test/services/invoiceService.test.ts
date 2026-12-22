@@ -53,10 +53,26 @@ describe('InvoiceService - Email Functionality', () => {
         notes: 'Thank you for your business'
       };
 
+      mockFetchSuccess({ token: 'server-issued-token' });
+
       const result = await invoiceService.sendInvoiceEmail(invoiceData);
 
       expect(result.success).toBe(true);
       expect(result.message).toBeTruthy();
+    });
+
+    it('links to a token the server issued, not one made in the browser', async () => {
+      // The browser used to base64 its own; the server rejected every one.
+      mockFetchSuccess({ token: 'server-issued-token' });
+      const sendEmail = vi.fn().mockResolvedValue({ success: true, message: 'sent' });
+      (invoiceService as any).emailService.sendEmail = sendEmail;
+
+      await invoiceService.sendInvoiceEmail({
+        id: 9, invoice_number: 'INV-009', client_name: 'C', client_email: 'c@example.com',
+        amount: 1, due_date: '2026-03-01', status: 'sent'
+      });
+
+      expect(sendEmail.mock.calls[0]![2]).toContain('/invoice/9?token=server-issued-token');
     });
 
     it('should handle email sending failure', async () => {
@@ -181,7 +197,7 @@ describe('InvoiceService - Scheduling Functionality', () => {
   describe('getTodaysScheduledInvoices', () => {
     it('should return invoices scheduled for today', async () => {
       const today = new Date().toISOString().split('T')[0];
-      mockFetchSuccess([
+      mockFetchSuccess({ invoices: [
         {
           id: 1,
           invoice_number: 'INV-001',
@@ -192,7 +208,7 @@ describe('InvoiceService - Scheduling Functionality', () => {
           client_email: 'test@example.com',
           amount: 1000
         }
-      ]);
+      ] });
 
       const scheduled = await invoiceService.getTodaysScheduledInvoices();
 
@@ -200,14 +216,14 @@ describe('InvoiceService - Scheduling Functionality', () => {
     });
 
     it('should filter out already sent invoices', async () => {
-      mockFetchSuccess([
+      mockFetchSuccess({ invoices: [
         {
           id: 1,
           status: 'draft',
           due_date: new Date().toISOString(),
           email_status: 'sent'
         }
-      ]);
+      ] });
 
       const scheduled = await invoiceService.getTodaysScheduledInvoices();
 
@@ -220,7 +236,7 @@ describe('InvoiceService - Scheduling Functionality', () => {
       const yesterday = new Date();
       yesterday.setDate(yesterday.getDate() - 1);
 
-      mockFetchSuccess([
+      mockFetchSuccess({ invoices: [
         {
           id: 1,
           invoice_number: 'INV-001',
@@ -230,7 +246,7 @@ describe('InvoiceService - Scheduling Functionality', () => {
           client_email: 'test@example.com',
           amount: 1000
         }
-      ]);
+      ] });
 
       const overdue = await invoiceService.getOverdueInvoices();
 
@@ -238,13 +254,13 @@ describe('InvoiceService - Scheduling Functionality', () => {
     });
 
     it('should not return paid invoices', async () => {
-      mockFetchSuccess([
+      mockFetchSuccess({ invoices: [
         {
           id: 1,
           status: 'paid',
           due_date: '2026-01-01'
         }
-      ]);
+      ] });
 
       const overdue = await invoiceService.getOverdueInvoices();
 

@@ -75,7 +75,6 @@ export const ResponsiveSidebar: React.FC<ResponsiveSidebarProps> = ({ onNavigati
                        location.pathname.includes('/create');
 
   const { confirmNavigation, NavigationGuard } = useFormNavigation({
-    isDirty: true,
     isEnabled: isOnFormPage && (location.pathname.includes('/invoices') || location.pathname.includes('/recurring')),
     entityType: 'invoice'
   });

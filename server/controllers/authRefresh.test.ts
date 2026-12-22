@@ -2,13 +2,10 @@
  * `POST /api/auth/refresh-token` must verify the signature it is handed.
  *
  * It used to call `jwt.decode()`, which parses the payload without checking
- * anything. The endpoint is unauthenticated by design — an expired token is the
- * credential — so decoding meant an attacker could hand it a self-made token
- * claiming `userId: 1`, the setup administrator, and receive a genuinely signed
- * one in return. No password, no session.
- *
- * The distinction these tests protect is narrow and easy to regress: reject a
- * bad *signature*, accept an expired but properly signed token.
+ * anything, so a self-made token claiming `userId: 1` was exchanged for a
+ * genuinely signed one. It then accepted any properly signed access token of
+ * any age, which made a session impossible to revoke. It takes an unexpired
+ * refresh token and nothing else.
  */
 
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
@@ -27,7 +24,7 @@ const { SECRET } = vi.hoisted(() => ({ SECRET: 'test-signing-secret-for-refresh-
 // collection. Only the signing key needs to be pinned.
 vi.mock('../config/index.js', async importOriginal => {
   const actual = await importOriginal<typeof ConfigModule>();
-  return { ...actual, authConfig: { ...actual.authConfig, jwtSecret: SECRET } };
+  return { ...actual, authConfig: { ...actual.authConfig, jwtSecret: SECRET, jwtRefreshSecret: SECRET } };
 });
 
 const getUserById = vi.fn();
@@ -111,12 +108,27 @@ describe('POST /api/auth/refresh-token', () => {
     expect(getUserById).not.toHaveBeenCalled();
   });
 
-  it('still refreshes a properly signed token that has expired, which is the whole point of the endpoint', async () => {
-    const expired = jwt.sign({ userId: 4 }, SECRET, { expiresIn: '-1h' });
-
-    getUserById.mockResolvedValue({ id: 4, email: 'user@example.com', role: 'user' });
+  it('refuses an expired refresh token', async () => {
+    const expired = jwt.sign({ userId: 4, type: 'refresh', issuedAt: Date.now() }, SECRET, { expiresIn: '-1h' });
 
     const response = await post(`${origin}/api/auth/refresh-token`, { token: expired });
+
+    expect(response.status).toBe(401);
+  });
+
+  it('refuses a properly signed token of another type', async () => {
+    const access = jwt.sign({ userId: 4, type: 'access' }, SECRET, { expiresIn: '1h' });
+
+    const response = await post(`${origin}/api/auth/refresh-token`, { token: access });
+
+    expect(response.status).toBe(401);
+  });
+
+  it('exchanges a refresh token for an access token', async () => {
+    const token = jwt.sign({ userId: 4, type: 'refresh', issuedAt: Date.now() }, SECRET, { expiresIn: '1h' });
+    getUserById.mockResolvedValue({ id: 4, email: 'user@example.com', role: 'user' });
+
+    const response = await post(`${origin}/api/auth/refresh-token`, { token });
 
     expect(response.status).toBe(200);
     expect(getUserById).toHaveBeenCalledWith(4);

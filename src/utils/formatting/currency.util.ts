@@ -117,17 +117,24 @@ const withSymbol = (
     : `${sign}${magnitude}${symbol}`;
 };
 
-export const formatCurrency = async (
+export const formatCurrencyWith = (
   amount: number | undefined | null,
-  customSettings?: Partial<CurrencySettings>
-): Promise<string> => {
+  settings: CurrencySettings
+): string => {
   const safeAmount = amount || 0;
-  const settings = customSettings ? { ...await getCurrencySettings(), ...customSettings } : await getCurrencySettings();
-
   const symbol = getCurrencySymbol(settings.currency);
   const formattedNumber = formatNumber(Math.abs(safeAmount), settings);
 
   return withSymbol(formattedNumber, symbol, safeAmount < 0, settings.symbolPosition);
+};
+
+export const formatCurrency = async (
+  amount: number | undefined | null,
+  customSettings?: Partial<CurrencySettings>
+): Promise<string> => {
+  const settings = customSettings ? { ...await getCurrencySettings(), ...customSettings } : await getCurrencySettings();
+
+  return formatCurrencyWith(amount, settings);
 };
 
 export const formatCurrencySync = (

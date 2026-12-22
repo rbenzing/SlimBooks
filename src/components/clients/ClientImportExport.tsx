@@ -33,12 +33,12 @@ export const ClientImportExport: React.FC<ImportExportProps> = ({ onClose, onImp
       const response = await authenticatedFetch('/api/clients');
       const data = await response.json();
       
-      if (!data.success || !data.data.clients) {
+      if (!data.success || !data.data) {
         toast.error('Failed to fetch clients for export');
         return;
       }
 
-      const clients = data.data.clients;
+      const clients = data.data;
       
       if (clients.length === 0) {
         toast.error('No clients to export');
@@ -49,7 +49,7 @@ export const ClientImportExport: React.FC<ImportExportProps> = ({ onClose, onImp
         name: client.name,
         first_name: client.first_name || '',
         last_name: client.last_name || '',
-        email: client.email,
+        email: client.email || '',
         phone: client.phone || '',
         company: client.company || '',
         address: client.address || '',

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useSearchParams, Link, useNavigate } from 'react-router-dom';
 import { Lock, Eye, EyeOff, CheckCircle, AlertCircle, ArrowLeft } from 'lucide-react';
 import { AuthUtils } from '@/utils/api';
@@ -20,41 +20,9 @@ export const ResetPasswordPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
-  const [tokenValid, setTokenValid] = useState<boolean | null>(null);
-  const [email, setEmail] = useState('');
+  // The token is opaque; only the server can judge it, on submit.
+  const tokenValid = Boolean(searchParams.get('token'));
   const [passwordStrength, setPasswordStrength] = useState({ level: '', score: 0 });
-
-  useEffect(() => {
-    const validateToken = async () => {
-      const token = searchParams.get('token');
-      
-      if (!token) {
-        setTokenValid(false);
-        setError('Invalid reset link. Please request a new password reset.');
-        return;
-      }
-
-      try {
-        // Verify the token
-        const payload = AuthUtils.verifyPasswordResetToken(token);
-        
-        if (!payload) {
-          setTokenValid(false);
-          setError('This password reset link has expired. Please request a new one.');
-          return;
-        }
-
-        setTokenValid(true);
-        setEmail(payload.email);
-      } catch (error) {
-        console.error('Token validation error:', error);
-        setTokenValid(false);
-        setError('Invalid reset link. Please request a new password reset.');
-      }
-    };
-
-    validateToken();
-  }, [searchParams]);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
@@ -116,13 +84,12 @@ export const ResetPasswordPage: React.FC = () => {
         setTimeout(() => {
           navigate('/login', { 
             state: { 
-              message: 'Password reset successfully! You can now log in with your new password.',
-              email 
+              message: 'Password reset successfully! You can now log in with your new password.'
             }
           });
         }, 3000);
       } else {
-        setError(result.message || 'Failed to reset password. Please try again.');
+        setError(result.error || result.message || 'Failed to reset password. Please try again.');
       }
     } catch (error) {
       console.error('Reset password error:', error);
@@ -142,7 +109,7 @@ export const ResetPasswordPage: React.FC = () => {
     }
   };
 
-  if (tokenValid === false) {
+  if (!tokenValid) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center p-4">
         <div className="max-w-md w-full space-y-8">
@@ -207,29 +174,10 @@ export const ResetPasswordPage: React.FC = () => {
 
               <Link
                 to="/login"
-                state={{ email }}
                 className="w-full inline-flex justify-center py-2 px-4 border border-transparent rounded-md shadow-xs text-sm font-medium text-white bg-primary hover:bg-primary/90 focus:outline-hidden focus:ring-2 focus:ring-offset-2 focus:ring-primary"
               >
                 Go to Login
               </Link>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (tokenValid === null) {
-    return (
-      <div className="min-h-screen bg-background flex items-center justify-center p-4">
-        <div className="max-w-md w-full space-y-8">
-          <div className="bg-card rounded-lg shadow-xs border border-border p-8">
-            <div className="animate-pulse">
-              <div className="h-4 bg-muted rounded w-1/4 mb-4 mx-auto"></div>
-              <div className="space-y-3">
-                <div className="h-4 bg-muted rounded"></div>
-                <div className="h-4 bg-muted rounded w-3/4 mx-auto"></div>
-              </div>
             </div>
           </div>
         </div>
@@ -254,7 +202,7 @@ export const ResetPasswordPage: React.FC = () => {
             </h2>
             
             <p className="text-muted-foreground mb-6">
-              Enter your new password for <strong>{email}</strong>
+              Enter your new password
             </p>
 
             <form onSubmit={handleSubmit} className="space-y-6">

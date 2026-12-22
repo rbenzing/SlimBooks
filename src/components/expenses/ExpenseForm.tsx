@@ -3,10 +3,12 @@ import React, { useState } from 'react';
 import { ArrowLeft, Upload, X, Receipt } from 'lucide-react';
 import { useFormNavigation } from '@/hooks/useFormNavigation';
 import { themeClasses, getButtonClasses } from '@/utils/themeUtils.util';
+import { useCurrency } from '@/hooks/useCurrency.hook';
+import { toCalendarDay } from '@/utils/data';
 import { EXPENSE_CATEGORIES, EXPENSE_STATUSES, type ExpenseStatus, type ExpenseFormProps } from '@/types';
 
 const buildFormData = (expense: ExpenseFormProps['expense']) => ({
-  date: expense?.date || new Date().toISOString().split('T')[0],
+  date: expense?.date || toCalendarDay(new Date()),
   vendor: expense?.vendor || '',
   category: expense?.category || 'Office Supplies',
   amount: expense?.amount?.toString() || '',
@@ -17,6 +19,7 @@ const buildFormData = (expense: ExpenseFormProps['expense']) => ({
 
 export const ExpenseForm: React.FC<ExpenseFormProps> = ({ expense, onSave, onCancel }) => {
   const [formData, setFormData] = useState(() => buildFormData(expense));
+  const { symbol } = useCurrency();
 
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const [originalFormData, setOriginalFormData] = useState(() => buildFormData(expense));
@@ -118,7 +121,7 @@ export const ExpenseForm: React.FC<ExpenseFormProps> = ({ expense, onSave, onCan
                   Amount *
                 </label>
                 <div className="relative">
-                  <span className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground">$</span>
+                  <span className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground">{symbol}</span>
                   <input
                     type="number"
                     step="0.01"

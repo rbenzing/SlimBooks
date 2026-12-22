@@ -10,6 +10,7 @@ import { utcCalendarDay } from '../utils/utcTime.util.js';
  * Invoice creation data interface
  */
 interface InvoiceCreationData {
+  id: number;
   invoice_number: string;
   client_id: number;
   recurring_template_id: number;
@@ -49,37 +50,16 @@ export class RecurringInvoiceProcessorService {
       const dueTemplates = await recurringInvoiceTemplateService.getTemplatesDueForProcessing();
 
       for (const template of dueTemplates) {
-        const periodDate = template.next_invoice_date;
-
         try {
-          const row = await this.buildInvoiceRow(template, periodDate);
-
-          const nextDate = recurringInvoiceTemplateService.calculateNextInvoiceDate(
-            periodDate,
-            template.frequency
-          );
-
-          // One transaction. Creating the invoice and advancing the template
-          // used to be two statements, so a process killed between them — which
-          // an ephemeral host does on every redeploy — re-created the invoice on
-          // the next boot with nothing to reject it.
-          await databaseService.withTransaction(async () => {
-            await this.insertInvoiceRow(row);
-
-            await databaseService.executeQuery(
-              `UPDATE recurring_invoice_templates SET next_invoice_date = ?, updated_at = ${databaseService.dialect.now()} WHERE id = ?`,
-              [nextDate, template.id]
-            );
-          });
-
-          results.created++;
+          if (await this.billPeriod(template) === null) results.skipped++;
+          else results.created++;
         } catch (error) {
           const message = (error as Error).message;
 
-          // The unique index is the real guarantee. A duplicate here means
-          // another instance, or an earlier interrupted run, already billed this
-          // period — which is success, not failure.
-          if (message.includes('idx_invoices_recurring_period') || message.includes('UNIQUE')) {
+          // The unique index is the real guarantee. A duplicate period here
+          // means another instance billed it first — success, not failure.
+          // (MySQL names the index, SQLite the columns.)
+          if (message.includes('idx_invoices_recurring_period') || message.includes('invoices.recurring_period_date')) {
             results.skipped++;
             continue;
           }
@@ -109,26 +89,18 @@ export class RecurringInvoiceProcessorService {
         return { success: false, error: 'Recurring template is inactive' };
       }
 
-      const periodDate = template.next_invoice_date;
-      const row = await this.buildInvoiceRow(template, periodDate);
-
-      const nextDate = recurringInvoiceTemplateService.calculateNextInvoiceDate(
-        periodDate,
-        template.frequency
+      const client = await databaseService.getOne(
+        'SELECT id FROM clients WHERE id = ? AND deleted_at IS NULL',
+        [template.client_id]
       );
+      if (!client) {
+        return { success: false, error: 'The client for this template has been deleted' };
+      }
 
-      // Same guarantee as the scheduled path: create and advance together, or
-      // neither. A manual run and a scheduled run can otherwise collide.
-      const invoiceId = await databaseService.withTransaction(async () => {
-        const id = await this.insertInvoiceRow(row);
-
-        await databaseService.executeQuery(
-          `UPDATE recurring_invoice_templates SET next_invoice_date = ?, updated_at = ${databaseService.dialect.now()} WHERE id = ?`,
-          [nextDate, template.id]
-        );
-
-        return id;
-      });
+      const invoiceId = await this.billPeriod(template);
+      if (invoiceId === null) {
+        return { success: false, error: 'An invoice already exists for this billing period' };
+      }
 
       return { success: true, invoiceId };
 
@@ -138,12 +110,72 @@ export class RecurringInvoiceProcessorService {
   }
 
   /**
-   * Assemble the invoice row for a template's billing period.
+   * Bill the template's current period and advance it.
    *
-   * Split from the insert because generating the invoice number is async, and
-   * better-sqlite3 transactions are synchronous — an await inside one would
-   * commit at an unpredictable point.
+   * One transaction: creating the invoice and advancing the template as two
+   * statements meant a process killed between them — which an ephemeral host
+   * does on every redeploy — re-billed the period on the next boot. The number
+   * and id are taken inside it too, so nothing is burned when it rolls back.
+   *
+   * @returns the new invoice id, or null if the period was already billed.
    */
+  private async billPeriod(
+    template: Parameters<RecurringInvoiceProcessorService['buildInvoiceRow']>[0] & {
+      frequency: string;
+      next_invoice_date: string;
+    }
+  ): Promise<number | null> {
+    const periodDate = template.next_invoice_date;
+
+    return await databaseService.withTransaction(async () => {
+      const billed = await databaseService.getOne<{ id: number }>(
+        'SELECT id FROM invoices WHERE recurring_template_id = ? AND recurring_period_date = ?',
+        [template.id, periodDate]
+      );
+
+      const invoiceId = billed
+        ? null
+        : await this.insertInvoiceRow(await this.buildInvoiceRow(template, periodDate));
+
+      // A custom frequency has no interval, so its date stays where the user put it.
+      const nextDate = recurringInvoiceTemplateService.calculateNextInvoiceDate(
+        periodDate,
+        template.frequency,
+        await this.anchorDay(template.id, periodDate)
+      );
+
+      if (nextDate !== periodDate) {
+        await databaseService.executeQuery(
+          `UPDATE recurring_invoice_templates SET next_invoice_date = ?, updated_at = ${databaseService.dialect.now()} WHERE id = ?`,
+          [nextDate, template.id]
+        );
+      }
+
+      return invoiceId;
+    });
+  }
+
+  /**
+   * The day of the month the schedule is meant to fall on.
+   *
+   * Only a month-end date can have been clamped (31 January -> 28 February), and
+   * then the periods already billed remember the longer day.
+   */
+  private async anchorDay(templateId: number, periodDate: string): Promise<number> {
+    const day = Number(periodDate.slice(8, 10));
+    const dayAfter = new Date(periodDate);
+    dayAfter.setUTCDate(dayAfter.getUTCDate() + 1);
+    if (dayAfter.getUTCDate() !== 1) return day;
+
+    const billed = await databaseService.getMany<{ recurring_period_date: string }>(
+      'SELECT recurring_period_date FROM invoices WHERE recurring_template_id = ?',
+      [templateId]
+    );
+
+    return Math.max(day, ...billed.map(row => Number(row.recurring_period_date.slice(8, 10))));
+  }
+
+  /** Assemble the invoice row for a template's billing period. */
   private async buildInvoiceRow(
     template: {
       id: number;
@@ -183,6 +215,7 @@ export class RecurringInvoiceProcessorService {
     const subtotal = template.amount - taxAmount - shippingAmount;
 
     return {
+      id: await databaseService.getNextSequence('invoices'),
       invoice_number: invoiceNumber,
       client_id: template.client_id,
       recurring_template_id: template.id,
@@ -205,14 +238,15 @@ export class RecurringInvoiceProcessorService {
 
   /** Insert an assembled invoice row. */
   private async insertInvoiceRow(data: InvoiceCreationData): Promise<number> {
-    const result = await databaseService.executeQuery(
+    await databaseService.executeQuery(
       `INSERT INTO invoices (
-        invoice_number, client_id, recurring_template_id, recurring_period_date,
+        id, invoice_number, client_id, recurring_template_id, recurring_period_date,
         amount, tax_amount, total_amount, status, due_date, issue_date,
         description, line_items, notes, payment_terms, shipping_amount,
         tax_rate_id, shipping_rate_id, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${databaseService.dialect.now()}, ${databaseService.dialect.now()})`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${databaseService.dialect.now()}, ${databaseService.dialect.now()})`,
       [
+        data.id,
         data.invoice_number,
         data.client_id,
         data.recurring_template_id,
@@ -233,7 +267,7 @@ export class RecurringInvoiceProcessorService {
       ]
     );
 
-    return result.lastInsertRowid;
+    return data.id;
   }
 
 
@@ -256,7 +290,8 @@ export class RecurringInvoiceProcessorService {
 
     // Extract number of days from payment terms
     const daysMatch = terms.match(/(\d+)\s*(day|days)/);
-    const netMatch = terms.match(/net\s*(\d+)/);
+    // The template editor stores `net_15`; imports and hand entry use "Net 15".
+    const netMatch = terms.match(/net[\s_-]*(\d+)/);
 
     let daysToAdd = 30; // Default to 30 days
 

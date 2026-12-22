@@ -2,10 +2,14 @@
 // Consolidates invoiceEmail.svc.ts, invoiceStatus.svc.ts, and scheduledInvoice.svc.ts
 
 import { EmailService } from './email.svc';
-import { generateInvoiceToken } from '@/utils/invoiceTokens';
+import { pdfService } from './pdf.svc';
 import { sqliteService } from './sqlite.svc';
+import { getInvoiceTotal } from '@/utils/business/invoice.util';
+import { escapeHtmlValues } from '@/utils/escapeHtml.util';
+import { toCalendarDay } from '@/utils/data';
 import {
   formatClientAddressSingleLine,
+  formatCurrency,
   formatDateSync,
   formatTimeSync,
   parseDisplayDate
@@ -42,8 +46,7 @@ export class InvoiceService {
    */
   async sendInvoiceEmail(invoice: InvoiceEmailData): Promise<{ success: boolean; message: string }> {
     try {
-      // Generate secure token for public viewing
-      const token = generateInvoiceToken(invoice.id.toString());
+      const token = await pdfService.generatePublicInvoiceToken(invoice.id);
       const invoiceViewUrl = `${window.location.origin}/invoice/${invoice.id}?token=${token}`;
 
       // Get company settings
@@ -51,8 +54,11 @@ export class InvoiceService {
       
       // Create email content
       const subject = `Invoice ${invoice.invoice_number} from ${companySettings.companyName}`;
-      const htmlContent = this.generateInvoiceEmailHTML(invoice, invoiceViewUrl, companySettings);
-      const textContent = this.generateInvoiceEmailText(invoice, invoiceViewUrl, companySettings);
+      const amount = await formatCurrency(invoice.amount);
+      const htmlContent = this.generateInvoiceEmailHTML(
+        escapeHtmlValues(invoice), invoiceViewUrl, escapeHtmlValues(companySettings), amount
+      );
+      const textContent = this.generateInvoiceEmailText(invoice, invoiceViewUrl, companySettings, amount);
 
       // Send email
       const result = await this.emailService.sendEmail(
@@ -77,13 +83,16 @@ export class InvoiceService {
    */
   async sendInvoiceReminder(invoice: InvoiceEmailData): Promise<{ success: boolean; message: string }> {
     try {
-      const token = generateInvoiceToken(invoice.id.toString());
+      const token = await pdfService.generatePublicInvoiceToken(invoice.id);
       const invoiceViewUrl = `${window.location.origin}/invoice/${invoice.id}?token=${token}`;
       const companySettings = await this.getCompanySettings();
       
       const subject = `Payment Reminder: Invoice ${invoice.invoice_number} - ${companySettings.companyName}`;
-      const htmlContent = this.generateReminderEmailHTML(invoice, invoiceViewUrl, companySettings);
-      const textContent = this.generateReminderEmailText(invoice, invoiceViewUrl, companySettings);
+      const amount = await formatCurrency(invoice.amount);
+      const htmlContent = this.generateReminderEmailHTML(
+        escapeHtmlValues(invoice), invoiceViewUrl, escapeHtmlValues(companySettings), amount
+      );
+      const textContent = this.generateReminderEmailText(invoice, invoiceViewUrl, companySettings, amount);
 
       const result = await this.emailService.sendEmail(
         invoice.client_email,
@@ -141,7 +150,8 @@ export class InvoiceService {
   private generateInvoiceEmailHTML(
     invoice: InvoiceEmailData, 
     viewUrl: string, 
-    company: CompanySettings
+    company: CompanySettings,
+    amount: string
   ): string {
     const dueDate = formatDateSync(invoice.due_date);
     
@@ -154,7 +164,7 @@ export class InvoiceService {
         
         <div style="background-color: #f8f9fa; padding: 20px; border-radius: 8px; margin-bottom: 20px;">
           <h2 style="color: #333; margin-top: 0;">Invoice ${invoice.invoice_number}</h2>
-          <p style="color: #666; margin: 5px 0;"><strong>Amount:</strong> $${invoice.amount.toFixed(2)}</p>
+          <p style="color: #666; margin: 5px 0;"><strong>Amount:</strong> ${amount}</p>
           <p style="color: #666; margin: 5px 0;"><strong>Due Date:</strong> ${dueDate}</p>
           <p style="color: #666; margin: 5px 0;"><strong>To:</strong> ${invoice.client_name}</p>
         </div>
@@ -209,7 +219,8 @@ export class InvoiceService {
   private generateInvoiceEmailText(
     invoice: InvoiceEmailData,
     viewUrl: string,
-    company: CompanySettings
+    company: CompanySettings,
+    amount: string
   ): string {
     const dueDate = formatDateSync(invoice.due_date);
 
@@ -218,7 +229,7 @@ ${company.companyName}
 New Invoice
 
 Invoice ${invoice.invoice_number}
-Amount: $${invoice.amount.toFixed(2)}
+Amount: ${amount}
 Due Date: ${dueDate}
 To: ${invoice.client_name}
 
@@ -237,16 +248,22 @@ This email was sent by ${company.companyName}. If you have any questions about t
     `.trim();
   }
 
+  /** An invoice is not overdue until the day after it is due. */
+  private isPastDue(dueDate: string): boolean {
+    return toCalendarDay(parseDisplayDate(dueDate)) < toCalendarDay(new Date());
+  }
+
   /**
    * Generates HTML content for reminder email
    */
   private generateReminderEmailHTML(
     invoice: InvoiceEmailData,
     viewUrl: string,
-    company: CompanySettings
+    company: CompanySettings,
+    amount: string
   ): string {
     const dueDate = formatDateSync(invoice.due_date);
-    const isOverdue = parseDisplayDate(invoice.due_date) < new Date();
+    const isOverdue = this.isPastDue(invoice.due_date);
 
     return `
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
@@ -257,7 +274,7 @@ This email was sent by ${company.companyName}. If you have any questions about t
 
         <div style="background-color: ${isOverdue ? '#fff5f5' : '#f8f9fa'}; padding: 20px; border-radius: 8px; margin-bottom: 20px; border-left: 4px solid ${isOverdue ? '#dc3545' : '#ffc107'};">
           <h2 style="color: #333; margin-top: 0;">Invoice ${invoice.invoice_number}</h2>
-          <p style="color: #666; margin: 5px 0;"><strong>Amount:</strong> $${invoice.amount.toFixed(2)}</p>
+          <p style="color: #666; margin: 5px 0;"><strong>Amount:</strong> ${amount}</p>
           <p style="color: #666; margin: 5px 0;"><strong>Due Date:</strong> ${dueDate}</p>
           <p style="color: #666; margin: 5px 0;"><strong>Status:</strong> ${isOverdue ? 'Overdue' : 'Due Soon'}</p>
         </div>
@@ -295,17 +312,18 @@ This email was sent by ${company.companyName}. If you have any questions about t
   private generateReminderEmailText(
     invoice: InvoiceEmailData,
     viewUrl: string,
-    company: CompanySettings
+    company: CompanySettings,
+    amount: string
   ): string {
     const dueDate = formatDateSync(invoice.due_date);
-    const isOverdue = parseDisplayDate(invoice.due_date) < new Date();
+    const isOverdue = this.isPastDue(invoice.due_date);
 
     return `
 ${company.companyName}
 Payment Reminder
 
 Invoice ${invoice.invoice_number}
-Amount: $${invoice.amount.toFixed(2)}
+Amount: ${amount}
 Due Date: ${dueDate}
 Status: ${isOverdue ? 'Overdue' : 'Due Soon'}
 
@@ -381,19 +399,10 @@ ${company.email ? company.email + '\n' : ''}${company.phone ? company.phone + '\
    */
   async markInvoiceAsSent(invoiceId: number): Promise<{ success: boolean; message: string }> {
     try {
-      const now = new Date().toISOString();
-
-      await authenticatedFetch(`/api/invoices/${invoiceId}`, {
-        method: 'PUT',
-        body: JSON.stringify({
-          invoiceData: {
-            status: 'sent',
-            email_status: 'sent',
-            email_sent_at: now,
-            last_email_attempt: now,
-            email_error: null
-          }
-        })
+      // The server stamps the send time itself.
+      await authenticatedFetch(`/api/invoices/${invoiceId}/sent`, {
+        method: 'PATCH',
+        body: JSON.stringify({})
       });
 
       return {
@@ -529,7 +538,7 @@ ${company.email ? company.email + '\n' : ''}${company.phone ? company.phone + '\
         const allInvoicesResponse = await authenticatedFetch("/api/invoices");
         if (allInvoicesResponse.ok) {
           const allInvoices = await allInvoicesResponse.json();
-          return allInvoices.data.filter(invoice => invoice.email_status === 'failed');
+          return allInvoices.data.invoices.filter(invoice => invoice.email_status === 'failed');
         } else {
           throw new Error('Failed to load clients');
         }
@@ -599,7 +608,7 @@ ${company.email ? company.email + '\n' : ''}${company.phone ? company.phone + '\
       // Get all invoices and filter for scheduled ones
       const response = await authenticatedFetch('/api/invoices');
       const result = await response.json();
-      const allInvoices = result.data;
+      const allInvoices = result.data.invoices;
       const scheduledInvoices = allInvoices.filter((invoice: Invoice) => 
         invoice.status === 'draft' &&
         parseDisplayDate(invoice.due_date) <= today &&
@@ -611,7 +620,7 @@ ${company.email ? company.email + '\n' : ''}${company.phone ? company.phone + '\
         invoice_number: invoice.invoice_number,
         client_name: invoice.client_name,
         client_email: invoice.client_email,
-        amount: invoice.amount,
+        amount: getInvoiceTotal(invoice),
         due_date: invoice.due_date,
         status: invoice.status,
         notes: invoice.notes,
@@ -633,7 +642,7 @@ ${company.email ? company.email + '\n' : ''}${company.phone ? company.phone + '\
       // Get all invoices and filter for overdue ones
       const response = await authenticatedFetch('/api/invoices');
       const result = await response.json();
-      const allInvoices = result.data;
+      const allInvoices = result.data.invoices;
       const overdueInvoices = allInvoices.filter((invoice: Invoice) => 
         (invoice.status === 'sent' || invoice.status === 'overdue') &&
         parseDisplayDate(invoice.due_date) < today
@@ -644,7 +653,7 @@ ${company.email ? company.email + '\n' : ''}${company.phone ? company.phone + '\
         invoice_number: invoice.invoice_number,
         client_name: invoice.client_name,
         client_email: invoice.client_email,
-        amount: invoice.amount,
+        amount: getInvoiceTotal(invoice),
         due_date: invoice.due_date,
         status: invoice.status,
         notes: invoice.notes,
@@ -804,7 +813,7 @@ ${company.email ? company.email + '\n' : ''}${company.phone ? company.phone + '\
         invoice_number: invoice.invoice_number,
         client_name: invoice.client_name,
         client_email: invoice.client_email,
-        amount: invoice.amount,
+        amount: getInvoiceTotal(invoice),
         due_date: invoice.due_date,
         status: invoice.status,
         notes: invoice.notes

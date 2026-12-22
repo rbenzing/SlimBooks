@@ -6,7 +6,7 @@ import { ClientSelector } from './ClientSelector';
 import { CompanyHeader } from './CompanyHeader';
 import { useFormNavigation } from '@/hooks/useFormNavigation';
 import { validateInvoiceForSave, validateInvoiceForSend } from '@/utils/data';
-import { getInvoiceStatusPermissions, calculateInvoiceTotal } from '@/utils/business/invoice.util';
+import { getInvoiceStatusPermissions, calculateInvoiceTotal, parseLineItems } from '@/utils/business/invoice.util';
 import { invoiceService } from '@/services/invoices.svc';
 import { pdfService } from '@/services/pdf.svc';
 import { useRuntimeConfig } from '@/hooks/useRuntimeConfig.hook';
@@ -16,7 +16,10 @@ import { toast } from 'sonner';
 import { type InvoiceItem, type Invoice, type InvoiceStatus } from '@/types';
 import { type Client } from '@/types';
 import { type TaxRate, type ShippingRate } from '@/types';
-import { formatCurrencySync, formatClientAddressSingleLine, toDateInputValue } from '@/utils/formatting';
+import { formatClientAddressSingleLine, toDateInputValue } from '@/utils/formatting';
+import { toCalendarDay } from '@/utils/data';
+import { loadRateSettings } from '@/utils/business/rateSettings.util';
+import { useCurrency } from '@/hooks/useCurrency.hook';
 import { type EditInvoiceResponse } from '@/types/dtos/invoices.types';
 
 // ─────────────────────────────────────────────────────────────
@@ -42,53 +45,6 @@ function areLineItemsEqual(a: InvoiceItem[], b: InvoiceItem[]): boolean {
       Number(item.total) === Number(other.total)
     );
   });
-}
-
-/** A stored line item, before it has been normalised into an InvoiceItem. */
-interface RawLineItem {
-  id?: number;
-  description?: string;
-  desc?: string;
-  quantity?: number | string;
-  qty?: number | string;
-  unit_price?: number | string;
-  price?: number | string;
-  rate?: number | string;
-  unitPrice?: number | string;
-  amount?: number | string;
-  total?: number | string;
-  lineTotal?: number | string;
-}
-
-function parseLineItems(raw: unknown): InvoiceItem[] {
-  if (!raw) return [];
-  try {
-    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
-    if (!Array.isArray(parsed)) return [];
-
-    return (parsed as RawLineItem[])
-      .map((item, index) => {
-        const quantity = parseFloat(String(item.quantity ?? item.qty ?? 1));
-        const unit_price = parseFloat(String(item.unit_price ?? item.price ?? item.rate ?? item.unitPrice ?? 0));
-        const amount = parseFloat(String(item.amount ?? item.total ?? item.lineTotal ?? 0));
-        const calculated = quantity * unit_price;
-        const finalTotal = amount > 0 ? amount : calculated;
-
-        return {
-          id: item.id ?? index + 1,
-          description: item.description ?? item.desc ?? '',
-          quantity: isNaN(quantity) ? 1 : quantity,
-          unit_price: isNaN(unit_price) ? 0 : unit_price,
-          total: isNaN(finalTotal) ? 0 : finalTotal,
-        } as InvoiceItem;
-      })
-      .filter(
-        (item) =>
-          item.description.trim() !== '' || item.unit_price > 0 || item.total > 0
-      );
-  } catch {
-    return [];
-  }
 }
 
 const blankLineItem = (): InvoiceItem => ({
@@ -131,6 +87,7 @@ function reconstructLineItems(record: Invoice): InvoiceItem[] {
 export const EditInvoicePage = () => {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { format } = useCurrency();
   const { data: runtimeConfig } = useRuntimeConfig();
   const pdfEnabled = runtimeConfig?.features.pdf === true;
 
@@ -255,11 +212,8 @@ export const EditInvoicePage = () => {
 
     const loadSettings = async (record: Invoice) => {
       try {
-        const { sqliteService } = await import('@/services/sqlite.svc');
-        if (!sqliteService.isReady()) return;
-
-        const savedTaxRates = (await sqliteService.getSetting('tax_rates', 'tax')) as TaxRate[] | null;
-        if (savedTaxRates) {
+        const { taxRates: savedTaxRates, shippingRates: savedShippingRates } = await loadRateSettings();
+        if (savedTaxRates.length > 0) {
           setTaxRates(savedTaxRates);
           if (record.tax_rate_id) {
             setSelectedTaxRate(savedTaxRates.find((r) => r.id === record.tax_rate_id) ?? null);
@@ -270,8 +224,7 @@ export const EditInvoicePage = () => {
           }
         }
 
-        const savedShippingRates = (await sqliteService.getSetting('shipping_rates', 'shipping')) as ShippingRate[] | null;
-        if (savedShippingRates) {
+        if (savedShippingRates.length > 0) {
           setShippingRates(savedShippingRates);
           if (record.shipping_rate_id) {
             setSelectedShippingRate(
@@ -380,12 +333,12 @@ export const EditInvoicePage = () => {
   // Actions
   // ─────────────────────────────────────────────────────────
 
-  const buildPayload = (statusOverride?: InvoiceStatus) => {
+  const buildPayload = () => {
     if (!selectedClient || !invoice) return null;
 
     const data = { ...invoiceData };
     if (!data.due_date?.trim()) {
-      data.due_date = new Date().toISOString().split('T')[0];
+      data.due_date = toCalendarDay(new Date());
       setInvoiceData(data);
     }
 
@@ -403,7 +356,7 @@ export const EditInvoicePage = () => {
       recurring_template_id: invoice.recurring_template_id,
       amount: subtotal,
       total_amount: total,
-      status: statusOverride ?? data.status,
+      status: data.status,
       due_date: data.due_date,
       description: lineItems.map((i) => i.description).join(', '),
       stripe_invoice_id: invoice.stripe_invoice_id,
@@ -463,7 +416,8 @@ export const EditInvoicePage = () => {
 
     setIsSending(true);
     try {
-      const payload = buildPayload('sent');
+      // The status stays as it is until the email has actually gone.
+      const payload = buildPayload();
       if (!payload) return;
 
       await authenticatedFetch(`/api/invoices/${id}`, {
@@ -772,7 +726,7 @@ export const EditInvoicePage = () => {
                       />
                     </td>
                     <td className="py-3 text-right text-card-foreground">
-                      {formatCurrencySync(item.total || 0)}
+                      {format(item.total || 0)}
                     </td>
                     <td className="py-3">
                       {lineItems.length > 1 && (
@@ -802,7 +756,7 @@ export const EditInvoicePage = () => {
             <div className="w-80">
               <div className="flex justify-between items-center py-2">
                 <span className="text-card-foreground">Subtotal:</span>
-                <span className="text-card-foreground">{formatCurrencySync(subtotal)}</span>
+                <span className="text-card-foreground">{format(subtotal)}</span>
               </div>
 
               <div className="flex justify-between items-center py-2">
@@ -826,7 +780,7 @@ export const EditInvoicePage = () => {
                     ))}
                   </select>
                 </div>
-                <span className="text-card-foreground">{formatCurrencySync(taxAmount)}</span>
+                <span className="text-card-foreground">{format(taxAmount)}</span>
               </div>
 
               <div className="flex justify-between items-center py-2">
@@ -845,29 +799,29 @@ export const EditInvoicePage = () => {
                     <option value="">No Shipping</option>
                     {shippingRates.map((rate) => (
                       <option key={rate.id} value={rate.id}>
-                        {rate.name} (${rate.amount})
+                        {rate.name} ({format(rate.amount)})
                       </option>
                     ))}
                   </select>
                 </div>
-                <span className="text-card-foreground">{formatCurrencySync(shippingAmount)}</span>
+                <span className="text-card-foreground">{format(shippingAmount)}</span>
               </div>
 
               <div className="border-t-2 border-border dark:border-gray-500 pt-2 mt-2">
                 <div className="flex justify-between items-center font-bold text-lg">
                   <span className="text-card-foreground">Invoice Total:</span>
-                  <span className="text-card-foreground">{formatCurrencySync(total)}</span>
+                  <span className="text-card-foreground">{format(total)}</span>
                 </div>
                 {invoiceData.status === 'paid' && (
                   <div className="flex justify-between items-center font-bold text-lg mt-2 text-green-600">
                     <span>Amount Due:</span>
-                    <span>{formatCurrencySync(0)}</span>
+                    <span>{format(0)}</span>
                   </div>
                 )}
                 {(invoiceData.status === 'sent' || invoiceData.status === 'overdue') && (
                   <div className="flex justify-between items-center font-bold text-lg mt-2 text-orange-600">
                     <span>Amount Due:</span>
-                    <span>{formatCurrencySync(total)}</span>
+                    <span>{format(total)}</span>
                   </div>
                 )}
               </div>

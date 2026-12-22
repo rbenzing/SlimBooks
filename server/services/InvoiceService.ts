@@ -7,6 +7,7 @@ import { authConfig } from '../config/index.js';
 import { type ServiceOptions, type InvoiceWithClient, type InvoiceStatus } from '../types/index.js';
 import { type PublicInvoiceDisplay, type PublicInvoiceTokenPayload } from '../types/invoice.types.js';
 import { invoiceNumberService } from './InvoiceNumberService.js';
+import { stripeService } from './StripeService.js';
 import { epochToCalendarDay, toEpochMillis, utcNow } from '../utils/utcTime.util.js';
 
 /**
@@ -15,6 +16,10 @@ import { epochToCalendarDay, toEpochMillis, utcNow } from '../utils/utcTime.util
  * statement, which is how two of them would eventually drift apart.
  */
 const SETTING_BY_KEY = 'SELECT value FROM settings WHERE `key` = ? AND category = ?';
+
+/** Nothing left to collect. */
+const isSettled = (status: InvoiceStatus | undefined): boolean =>
+  status === 'paid' || status === 'cancelled';
 
 /**
  * Invoice Service
@@ -27,6 +32,7 @@ export class InvoiceService {
   async getAllInvoices(filters: {
     status?: InvoiceStatus;
     client_id?: number;
+    search?: string;
   } = {}, options: ServiceOptions = {}): Promise<{
     invoices: InvoiceWithClient[];
     pagination: {
@@ -37,7 +43,7 @@ export class InvoiceService {
     };
   }> {
     const { limit = 50, offset = 0 } = options;
-    const { status, client_id } = filters;
+    const { status, client_id, search } = filters;
     
     let query = `
       SELECT i.*, c.name as client_name, c.email as client_email 
@@ -57,6 +63,11 @@ export class InvoiceService {
       conditions.push('i.client_id = ?');
       params.push(client_id);
     }
+
+    if (search) {
+      conditions.push('(i.invoice_number LIKE ? OR c.name LIKE ?)');
+      params.push(`%${search}%`, `%${search}%`);
+    }
     
     if (conditions.length > 0) {
       query += ' WHERE ' + conditions.join(' AND ');
@@ -68,7 +79,7 @@ export class InvoiceService {
     const invoices = await databaseService.getMany<InvoiceWithClient>(query, params);
 
     // Get total count for pagination
-    let countQuery = 'SELECT COUNT(*) as count FROM invoices i';
+    let countQuery = 'SELECT COUNT(*) as count FROM invoices i LEFT JOIN clients c ON i.client_id = c.id';
     if (conditions.length > 0) {
       countQuery += ' WHERE ' + conditions.join(' AND ');
     }
@@ -134,16 +145,18 @@ export class InvoiceService {
       }
 
       // Get company settings for public display (independent reads)
-      const [companySettings, invoiceTemplate] = await Promise.all([
-        databaseService.getOne<{value: string}>(SETTING_BY_KEY, ['company_settings', 'company']),
-        databaseService.getOne<{value: string}>(SETTING_BY_KEY, ['invoice_template', 'appearance'])
+      const [companySettings, invoiceTemplate, currencySettings] = await Promise.all([
+        databaseService.getOne<{value: string}>(SETTING_BY_KEY, ['company.company_settings', 'company']),
+        databaseService.getOne<{value: string}>(SETTING_BY_KEY, ['appearance.invoice_template', 'appearance']),
+        databaseService.getOne<{value: string}>(SETTING_BY_KEY, ['general.currency_format_settings', 'general'])
       ]);
 
       // Include settings in the response for public display
       return {
         ...invoice,
         companySettings: companySettings ? JSON.parse(companySettings.value) : null,
-        invoiceTemplate: invoiceTemplate?.value || 'modern-blue'
+        invoiceTemplate: invoiceTemplate?.value || 'modern-blue',
+        currencySettings: currencySettings ? JSON.parse(currencySettings.value) : null
       };
 
     } catch {
@@ -154,7 +167,7 @@ export class InvoiceService {
   /**
    * Generate secure public token for invoice
    */
-  async generatePublicInvoiceToken(id: number): Promise<{
+  async generatePublicInvoiceToken(id: number, publicUrl: string): Promise<{
     token: string;
     expiresIn: string;
     publicUrl: string;
@@ -179,15 +192,15 @@ export class InvoiceService {
       invoiceId: id,
       type: 'public_invoice',
       iat: Math.floor(Date.now() / 1000),
-      exp: Math.floor(Date.now() / 1000) + (24 * 60 * 60) // 24 hours
+      exp: Math.floor(Date.now() / 1000) + (30 * 24 * 60 * 60) // 30 days
     };
 
     const token = jwt.sign(tokenPayload, authConfig.jwtSecret);
 
     return {
       token,
-      expiresIn: '24h',
-      publicUrl: `${process.env.CLIENT_URL}/invoice/${id}?token=${token}`
+      expiresIn: '30d',
+      publicUrl: `${publicUrl}/invoice/${id}?token=${token}`
     };
   }
 
@@ -421,6 +434,13 @@ export class InvoiceService {
     }
 
     const success = await databaseService.updateRecord('invoices', id, updateData);
+
+    const changed = { ...existingInvoice, ...updateData } as InvoiceWithClient;
+    const charge = (invoice: InvoiceWithClient) => invoice.total_amount || invoice.amount;
+    if (charge(changed) !== charge(existingInvoice) || isSettled(changed.status)) {
+      await stripeService.retirePaymentLink(id);
+    }
+
     return success ? 1 : 0;
   }
 
@@ -446,6 +466,9 @@ export class InvoiceService {
     if (invoice.status === 'paid') {
       throw new Error('Cannot delete paid invoices');
     }
+
+    // A live link would collect money for an invoice that no longer exists.
+    await stripeService.retirePaymentLink(id);
 
     const success = await databaseService.deleteById('invoices', id);
     return success ? 1 : 0;
@@ -531,6 +554,10 @@ export class InvoiceService {
       WHERE id = ?
     `, [status, id]);
 
+    if (isSettled(status)) {
+      await stripeService.retirePaymentLink(id);
+    }
+
     return result.changes;
   }
 
@@ -548,7 +575,7 @@ export class InvoiceService {
 
     const result = await databaseService.executeQuery(`
       UPDATE invoices
-      SET status = 'sent', email_status = 'sent', email_sent_at = ?, updated_at = ${databaseService.dialect.now()}
+      SET status = CASE WHEN status = 'paid' THEN status ELSE 'sent' END, email_status = 'sent', email_sent_at = ?, updated_at = ${databaseService.dialect.now()}
       WHERE id = ?
     `, [sentAt, id]);
 

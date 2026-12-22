@@ -251,7 +251,7 @@ export const serverConfig: ServerConfig = {
   // Rate limiting configuration
   rateLimiting: {
     windowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS || '900000'), // 15 minutes
-    maxRequests: parseInt(process.env.RATE_LIMIT_MAX_REQUESTS || '100'), // requests per window
+    maxRequests: parseInt(process.env.RATE_LIMIT_MAX_REQUESTS || '1000'), // requests per window
     loginWindowMs: parseInt(process.env.LOGIN_RATE_LIMIT_WINDOW_MS || '900000'),
     loginMaxRequests: parseInt(process.env.LOGIN_RATE_LIMIT_MAX_ATTEMPTS || '5') // login attempts per window
   }

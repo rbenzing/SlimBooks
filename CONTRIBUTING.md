@@ -30,12 +30,12 @@ This project and everyone participating in it is governed by our [Code of Conduc
 1. **Fork the repository** on GitHub
 2. **Clone your fork** locally:
    ```bash
-   git clone https://github.com/your-username/slimbooks.git
-   cd slimbooks
+   git clone https://github.com/your-username/SlimBooks.git
+   cd SlimBooks
    ```
 3. **Add the upstream remote**:
    ```bash
-   git remote add upstream https://github.com/original-owner/slimbooks.git
+   git remote add upstream https://github.com/rbenzing/SlimBooks.git
    ```
 4. **Install dependencies**:
    ```bash
@@ -51,17 +51,16 @@ This project and everyone participating in it is governed by our [Code of Conduc
 ### Branching Strategy
 
 - `main` - Production-ready code
-- `develop` - Integration branch for features
 - `feature/feature-name` - New features
 - `bugfix/bug-description` - Bug fixes
 - `hotfix/critical-fix` - Critical production fixes
 
 ### Making Changes
 
-1. **Create a new branch** from `develop`:
+1. **Create a new branch** from `main`:
    ```bash
-   git checkout develop
-   git pull upstream develop
+   git checkout main
+   git pull upstream main
    git checkout -b feature/your-feature-name
    ```
 

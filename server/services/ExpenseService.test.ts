@@ -69,8 +69,7 @@ describe('createExpense', () => {
     await expect(expenseService.createExpense({ ...validExpense, amount: -5 })).rejects.toThrow(/amount/i);
   });
 
-  it('rejects a missing description or date', async () => {
-    await expect(expenseService.createExpense({ ...validExpense, description: '' })).rejects.toThrow(/description/i);
+  it('rejects a missing date', async () => {
     await expect(expenseService.createExpense({ ...validExpense, date: '' })).rejects.toThrow(/date/i);
   });
 

@@ -3,6 +3,7 @@
 
 import { type Request, type Response } from 'express';
 import { emailService } from '../services/EmailService.js';
+import { isValidEmail } from '../utils/email.util.js';
 import { asyncHandler, ValidationError } from '../middleware/index.js';
 
 /**
@@ -44,7 +45,7 @@ export const sendEmail = asyncHandler(async (req: Request, res: Response): Promi
     to?: string; subject?: string; html?: string; text?: string;
   };
 
-  if (!to || typeof to !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
+  if (!to || typeof to !== 'string' || !isValidEmail(to)) {
     throw new ValidationError('A valid recipient address is required');
   }
   if (!subject || typeof subject !== 'string') {

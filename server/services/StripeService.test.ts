@@ -429,7 +429,7 @@ describe('checkout reconciliation', () => {
     givenSession(aSession());
     // Invoice lookup succeeds; the two idempotency probes find nothing.
     db.getOne.mockImplementation((sql: string) =>
-      flattenSql(sql).startsWith('SELECT * FROM invoices') ? anInvoice() : undefined
+      flattenSql(sql).includes('FROM invoices i') ? anInvoice() : undefined
     );
   });
 
@@ -456,7 +456,7 @@ describe('checkout reconciliation', () => {
   it('records the Stripe id, which is what makes a retry harmless', async () => {
     await stripeService.handleWebhook(Buffer.from('{}'), 'sig');
 
-    expect(createPayment.mock.calls[0][0].stripe_payment_id).toBe('cs_1');
+    expect(createPayment.mock.calls[0][0].stripe_payment_id).toBe('pi_1');
   });
 
   it('dates the payment as a local calendar day, not a UTC one', async () => {
@@ -500,7 +500,7 @@ describe('checkout reconciliation', () => {
   it('does not book the same event twice when Stripe redelivers it', async () => {
     db.getOne.mockImplementation((sql: string) => {
       const query = flattenSql(sql);
-      if (query.startsWith('SELECT * FROM invoices')) return anInvoice();
+      if (query.includes('FROM invoices i')) return anInvoice();
       if (query.includes('stripe_payment_id = ?')) return { id: 99 };
       return undefined;
     });
@@ -513,7 +513,7 @@ describe('checkout reconciliation', () => {
   it('still marks the invoice paid on a redelivery, in case the first attempt half-finished', async () => {
     db.getOne.mockImplementation((sql: string) => {
       const query = flattenSql(sql);
-      if (query.startsWith('SELECT * FROM invoices')) return anInvoice();
+      if (query.includes('FROM invoices i')) return anInvoice();
       if (query.includes('stripe_payment_id = ?')) return { id: 99 };
       return undefined;
     });
@@ -523,12 +523,12 @@ describe('checkout reconciliation', () => {
     expect(db.queries.some(q => flattenSql(q.sql).includes("SET status = 'paid'"))).toBe(true);
   });
 
-  it('does not book a second payment for an invoice Stripe already settled', async () => {
+  it('does not book a payment intent that is already in the ledger', async () => {
     // One checkout raises both checkout.session.completed and
     // payment_intent.succeeded, under different ids.
     db.getOne.mockImplementation((sql: string) => {
       const query = flattenSql(sql);
-      if (query.startsWith('SELECT * FROM invoices')) return anInvoice();
+      if (query.includes('FROM invoices i')) return anInvoice();
       if (query.includes("method = 'stripe'")) return { id: 99 };
       return undefined;
     });
@@ -591,7 +591,7 @@ describe('payment intent reconciliation', () => {
       metadata: { invoice_id: '7' }
     });
     db.getOne.mockImplementation((sql: string) =>
-      flattenSql(sql).startsWith('SELECT * FROM invoices') ? anInvoice() : undefined
+      flattenSql(sql).includes('FROM invoices i') ? anInvoice() : undefined
     );
   });
 

@@ -319,3 +319,11 @@ describe('the password field', () => {
     expect((screen.getByLabelText(/^password/i) as HTMLInputElement).type).toBe('text');
   });
 });
+
+describe('a stored password', () => {
+  it('can be tested without retyping it', () => {
+    renderTab(configured({ smtp_password: '', smtp_password_set: true }));
+
+    expect(screen.getByRole('button', { name: /test connection/i })).toBeEnabled();
+  });
+});

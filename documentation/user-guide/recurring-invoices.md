@@ -47,7 +47,7 @@ same.
 
 ## Doing it by hand
 
-You can generate on demand rather than waiting:
+Generating on demand is available through the API only, not from a screen:
 
 - **Process all due templates** — raises everything currently due
 - **Process one template** — raises just that one
@@ -62,7 +62,7 @@ check here first: an inactive template is the usual answer.
 
 ## What generation produces
 
-An ordinary invoice, in `draft` or `sent` depending on your configuration, with
+An ordinary invoice, in `draft`, with
 its own number from the normal sequence. Edit it, send it, and record payment
 as usual.
 

@@ -3,7 +3,6 @@
 
 import express from 'express';
 import cors from 'cors';
-import cookieParser from 'cookie-parser';
 import { join } from 'node:path';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
@@ -81,11 +80,10 @@ export const createApp = async (runtime: Runtime) => {
   //
   // It sits after the rate limiter on purpose: the endpoint is public, and
   // Stripe backs off and retries on a 429.
-  app.use('/api/webhooks', webhookRoutes);
+  if (!runtime.switchedOff.has('stripe')) app.use('/api/webhooks', webhookRoutes);
 
   app.use(express.json({ limit: '10mb' }));
   app.use(express.urlencoded({ limit: '10mb', extended: true }));
-  app.use(cookieParser());
 
   // There was a `POST /api/upload` here, with no authentication of any kind,
   // writing whatever it was handed into uploadsDir. Nothing called it: logo
@@ -96,7 +94,7 @@ export const createApp = async (runtime: Runtime) => {
   // Uploads are written and served through the same provider, so the two can no
   // longer drift apart — and a database-backed provider works here, which
   // express.static could never serve.
-  app.use('/uploads', createUploadsRoute(runtime));
+  if (!runtime.switchedOff.has('uploads')) app.use('/uploads', createUploadsRoute(runtime));
   app.use(express.static(runtime.paths.staticDir));
 
   app.use('/', createRoutes(runtime));

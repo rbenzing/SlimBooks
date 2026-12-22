@@ -36,10 +36,6 @@ their evening.
 - `server/config/index.ts` reads it at startup into `APP_VERSION`, which is
   what `/api/health` and `/api/config` report, and what the running server
   believes it is.
-- `initial.seed.ts` writes it to the `app_version` setting at install. That row
-  records **the version that created the database** and is never updated
-  afterwards, so it is install provenance, not a live version — read
-  `/api/health` for what is running now.
 - `package-lock.json` carries a copy in two places. `npm version` keeps them in
   step; a hand-edit does not.
 - `.github/workflows/release.yml` refuses to publish a tag that disagrees with

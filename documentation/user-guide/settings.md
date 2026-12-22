@@ -26,7 +26,7 @@ keeps working regardless of how the install is hosted.
 
 ### Tax rates
 
-Define the rates you charge. They become selectable on invoice line items.
+Define the rates you charge. You pick one per invoice.
 
 ### Fiscal year
 

@@ -24,6 +24,13 @@ interface JWTPayload {
   iat: number;
 }
 
+export interface RefreshPayload {
+  userId: number;
+  type: 'refresh';
+  /** Milliseconds: `iat` is whole seconds, too coarse to order against a password change. */
+  issuedAt: number;
+}
+
 interface TokenGenerationUser {
   id: number;
   email: string;
@@ -48,7 +55,7 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
     
     // Verify JWT token
     try {
-      const decoded = jwt.verify(token, authConfig.jwtSecret) as JWTPayload;
+      const decoded = verifyToken(token);
 
       // Get user from database via service
       const user = await authService.getUserById(decoded.userId);
@@ -195,7 +202,7 @@ export const optionalAuth = async (req: Request, res: Response, next: NextFuncti
     
     if (token) {
       try {
-        const decoded = jwt.verify(token, authConfig.jwtSecret) as JWTPayload;
+        const decoded = verifyToken(token);
         const user = await authService.getUserById(decoded.userId);
         
         if (user && (!user.account_locked_until || new Date(user.account_locked_until) <= new Date())) {
@@ -239,7 +246,28 @@ export const generateToken = (user: TokenGenerationUser): string => {
  * @returns Decoded token payload
  */
 export const verifyToken = (token: string): JWTPayload => {
-  return jwt.verify(token, authConfig.jwtSecret) as JWTPayload;
+  const payload = jwt.verify(token, authConfig.jwtSecret) as JWTPayload;
+  if (payload.type !== 'access') {
+    throw new Error('Not an access token');
+  }
+  return payload;
+};
+
+/** A long-lived token whose only use is obtaining a new access token. */
+export const generateRefreshToken = (user: Pick<TokenGenerationUser, 'id'>): string => {
+  const payload: RefreshPayload = { userId: user.id, type: 'refresh', issuedAt: Date.now() };
+
+  return jwt.sign(payload, authConfig.jwtRefreshSecret, {
+    expiresIn: Math.floor(authConfig.refreshTokenExpiry / 1000)
+  });
+};
+
+export const verifyRefreshToken = (token: string): RefreshPayload => {
+  const payload = jwt.verify(token, authConfig.jwtRefreshSecret) as RefreshPayload;
+  if (payload.type !== 'refresh') {
+    throw new Error('Not a refresh token');
+  }
+  return payload;
 };
 
 /**

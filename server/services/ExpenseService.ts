@@ -103,7 +103,7 @@ export class ExpenseService {
    */
   async createExpense(expenseData: {
     amount: number;
-    description: string;
+    description?: string;
     category?: string;
     date: string;
     vendor?: string;
@@ -121,10 +121,6 @@ export class ExpenseService {
     // Validate required fields
     if (!expenseData.amount || typeof expenseData.amount !== 'number' || expenseData.amount <= 0) {
       throw new Error('Valid expense amount is required');
-    }
-
-    if (!expenseData.description || typeof expenseData.description !== 'string') {
-      throw new Error('Expense description is required');
     }
 
     if (!expenseData.date || typeof expenseData.date !== 'string') {
@@ -149,7 +145,7 @@ export class ExpenseService {
     const expenseRecord = {
       id: nextId,
       amount: expenseData.amount,
-      description: expenseData.description,
+      description: expenseData.description || '',
       category: expenseData.category || null,
       date: expenseData.date,
       vendor: expenseData.vendor || null,
@@ -270,6 +266,62 @@ export class ExpenseService {
 
     const success = await databaseService.deleteById('expenses', id);
     return success ? 1 : 0;
+  }
+
+  /**
+   * Delete several expenses
+   */
+  async bulkDeleteExpenses(expenseIds: number[]): Promise<number> {
+    const placeholders = await this.requireExpenses(expenseIds);
+    const result = await databaseService.executeQuery(
+      `DELETE FROM expenses WHERE id IN (${placeholders})`,
+      expenseIds
+    );
+    return result.changes;
+  }
+
+  /**
+   * Set the category and/or vendor of several expenses
+   */
+  async bulkUpdateExpenses(expenseIds: number[], updates: { category?: string; vendor?: string }): Promise<number> {
+    const fields = Object.entries(updates ?? {});
+    const allowed = fields.every(([field, value]) =>
+      (field === 'category' || field === 'vendor') && typeof value === 'string' && value !== '');
+    if (fields.length === 0 || !allowed) {
+      throw new Error('updates must set a category or a vendor');
+    }
+
+    const placeholders = await this.requireExpenses(expenseIds);
+    const result = await databaseService.executeQuery(
+      `UPDATE expenses SET ${fields.map(([field]) => `${field} = ?`).join(', ')}, ` +
+        `updated_at = ${databaseService.dialect.now()} WHERE id IN (${placeholders})`,
+      [...fields.map(([, value]) => value), ...expenseIds]
+    );
+    return result.changes;
+  }
+
+  /** The placeholder list for a bulk statement, once every id is known to exist. */
+  private async requireExpenses(expenseIds: number[]): Promise<string> {
+    if (!Array.isArray(expenseIds) || expenseIds.length === 0) {
+      throw new Error('expenseIds must be a non-empty array');
+    }
+    if (expenseIds.length > 500) {
+      throw new Error('Maximum 500 expenses can be changed at once');
+    }
+    if (!expenseIds.every(id => Number.isInteger(id) && id > 0)) {
+      throw new Error('All expense IDs must be valid numbers');
+    }
+
+    const placeholders = expenseIds.map(() => '?').join(',');
+    const existing = await databaseService.getMany<{ id: number }>(
+      `SELECT id FROM expenses WHERE id IN (${placeholders})`,
+      expenseIds
+    );
+    if (existing.length !== expenseIds.length) {
+      throw new Error('One or more expense IDs not found');
+    }
+
+    return placeholders;
   }
 
   /**

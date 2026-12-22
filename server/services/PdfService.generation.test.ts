@@ -10,9 +10,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const { launch } = vi.hoisted(() => ({ launch: vi.fn() }));
-const { getSettingByKey, updateFormatSettings } = vi.hoisted(() => ({
+const { getSettingByKey, saveSetting } = vi.hoisted(() => ({
   getSettingByKey: vi.fn(),
-  updateFormatSettings: vi.fn()
+  saveSetting: vi.fn()
 }));
 const { getOne, exists, tableExists, executeQuery } = vi.hoisted(() => ({
   getOne: vi.fn(),
@@ -23,7 +23,7 @@ const { getOne, exists, tableExists, executeQuery } = vi.hoisted(() => ({
 
 vi.mock('puppeteer', () => ({ default: { launch } }));
 vi.mock('./SettingsService.js', () => ({
-  settingsService: { getSettingByKey, updateFormatSettings }
+  settingsService: { getSettingByKey, saveSetting }
 }));
 vi.mock('../core/DatabaseService.js', () => ({
   databaseService: { getOne, exists, tableExists, executeQuery, getMany: vi.fn() }
@@ -132,7 +132,7 @@ describe('generateInvoicePDF', () => {
     const page = makePage();
     launch.mockResolvedValue(makeBrowser(page));
 
-    await pdfService.generateInvoicePDF(7, 'tok');
+    await pdfService.generateInvoicePDF(7, 'tok', 'https://books.example.com');
 
     expect(launch).toHaveBeenCalled();
   });
@@ -141,14 +141,14 @@ describe('generateInvoicePDF', () => {
     const page = makePage();
     await withPage(page);
 
-    await expect(pdfService.generateInvoicePDF(7, 'tok')).resolves.toEqual(A_PDF);
+    await expect(pdfService.generateInvoicePDF(7, 'tok', 'https://books.example.com')).resolves.toEqual(A_PDF);
   });
 
   it('renders the public invoice URL carrying the access token', async () => {
     const page = makePage();
     await withPage(page);
 
-    await pdfService.generateInvoicePDF(7, 'tok-123');
+    await pdfService.generateInvoicePDF(7, 'tok-123', 'https://books.example.com');
 
     const [url] = page.goto.mock.calls[0];
     expect(url).toMatch(/\/invoice\/7\?token=tok-123$/);
@@ -159,7 +159,7 @@ describe('generateInvoicePDF', () => {
     const page = makePage();
     await withPage(page);
 
-    await pdfService.generateInvoicePDF(7, 'tok');
+    await pdfService.generateInvoicePDF(7, 'tok', 'https://books.example.com');
 
     expect(page.waitForSelector).toHaveBeenCalledWith('.bg-card', expect.anything());
     expect(page.waitForSelector.mock.invocationCallOrder[0])
@@ -170,7 +170,7 @@ describe('generateInvoicePDF', () => {
     const page = makePage();
     await withPage(page);
 
-    await pdfService.generateInvoicePDF(7, 'tok');
+    await pdfService.generateInvoicePDF(7, 'tok', 'https://books.example.com');
 
     expect(page.close).toHaveBeenCalledTimes(1);
   });
@@ -180,7 +180,7 @@ describe('generateInvoicePDF', () => {
     const page = makePage({ pdf: vi.fn().mockRejectedValue(new Error('render crashed')) });
     await withPage(page);
 
-    await expect(pdfService.generateInvoicePDF(7, 'tok')).rejects.toThrow(/render crashed/);
+    await expect(pdfService.generateInvoicePDF(7, 'tok', 'https://books.example.com')).rejects.toThrow(/render crashed/);
     expect(page.close).toHaveBeenCalledTimes(1);
   });
 
@@ -190,7 +190,7 @@ describe('generateInvoicePDF', () => {
     });
     await withPage(page);
 
-    await expect(pdfService.generateInvoicePDF(7, 'tok')).rejects.toThrow(/HTTP 404/);
+    await expect(pdfService.generateInvoicePDF(7, 'tok', 'https://books.example.com')).rejects.toThrow(/HTTP 404/);
     expect(page.pdf).not.toHaveBeenCalled();
     expect(page.close).toHaveBeenCalled();
   });
@@ -201,7 +201,7 @@ describe('generateInvoicePDF', () => {
     });
     await withPage(page);
 
-    await expect(pdfService.generateInvoicePDF(7, 'tok')).rejects.toThrow(/content not found/i);
+    await expect(pdfService.generateInvoicePDF(7, 'tok', 'https://books.example.com')).rejects.toThrow(/content not found/i);
     expect(page.pdf).not.toHaveBeenCalled();
   });
 
@@ -209,7 +209,7 @@ describe('generateInvoicePDF', () => {
     const page = makePage({ pdf: vi.fn().mockResolvedValue(Buffer.alloc(0)) });
     await withPage(page);
 
-    await expect(pdfService.generateInvoicePDF(7, 'tok')).rejects.toThrow(/empty/i);
+    await expect(pdfService.generateInvoicePDF(7, 'tok', 'https://books.example.com')).rejects.toThrow(/empty/i);
   });
 
   it('rejects a document that is not actually a PDF', async () => {
@@ -218,29 +218,29 @@ describe('generateInvoicePDF', () => {
     const page = makePage({ pdf: vi.fn().mockResolvedValue(Buffer.from('<!DOCTYPE html>')) });
     await withPage(page);
 
-    await expect(pdfService.generateInvoicePDF(7, 'tok')).rejects.toThrow(/not a valid PDF/i);
+    await expect(pdfService.generateInvoicePDF(7, 'tok', 'https://books.example.com')).rejects.toThrow(/not a valid PDF/i);
   });
 
   it('applies the stored paper format', async () => {
     getSettingByKey.mockImplementation(async (key: string) =>
-      key === 'pdf_format' ? { format: 'Letter' } : null
+      key === 'appearance.pdf_format' ? { format: 'Letter' } : null
     );
     const page = makePage();
     await withPage(page);
 
-    await pdfService.generateInvoicePDF(7, 'tok');
+    await pdfService.generateInvoicePDF(7, 'tok', 'https://books.example.com');
 
     expect(page.pdf.mock.calls[0][0]).toMatchObject({ format: 'Letter' });
   });
 
   it('lets an explicit option override the stored setting', async () => {
     getSettingByKey.mockImplementation(async (key: string) =>
-      key === 'pdf_format' ? { format: 'Letter' } : null
+      key === 'appearance.pdf_format' ? { format: 'Letter' } : null
     );
     const page = makePage();
     await withPage(page);
 
-    await pdfService.generateInvoicePDF(7, 'tok', { format: 'A3' });
+    await pdfService.generateInvoicePDF(7, 'tok', 'https://books.example.com', { format: 'A3' });
 
     expect(page.pdf.mock.calls[0][0]).toMatchObject({ format: 'A3' });
   });
@@ -251,7 +251,7 @@ describe('generatePagePDF', () => {
     const page = makePage();
     await withPage(page);
 
-    await expect(pdfService.generatePagePDF('http://localhost:8080/reports')).resolves.toEqual(A_PDF);
+    await expect(pdfService.generatePagePDF('http://localhost:8080/reports', ['localhost'])).resolves.toEqual(A_PDF);
     expect(page.goto.mock.calls[0][0]).toBe('http://localhost:8080/reports');
   });
 
@@ -259,7 +259,7 @@ describe('generatePagePDF', () => {
     const page = makePage();
     await withPage(page);
 
-    await pdfService.generatePagePDF('http://localhost:8080/reports');
+    await pdfService.generatePagePDF('http://localhost:8080/reports', ['localhost']);
 
     expect(page.pdf.mock.calls[0][0]).toMatchObject({ format: 'A4', printBackground: true });
   });
@@ -268,7 +268,7 @@ describe('generatePagePDF', () => {
     const page = makePage();
     await withPage(page);
 
-    await pdfService.generatePagePDF('http://localhost:8080/reports', { landscape: true });
+    await pdfService.generatePagePDF('http://localhost:8080/reports', ['localhost'], { landscape: true });
 
     expect(page.pdf.mock.calls[0][0]).toMatchObject({ landscape: true });
   });
@@ -277,7 +277,7 @@ describe('generatePagePDF', () => {
     const page = makePage({ goto: vi.fn().mockRejectedValue(new Error('unreachable')) });
     await withPage(page);
 
-    await expect(pdfService.generatePagePDF('http://localhost:8080/reports')).rejects.toThrow(/unreachable/);
+    await expect(pdfService.generatePagePDF('http://localhost:8080/reports', ['localhost'])).rejects.toThrow(/unreachable/);
     expect(page.close).toHaveBeenCalledTimes(1);
   });
 });
@@ -355,7 +355,7 @@ describe('updatePDFFormat', () => {
   it('stores a supported format', async () => {
     await pdfService.updatePDFFormat('Letter');
 
-    expect(updateFormatSettings).toHaveBeenCalledWith({ pdf_format: { format: 'Letter' } });
+    expect(saveSetting).toHaveBeenCalledWith('pdf_format', { format: 'Letter' }, 'appearance');
   });
 
   it('accepts every supported paper size', async () => {
@@ -366,6 +366,6 @@ describe('updatePDFFormat', () => {
 
   it('refuses an unsupported format rather than storing an unusable one', async () => {
     await expect(pdfService.updatePDFFormat('Tabloid')).rejects.toThrow(/invalid pdf format/i);
-    expect(updateFormatSettings).not.toHaveBeenCalled();
+    expect(saveSetting).not.toHaveBeenCalled();
   });
 });

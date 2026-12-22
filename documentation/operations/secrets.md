@@ -1,14 +1,14 @@
 # Secrets
 
-Slimbooks signs sessions with three secrets. **Left blank, it signs them with
-values published in this repository, which means anyone can mint a valid
-session for your install.**
+Slimbooks reads three secrets. **The server refuses to start without
+`JWT_SECRET`, or with any of them set to a placeholder published in this
+repository.**
 
 | Variable | Signs |
 |---|---|
-| `JWT_SECRET` | Access tokens |
-| `JWT_REFRESH_SECRET` | Refresh tokens |
-| `SESSION_SECRET` | Sessions |
+| `JWT_SECRET` | Access, refresh and invoice-link tokens |
+| `JWT_REFRESH_SECRET` | Signs refresh tokens. Changing it ends refresh for every session |
+| `SESSION_SECRET` | Reserved: not currently used to sign anything |
 
 Generate them before exposing the install to any network.
 

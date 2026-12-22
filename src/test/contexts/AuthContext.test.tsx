@@ -22,8 +22,10 @@ const {
   getToken,
   isTokenExpired,
   toastWarning,
-  toastDismiss
+  toastDismiss,
+  refreshAccessToken
 } = vi.hoisted(() => ({
+  refreshAccessToken: vi.fn(),
   startMonitoring: vi.fn(),
   stopMonitoring: vi.fn(),
   verifyToken: vi.fn(),
@@ -58,6 +60,8 @@ vi.mock('@/utils/api/auth.util', () => ({
   setAuthTokens: vi.fn(),
   TokenPersistence: { Persistent: 'persistent', Session: 'session' }
 }));
+
+vi.mock('@/utils/api/refresh.util', () => ({ refreshAccessToken }));
 
 vi.mock('sonner', () => ({
   toast: {
@@ -159,5 +163,31 @@ describe('AuthContext session monitoring', () => {
     onExpired();
 
     expect(await screen.findByTestId('who')).toHaveTextContent('anonymous');
+  });
+});
+
+describe('AuthContext session restore', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getToken.mockReturnValue('an.expired.token');
+    isTokenExpired.mockReturnValue(true);
+    verifyToken.mockResolvedValue({ id: 1, email: 'admin@slimbooks.app', role: 'admin' });
+  });
+
+  it('refreshes an expired access token instead of signing out', async () => {
+    refreshAccessToken.mockResolvedValue(true);
+
+    renderProvider();
+
+    expect(await screen.findByTestId('who')).toHaveTextContent('admin@slimbooks.app');
+  });
+
+  it('signs out when the refresh is declined', async () => {
+    refreshAccessToken.mockResolvedValue(false);
+
+    renderProvider();
+
+    expect(await screen.findByTestId('who')).toHaveTextContent('anonymous');
+    expect(verifyToken).not.toHaveBeenCalled();
   });
 });

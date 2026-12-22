@@ -18,6 +18,7 @@ import { up as migration014 } from './014_normalize_timestamps.js';
 import { up as migration015 } from './015_epoch_timestamps.js';
 import { up as migration016 } from './016_backfill_issue_date.js';
 import { up as migration017 } from './017_add_audit_log.js';
+import { up as migration018 } from './018_repair_escaped_text.js';
 
 export interface Migration {
   id: string;
@@ -124,6 +125,12 @@ const migrations: Migration[] = [
     id: '017',
     name: 'add_audit_log',
     up: migration017
+  },
+  {
+    id: '018',
+    name: 'repair_escaped_text',
+    up: migration018,
+    repairsData: true
   }
 ];
 

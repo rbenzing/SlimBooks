@@ -5,7 +5,7 @@ import {
   type Request, 
   type Response 
 } from 'express';
-import { settingsService, isSecretSettingKey } from '../services/SettingsService.js';
+import { settingsService, isSecretSettingKey, redactSetting } from '../services/SettingsService.js';
 import { auditService, actorIp } from '../services/AuditService.js';
 import {
   NotFoundError, 
@@ -17,17 +17,15 @@ import {
   type ProjectSettingsRequest, 
   type SettingsSaveRequest 
 } from '../types/api.types.js';
+import type { ProjectSettings } from '../types/index.js';
 import { routeParam } from '../utils/routeParams.util.js';
 
 /**
- * What a credential reads back as over HTTP.
- *
- * `null` rather than a marker string on purpose: the settings UI posts back
- * whatever it was handed, and `updateProjectSettings` already skips a secret
- * whose submitted value is null/undefined/empty. A marker string would round-trip
- * and overwrite the real credential with the marker.
+ * The only characters a setting key is written with. MySQL's collations match
+ * accented and space-padded spellings to the plain key, which would slip a
+ * secret past the name check.
  */
-const REDACTED = null;
+const SETTING_KEY = /^[A-Za-z0-9_.-]+$/;
 
 /**
  * Get all settings or filter by category
@@ -44,7 +42,7 @@ export const getAllSettings = asyncHandler(async (req: Request, res: Response): 
   // itself a secret; its value is.
   const redacted = Object.fromEntries(
     Object.entries(settings as Record<string, unknown>)
-      .map(([key, value]) => [key, isSecretSettingKey(key) ? REDACTED : value])
+      .map(([key, value]) => [key, redactSetting(key, value)])
   );
 
   res.json({ success: true, settings: redacted });
@@ -60,13 +58,12 @@ export const getSettingByKey = asyncHandler(async (req: Request, res: Response):
     throw new ValidationError('Setting key parameter is required');
   }
 
-  if (isSecretSettingKey(key)) {
-    res.json({ success: true, value: REDACTED });
-    return;
+  if (!SETTING_KEY.test(key)) {
+    throw new ValidationError('Invalid setting key');
   }
 
   const value = await settingsService.getSettingByKey(key);
-  res.json({ success: true, value });
+  res.json({ success: true, value: redactSetting(key, value) });
 });
 
 /**
@@ -179,44 +176,9 @@ export const updateProjectSettings = asyncHandler(async (req: Request<object, ob
   }
 
   try {
-    // Ensure all required properties have default values for exactOptionalPropertyTypes
-    const projectSettings = {
-      stripe: {
-        enabled: false,
-        publishable_key: '',
-        configured: false,
-        ...settings.stripe
-      },
-      // Credentials arrive alongside the rest; blank ones are dropped by the
-      // service rather than overwriting what is stored.
-      email: {
-        enabled: false,
-        smtp_host: '',
-        smtp_port: 587,
-        smtp_user: '',
-        smtp_pass: '',
-        email_from: '',
-        configured: false,
-        ...settings.email
-      },
-      security: {
-        require_email_verification: false,
-        max_failed_login_attempts: 5,
-        account_lockout_duration: 30,
-        ...settings.security,
-        // Merged field-by-field, not replaced wholesale: a partial policy from
-        // the client (e.g. only `min_length` changed) must not blank out the
-        // other rules, and every field must resolve to satisfy `ProjectSettings`.
-        password_policy: {
-          min_length: 8,
-          require_uppercase: false,
-          require_lowercase: false,
-          require_numbers: false,
-          require_special: false,
-          ...settings.security?.password_policy
-        }
-      }
-    };
+    // Only what was sent is written. Filling in defaults here reset every
+    // section and field a partial request left out.
+    const projectSettings = settings as Partial<ProjectSettings>;
 
     // Validate email verification dependency.
     //
@@ -224,13 +186,13 @@ export const updateProjectSettings = asyncHandler(async (req: Request<object, ob
     // flag in the request: the client cannot see the stored SMTP password, so
     // its copy of `configured` is a claim rather than a fact. `configured`
     // itself is derived on read and is not stored.
-    if (projectSettings.security.require_email_verification) {
+    if (projectSettings.security?.require_email_verification) {
       const current = await settingsService.getProjectSettings();
-      const emailConfigured = projectSettings.email.smtp_host && projectSettings.email.smtp_user
-        ? current.email.configured || !!projectSettings.email.smtp_pass
-        : current.email.configured;
+      const email = { ...current.email, ...projectSettings.email };
+      const emailConfigured = current.email.configured
+        || !!(email.smtp_host && email.smtp_user && email.smtp_pass);
 
-      if (!emailConfigured || !projectSettings.email.enabled) {
+      if (!emailConfigured || !email.enabled) {
         throw new ValidationError('Email must be configured and enabled before enabling email verification');
       }
     }

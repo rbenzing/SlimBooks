@@ -54,7 +54,7 @@ missing one fails the boot with every missing name listed at once, before the
 process opens a socket — not on the first request that happens to touch the
 database.
 
-`DB_PATH`, `DB_TIMEOUT` and `DB_BACKUP_PATH` apply only to SQLite and are
+`DB_PATH`, `DB_TIMEOUT_MS` apply only to SQLite and are
 ignored under MySQL.
 
 ## What differs at runtime
@@ -194,7 +194,7 @@ docker run --rm -d --name slimbooks-maria \
 TEST_MYSQL_URL=mysql://root:root@127.0.0.1:3308/slimbooks_test npm test
 ```
 
-CI runs the server suite against MySQL 8.0 and MariaDB 10.11 on every push, and
+CI runs the server suite against MySQL 8.0 and MariaDB 10.11 on pushes to `main`, pull requests and weekly, and
 fails if the MySQL half did not actually execute.
 
 Run it even when the change looks dialect-neutral. The 2.2.0 timestamp

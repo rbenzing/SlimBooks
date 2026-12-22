@@ -4,6 +4,7 @@
 import { databaseService } from '../core/DatabaseService.js';
 import { type Client, type ServiceOptions } from '../types/index.js';
 import { utcNow, utcTimestampDaysAgo } from '../utils/utcTime.util.js';
+import { isValidEmail } from '../utils/email.util.js';
 
 /**
  * Client Service
@@ -63,14 +64,14 @@ export class ClientService {
     }
 
     // Validate email format if provided
-    if (clientData.email && !this.isValidEmail(clientData.email)) {
+    if (clientData.email && !isValidEmail(clientData.email)) {
       throw new Error('Invalid email format');
     }
 
     // Check if client with same email already exists (if email provided)
     if (clientData.email) {
       const existingClient = await databaseService.getOne<{id: number}>(
-        'SELECT id FROM clients WHERE email = ?',
+        'SELECT id FROM clients WHERE email = ? AND deleted_at IS NULL',
         [clientData.email]
       );
       if (existingClient) {
@@ -152,14 +153,14 @@ export class ClientService {
 
     // Validate email if being updated
     if (clientData.email) {
-      if (!this.isValidEmail(clientData.email)) {
+      if (!isValidEmail(clientData.email)) {
         throw new Error('Invalid email format');
       }
 
       // Check email uniqueness if email is being changed
       if (clientData.email !== existingClient.email) {
         const emailExists = await databaseService.getOne<{id: number}>(
-          'SELECT id FROM clients WHERE email = ? AND id != ?',
+          'SELECT id FROM clients WHERE email = ? AND id != ? AND deleted_at IS NULL',
           [clientData.email, id]
         );
         if (emailExists) {
@@ -218,6 +219,17 @@ export class ClientService {
 
     if (invoiceCount && invoiceCount.count > 0) {
       throw new Error('Cannot delete client with existing invoices. Archive the client instead.');
+    }
+
+    // The foreign key cascades, so deleting would silently drop a live schedule;
+    // soft delete would leave it billing a client who is gone.
+    const activeTemplates = await databaseService.getOne<{count: number}>(
+      'SELECT COUNT(*) as count FROM recurring_invoice_templates WHERE client_id = ? AND is_active = 1',
+      [id]
+    );
+
+    if (activeTemplates && activeTemplates.count > 0) {
+      throw new Error('Cannot delete client with active recurring templates. Deactivate or delete them first.');
     }
 
     // Use setting-based delete (checks data.clients_soft_delete_enabled setting)
@@ -417,21 +429,13 @@ export class ClientService {
 
     if (excludeId) {
       const client = await databaseService.getOne<{id: number}>(
-        'SELECT id FROM clients WHERE email = ? AND id != ?',
+        'SELECT id FROM clients WHERE email = ? AND id != ? AND deleted_at IS NULL',
         [email, excludeId]
       );
       return !!client;
     }
 
     return databaseService.exists('clients', 'email', email);
-  }
-
-  /**
-   * Validate email format
-   */
-  private isValidEmail(email: string): boolean {
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    return emailRegex.test(email);
   }
 }
 

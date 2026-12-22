@@ -163,7 +163,9 @@ export const EmailSettings = ({ ref }: EmailSettingsProps) => {
   // enabled toggle is deliberately not part of this: refusing to test until
   // sending is switched on forces you to switch on a configuration you have
   // not been allowed to check.
-  const canTest = !!(settings.smtp_host && settings.smtp_user && settings.smtp_password && settings.from_email);
+  // A stored password is never sent back; `smtp_password_set` says there is one.
+  const hasPassword = settings.smtp_password || settings.smtp_password_set;
+  const canTest = !!(settings.smtp_host && settings.smtp_user && hasPassword && settings.from_email);
 
   if (isLoading) {
     return (
@@ -418,7 +420,7 @@ export const EmailSettings = ({ ref }: EmailSettingsProps) => {
                 type={showPassword ? 'text' : 'password'}
                 value={settings.smtp_password}
                 onChange={(e) => update('smtp_password', e.target.value)}
-                placeholder="App password or API key"
+                placeholder={settings.smtp_password_set ? 'Saved - leave blank to keep' : 'App password or API key'}
                 className={`${themeClasses.input} pr-10`}
               />
               <button

@@ -4,12 +4,14 @@ import { Plus, Edit2, Trash2 } from 'lucide-react';
 import { themeClasses } from '@/utils/themeUtils.util';
 import { type ShippingRate, validateShippingRateArray } from '@/types';
 import type { SettingsTabRef } from '@/types';
+import { useCurrency } from '@/hooks/useCurrency.hook';
 
 interface ShippingSettingsProps {
   ref?: React.Ref<SettingsTabRef>;
 }
 
 export const ShippingSettings = ({ ref }: ShippingSettingsProps) => {
+  const { symbol, format } = useCurrency();
   const [shippingRates, setShippingRates] = useState<ShippingRate[]>([]);
   const [isEditing, setIsEditing] = useState<string | null>(null);
   const [editForm, setEditForm] = useState({ name: '', amount: 0 });
@@ -144,7 +146,7 @@ export const ShippingSettings = ({ ref }: ShippingSettingsProps) => {
                   onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
                   className={themeClasses.input.replace('w-full', '')}
                 />
-                <span className="text-sm text-muted-foreground">$</span>
+                <span className="text-sm text-muted-foreground">{symbol}</span>
                 <input
                   type="number"
                   step="0.01"
@@ -176,7 +178,7 @@ export const ShippingSettings = ({ ref }: ShippingSettingsProps) => {
                       </span>
                     )}
                   </div>
-                  <span className="text-muted-foreground">${rate.amount.toFixed(2)}</span>
+                  <span className="text-muted-foreground">{format(rate.amount)}</span>
                 </div>
                 <div className="flex items-center space-x-2">
                   {!rate.isDefault && (

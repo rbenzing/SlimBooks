@@ -18,6 +18,9 @@ import { type InvoiceType, type InvoiceStatus, type InvoiceItem, type Invoice } 
 import { type Client } from '@/types';
 import { type TaxRate, type ShippingRate } from '@/types';
 import { formatClientAddressSingleLine, toDateInputValue } from '@/utils/formatting';
+import { toCalendarDay } from '@/utils/data';
+import { loadRateSettings } from '@/utils/business/rateSettings.util';
+import { useCurrency } from '@/hooks/useCurrency.hook';
 
 
 interface CreateInvoicePageProps {
@@ -28,6 +31,7 @@ interface CreateInvoicePageProps {
 
 export const CreateInvoicePage: React.FC<CreateInvoicePageProps> = ({ editingInvoice, viewOnly = false }) => {
   const navigate = useNavigate();
+  const { format } = useCurrency();
   const { data: runtimeConfig } = useRuntimeConfig();
   const pdfEnabled = runtimeConfig?.features.pdf === true;
   const [clients, setClients] = useState<Client[]>([]);
@@ -82,21 +86,11 @@ export const CreateInvoicePage: React.FC<CreateInvoicePageProps> = ({ editingInv
         const allClients = clientsData.data;
         setClients(allClients);
 
-        // Load tax rates from settings
-        const savedTaxRates = localStorage.getItem('tax_rates');
-        if (savedTaxRates) {
-          const rates = JSON.parse(savedTaxRates);
-          setTaxRates(rates as TaxRate[]);
-          setSelectedTaxRate((rates as TaxRate[]).find((r: TaxRate) => r.isDefault) || (rates as TaxRate[])[0]);
-        }
-
-        // Load shipping rates from settings
-        const savedShippingRates = localStorage.getItem('shipping_rates');
-        if (savedShippingRates) {
-          const rates = JSON.parse(savedShippingRates);
-          setShippingRates(rates as ShippingRate[]);
-          setSelectedShippingRate((rates as ShippingRate[]).find((r: ShippingRate) => r.isDefault) || (rates as ShippingRate[])[0]);
-        }
+        const rates = await loadRateSettings();
+        setTaxRates(rates.taxRates);
+        setSelectedTaxRate(rates.taxRates.find(r => r.isDefault) ?? rates.taxRates[0] ?? null);
+        setShippingRates(rates.shippingRates);
+        setSelectedShippingRate(rates.shippingRates.find(r => r.isDefault) ?? rates.shippingRates[0] ?? null);
 
         // Load email configuration
         const emailConfigStatus = await getEmailConfigurationStatus();
@@ -229,7 +223,7 @@ export const CreateInvoicePage: React.FC<CreateInvoicePageProps> = ({ editingInv
       // Auto-fill due date if not set (same logic as handleSendInvoice)
       const updatedInvoiceData = { ...invoiceData };
       if (!updatedInvoiceData.due_date || updatedInvoiceData.due_date.trim() === '') {
-        updatedInvoiceData.due_date = new Date().toISOString().split('T')[0];
+        updatedInvoiceData.due_date = toCalendarDay(new Date());
         // Update the state so user sees the auto-filled date
         setInvoiceData(updatedInvoiceData);
       }
@@ -238,7 +232,7 @@ export const CreateInvoicePage: React.FC<CreateInvoicePageProps> = ({ editingInv
         client_id: selectedClient.id,
         amount: subtotal,
         total_amount: total,
-        issue_date: new Date().toISOString().split('T')[0], // Current date in YYYY-MM-DD format
+        issue_date: toCalendarDay(new Date()), // Current date in YYYY-MM-DD format
         description: lineItems.map(item => item.description).join(', '),
         type: 'one-time' as InvoiceType,
         status: updatedInvoiceData.status as InvoiceStatus,
@@ -291,12 +285,13 @@ export const CreateInvoicePage: React.FC<CreateInvoicePageProps> = ({ editingInv
           throw new Error(`Failed to create invoice: ${response.statusText}`);
         }
 
-        await response.json();
+        const result = await response.json();
 
         toast.success('Invoice saved successfully');
+        // This form only ever creates; printing and sending the saved invoice
+        // happen on its edit page, so a second save cannot duplicate it.
+        navigate(`/invoices/edit/${result.data.id}`, { replace: true });
       }
-
-      // Don't navigate away - stay on the page so user can print or send
     } catch (error) {
       console.error('Error saving invoice:', error);
       toast.error('Error saving invoice. Please try again.');
@@ -315,7 +310,7 @@ export const CreateInvoicePage: React.FC<CreateInvoicePageProps> = ({ editingInv
       // Auto-fill due date if not set
       const updatedInvoiceData = { ...invoiceData };
       if (!updatedInvoiceData.due_date || updatedInvoiceData.due_date.trim() === '') {
-        updatedInvoiceData.due_date = new Date().toISOString().split('T')[0];
+        updatedInvoiceData.due_date = toCalendarDay(new Date());
         // Update the state so user sees the auto-filled date
         setInvoiceData(updatedInvoiceData);
       }
@@ -326,7 +321,7 @@ export const CreateInvoicePage: React.FC<CreateInvoicePageProps> = ({ editingInv
         client_id: selectedClient.id,
         amount: subtotal,
         total_amount: total,
-        issue_date: new Date().toISOString().split('T')[0], // Current date in YYYY-MM-DD format
+        issue_date: toCalendarDay(new Date()), // Current date in YYYY-MM-DD format
         description: lineItems.map(item => item.description).join(', '),
         type: 'one-time' as InvoiceType,
         payment_terms: updatedInvoiceData.payment_terms,
@@ -340,11 +335,13 @@ export const CreateInvoicePage: React.FC<CreateInvoicePageProps> = ({ editingInv
         shipping_amount: shippingAmount,
         shipping_rate_id: selectedShippingRate?.id || null,
         notes: thankYouMessage,
-        status: 'sent' as InvoiceStatus,
-        email_status: 'sent' as EmailStatus
+        // It becomes 'sent' only once the email has actually gone.
+        status: updatedInvoiceData.status as InvoiceStatus,
+        email_status: 'not_sent' as EmailStatus
       };
 
       let invoiceId: number;
+      let invoiceNumber = updatedInvoiceData.invoice_number;
 
       if (editingInvoice) {
         await authenticatedFetch(`/api/invoices/${editingInvoice.id}`, {
@@ -354,10 +351,10 @@ export const CreateInvoicePage: React.FC<CreateInvoicePageProps> = ({ editingInv
         invoiceId = editingInvoice.id;
       } else {
         // Generate a proper invoice number when creating new invoices
-        const generatedNumber = await invoiceService.generateInvoiceNumber();
+        invoiceNumber = await invoiceService.generateInvoiceNumber();
         const finalInvoicePayload = {
           ...invoicePayload,
-          invoice_number: generatedNumber
+          invoice_number: invoiceNumber
         };
         const response = await authenticatedFetch('/api/invoices', {
           method: 'POST',
@@ -373,7 +370,7 @@ export const CreateInvoicePage: React.FC<CreateInvoicePageProps> = ({ editingInv
       // Send email
       const emailResult = await invoiceService.sendInvoiceEmail({
         id: invoiceId,
-        invoice_number: updatedInvoiceData.invoice_number,
+        invoice_number: invoiceNumber,
         client_name: selectedClient.name,
         client_email: selectedClient.email,
         amount: total,
@@ -654,7 +651,7 @@ export const CreateInvoicePage: React.FC<CreateInvoicePageProps> = ({ editingInv
                       />
                     </td>
                     <td className="py-3 text-right font-medium text-card-foreground">
-                      ${item.total.toFixed(2)}
+                      {format(item.total)}
                     </td>
                     {!viewOnly && (
                       <td className="py-3">
@@ -725,7 +722,7 @@ export const CreateInvoicePage: React.FC<CreateInvoicePageProps> = ({ editingInv
                   <option value="">No Shipping</option>
                   {shippingRates.map((rate) => (
                     <option key={rate.id} value={rate.id}>
-                      {rate.name} (${rate.amount.toFixed(2)})
+                      {rate.name} ({format(rate.amount)})
                     </option>
                   ))}
                 </select>
@@ -736,23 +733,23 @@ export const CreateInvoicePage: React.FC<CreateInvoicePageProps> = ({ editingInv
               <div className="space-y-2">
                 <div className="flex justify-between text-card-foreground">
                   <span>Subtotal:</span>
-                  <span>${subtotal.toFixed(2)}</span>
+                  <span>{format(subtotal)}</span>
                 </div>
                 {selectedTaxRate && selectedTaxRate.rate > 0 && (
                   <div className="flex justify-between text-card-foreground">
                     <span>Tax ({selectedTaxRate.name}):</span>
-                    <span>${taxAmount.toFixed(2)}</span>
+                    <span>{format(taxAmount)}</span>
                   </div>
                 )}
                 {selectedShippingRate && selectedShippingRate.amount > 0 && (
                   <div className="flex justify-between text-card-foreground">
                     <span>Shipping ({selectedShippingRate.name}):</span>
-                    <span>${shippingAmount.toFixed(2)}</span>
+                    <span>{format(shippingAmount)}</span>
                   </div>
                 )}
                 <div className="border-t border-border pt-2 flex justify-between font-bold text-lg text-card-foreground">
                   <span>Total:</span>
-                  <span>${total.toFixed(2)}</span>
+                  <span>{format(total)}</span>
                 </div>
               </div>
             </div>

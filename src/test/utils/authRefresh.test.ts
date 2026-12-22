@@ -128,6 +128,20 @@ describe('authenticatedFetch 401 handling', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it('sends the refresh token in the body of the refresh-token route', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(401, { error: 'expired' }))
+      .mockResolvedValueOnce(jsonResponse(200, { success: true, data: { token: 'fresh-token' } }))
+      .mockResolvedValueOnce(jsonResponse(200, { success: true }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await authenticatedFetch('/api/invoices');
+
+    const [url, init] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(url).toBe('/api/auth/refresh-token');
+    expect(JSON.parse(String(init.body))).toEqual({ token: 'good-refresh-token' });
+  });
+
   it('shares a single refresh across concurrent 401s', async () => {
     const fetchMock = vi.fn().mockImplementation(async (url: string) => {
       if (String(url).includes('/api/auth/refresh')) {

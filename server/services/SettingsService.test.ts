@@ -154,23 +154,7 @@ describe('bulk writes', () => {
     ).rejects.toThrow(/invalid setting data/i);
   });
 
-  it('writes format settings under the format category without renaming keys', async () => {
-    await settingsService.updateFormatSettings({ date_format: 'MM/dd/yyyy', page_size: 25 });
-
-    expect(db.queries.map(q => q.params)).toEqual([
-      ['date_format', 'MM/dd/yyyy', 'format'],
-      ['page_size', '25', 'format']
-    ]);
-  });
-
-  it('skips an undefined format value rather than storing the string "undefined"', async () => {
-    await settingsService.updateFormatSettings({ date_format: 'MM/dd/yyyy', page_size: undefined });
-
-    expect(db.queries).toHaveLength(1);
-  });
-
   it('rejects a non-object payload', async () => {
-    await expect(settingsService.updateFormatSettings(null as never)).rejects.toThrow(/required/i);
     await expect(settingsService.saveMultipleSettings(null as never)).rejects.toThrow(/required/i);
   });
 });

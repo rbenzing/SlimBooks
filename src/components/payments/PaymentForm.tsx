@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import { ArrowLeft, Search, X } from 'lucide-react';
 import Modal from '@/components/ui/modal.cpt';
 import { useFormNavigation } from '@/hooks/useFormNavigation';
@@ -6,6 +6,10 @@ import { themeClasses, getButtonClasses } from '@/utils/themeUtils.util';
 import { authenticatedFetch } from '@/utils/api';
 import { type Payment, type PaymentFormProps } from '@/types';
 import { type Invoice } from '@/types';
+import { FormattedCurrency } from '@/components/ui/FormattedCurrency';
+import { useCurrency } from '@/hooks/useCurrency.hook';
+import { toCalendarDay } from '@/utils/data';
+import { getInvoiceTotal } from '@/utils/business/invoice.util';
 
 export const PaymentForm: React.FC<PaymentFormProps> = ({ 
   payment, 
@@ -16,7 +20,7 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({
   preselectedAmount
 }) => {
   const [formData, setFormData] = useState({
-    date: payment?.date || new Date().toISOString().split('T')[0],
+    date: payment?.date || toCalendarDay(new Date()),
     client_name: payment?.client_name || preselectedClientName || '',
     invoice_id: payment?.invoice_id?.toString() || preselectedInvoiceId?.toString() || '',
     amount: payment?.amount?.toString() || preselectedAmount?.toString() || '',
@@ -26,13 +30,14 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({
     status: payment?.status || 'received' as const
   });
 
+  const { symbol } = useCurrency();
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [showInvoiceSearch, setShowInvoiceSearch] = useState(false);
   const [invoiceSearchTerm, setInvoiceSearchTerm] = useState('');
   const [loadingInvoices, setLoadingInvoices] = useState(false);
 
   const originalFormData = useMemo(() => ({
-    date: payment?.date || new Date().toISOString().split('T')[0],
+    date: payment?.date || toCalendarDay(new Date()),
     client_name: payment?.client_name || preselectedClientName || '',
     invoice_id: payment?.invoice_id?.toString() || preselectedInvoiceId?.toString() || '',
     amount: payment?.amount?.toString() || preselectedAmount?.toString() || '',
@@ -62,16 +67,11 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({
     confirmNavigation('cancel');
   };
 
-  const loadInvoices = async (searchTerm = '') => {
+  // The server has no invoice search; the list is filtered here.
+  const loadInvoices = async () => {
     try {
       setLoadingInvoices(true);
-      const params = new URLSearchParams();
-      if (searchTerm) {
-        params.set('search', searchTerm);
-      }
-      params.set('limit', '50');
-
-      const response = await authenticatedFetch(`/api/invoices?${params}`);
+      const response = await authenticatedFetch('/api/invoices');
       const data = await response.json();
       
       if (data.success) {
@@ -84,26 +84,18 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({
     }
   };
 
-  useEffect(() => {
-    if (showInvoiceSearch && invoiceSearchTerm) {
-      const timeoutId = setTimeout(() => {
-        loadInvoices(invoiceSearchTerm);
-      }, 300);
-      return () => clearTimeout(timeoutId);
-    }
-  }, [invoiceSearchTerm, showInvoiceSearch]);
-
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     
     const paymentData = {
       date: formData.date,
       client_name: formData.client_name,
-      invoice_id: formData.invoice_id ? parseInt(formData.invoice_id) : undefined,
+      // Sent even when empty: a key left out keeps the stored value.
+      invoice_id: formData.invoice_id ? parseInt(formData.invoice_id) : null,
       amount: parseFloat(formData.amount),
       method: formData.method,
-      reference: formData.reference || undefined,
-      description: formData.description || undefined,
+      reference: formData.reference,
+      description: formData.description,
       status: formData.status
     };
     
@@ -115,7 +107,7 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({
       ...formData,
       invoice_id: invoice.id.toString(),
       client_name: invoice.client_name || formData.client_name,
-      amount: invoice.total_amount.toString(),
+      amount: getInvoiceTotal(invoice).toString(),
       description: `Payment for ${invoice.invoice_number}`
     });
     setShowInvoiceSearch(false);
@@ -179,7 +171,7 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({
                     Amount *
                   </label>
                   <div className="relative">
-                    <span className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground">$</span>
+                    <span className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground">{symbol}</span>
                     <input
                       type="number"
                       step="0.01"
@@ -314,7 +306,7 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({
                           </div>
                           <div className="text-right">
                             <div className="font-medium text-foreground">
-                              ${invoice.total_amount.toFixed(2)}
+                              <FormattedCurrency amount={getInvoiceTotal(invoice)} />
                             </div>
                             <div className="text-sm text-muted-foreground capitalize">
                               {invoice.status}

@@ -4,22 +4,17 @@
 // the refresh token, not the access token, and routing it through the wrapper
 // would let a failing refresh trigger another refresh.
 
-import {
-  getRefreshToken,
-  getTokenPersistence,
-  setRefreshToken,
-  setToken
-} from './auth.util';
+import { getRefreshToken, getTokenPersistence, setToken } from './auth.util';
 
 /** Endpoints that must never trigger a refresh-and-retry of their own. */
-export const AUTH_ENDPOINTS = ['/api/auth/refresh', '/api/auth/login', '/api/auth/register'] as const;
+export const AUTH_ENDPOINTS = ['/api/auth/refresh-token', '/api/auth/login', '/api/auth/register'] as const;
 
 export const isAuthEndpoint = (url: string): boolean =>
   AUTH_ENDPOINTS.some(endpoint => url.includes(endpoint));
 
 /**
  * In-flight refresh. Concurrent 401s await the same request instead of each
- * firing their own, which would rotate the refresh token several times over.
+ * firing their own.
  */
 let inFlight: Promise<boolean> | null = null;
 
@@ -31,12 +26,10 @@ const performRefresh = async (): Promise<boolean> => {
   }
 
   try {
-    const response = await fetch('/api/auth/refresh', {
+    const response = await fetch('/api/auth/refresh-token', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${refreshToken}`
-      }
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: refreshToken })
     });
 
     if (!response.ok) {
@@ -46,13 +39,8 @@ const performRefresh = async (): Promise<boolean> => {
     const result = await response.json();
 
     if (result?.success && result.data?.token) {
-      // Rotate in place, honouring the original remember-me choice.
-      const persistence = getTokenPersistence();
-      setToken(result.data.token, persistence);
-
-      if (result.data.refreshToken) {
-        setRefreshToken(result.data.refreshToken, persistence);
-      }
+      // Honour the original remember-me choice.
+      setToken(result.data.token, getTokenPersistence());
 
       return true;
     }

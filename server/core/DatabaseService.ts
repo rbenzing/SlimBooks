@@ -7,6 +7,9 @@ import { activeDatabase } from '../database/index.js';
 import { validateTableName } from './TableValidator.js';
 import { utcNow } from '../utils/utcTime.util.js';
 
+/** Counters whose value is the primary key of the table they are named after. */
+const ID_COUNTERS = new Set(['clients', 'invoices', 'payments', 'expenses']);
+
 /**
  * Base Database Service
  * Provides common database operations with proper error handling and business logic
@@ -217,35 +220,43 @@ export class DatabaseService {
   }
 
   /**
-   * Get next sequence value for a counter
+   * Get next sequence value for a counter.
+   *
+   * The increment comes first and in the database: it takes the row lock, so a
+   * concurrent caller waits and then reads its own value. Reading first and
+   * writing back handed two MySQL callers the same number.
    */
   public async getNextSequence(counterName: string): Promise<number> {
-    const now = this.dialect.now();
+    const increment = () => this.executeQuery(
+      `UPDATE counters SET value = value + 1, updated_at = ${this.dialect.now()} WHERE name = ?`,
+      [counterName]
+    );
 
     return await this.withTransaction(async () => {
-      // Get current value
-      const counter = await this.getOne<{ value: number }>(
-        'SELECT value FROM counters WHERE name = ?',
-        [counterName]
-      );
-
-      if (!counter) {
-        // Create counter if it doesn't exist
+      if ((await increment()).changes === 0) {
+        const now = utcNow();
         await this.executeQuery(
-          `INSERT INTO counters (name, value, created_at, updated_at) VALUES (?, 1, ${now}, ${now})`,
-          [counterName]
+          this.dialect.insertIgnore('counters', ['name', 'value', 'created_at', 'updated_at']),
+          [counterName, 0, now, now]
         );
-        return 1;
+        await increment();
       }
 
-      // Increment counter
-      const nextValue = counter.value + 1;
-      await this.executeQuery(
-        `UPDATE counters SET value = ?, updated_at = ${now} WHERE name = ?`,
-        [nextValue, counterName]
-      );
+      const { value } = (await this.getOne<{ value: number }>(
+        'SELECT value FROM counters WHERE name = ?',
+        [counterName]
+      ))!;
 
-      return nextValue;
+      if (!ID_COUNTERS.has(counterName)) return value;
+
+      // A counter named after a table hands out its ids, so it must stay ahead
+      // of rows written without it (recurring invoices were, up to 3.1.3).
+      const highest = await this.getOne<{ id: number | null }>(`SELECT MAX(id) as id FROM ${counterName}`);
+      if (value > Number(highest?.id ?? 0)) return value;
+
+      const next = Number(highest!.id) + 1;
+      await this.executeQuery('UPDATE counters SET value = ? WHERE name = ?', [next, counterName]);
+      return next;
     });
   }
 

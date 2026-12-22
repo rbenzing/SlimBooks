@@ -29,6 +29,7 @@ export interface LoginResponse {
   data: {
     user: UserPublic;
     token: string;
+    refreshToken: string;
   };
   requires_email_verification: boolean;
   message: string;

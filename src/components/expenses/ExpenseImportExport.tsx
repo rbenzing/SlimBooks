@@ -9,6 +9,7 @@ import { themeClasses, getIconColorClasses, getButtonClasses } from '@/utils/the
 import { parseDisplayDate } from '@/utils/formatting';
 import { useFiscalSettings } from '@/hooks/useFiscalSettings.hook';
 import { ImportResult } from '@/components/ui/ImportResult.cpt';
+import { FormattedCurrency } from '@/components/ui/FormattedCurrency';
 import {
   type FieldMapping,
   type ImportExportProps,
@@ -372,7 +373,7 @@ export const ExpenseImportExport: React.FC<ImportExportProps> = ({
                         </td>
                         {EXPENSE_FIELDS.map(field => (
                           <td key={field.key} className="px-4 py-2 text-sm text-foreground">
-                            {field.key === 'amount' ? `$${row[field.key] || 0}` : (row[field.key] || '-')}
+                            {field.key === 'amount' ? <FormattedCurrency amount={Number(row[field.key]) || 0} /> : (row[field.key] || '-')}
                           </td>
                         ))}
                       </tr>

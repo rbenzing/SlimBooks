@@ -32,6 +32,10 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Every job only reads the repository. Stated, so none inherits a wider default.
+permissions:
+  contents: read
+
 jobs:
   verify:
     name: Lint, test and build

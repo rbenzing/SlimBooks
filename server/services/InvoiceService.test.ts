@@ -459,7 +459,7 @@ describe('public invoice links', () => {
   it('parses company settings for the public view', async () => {
     db.getOne.mockImplementation((sql: string, params: unknown[] = []) => {
       if (/FROM invoices/.test(sql)) return { id: 5 };
-      if (params[0] === 'company_settings') return { value: '{"name":"Slimbooks"}' };
+      if (params[0] === 'company.company_settings') return { value: '{"name":"Slimbooks"}' };
       return undefined;
     });
 
@@ -469,20 +469,23 @@ describe('public invoice links', () => {
   });
 
   it('issues a token that the reader accepts', async () => {
-    const { token, expiresIn } = await invoiceService.generatePublicInvoiceToken(5);
+    const { token, expiresIn, publicUrl } = await invoiceService.generatePublicInvoiceToken(5, 'https://books.example.com');
 
-    expect(expiresIn).toBe('24h');
+    expect(publicUrl).toBe(`https://books.example.com/invoice/5?token=${token}`);
+
+    // The link goes out by email; a day was gone before most clients opened it.
+    expect(expiresIn).toBe('30d');
     await expect(invoiceService.getPublicInvoiceById(5, token)).resolves.toMatchObject({ id: 5 });
   });
 
   it('will not issue a token for an invoice that does not exist', async () => {
     db.getOne.mockReturnValue(undefined);
 
-    await expect(invoiceService.generatePublicInvoiceToken(5)).rejects.toThrow(/not found/i);
+    await expect(invoiceService.generatePublicInvoiceToken(5, 'https://books.example.com')).rejects.toThrow(/not found/i);
   });
 
   it('rejects an invalid id when issuing a token', async () => {
-    await expect(invoiceService.generatePublicInvoiceToken(0)).rejects.toThrow(/id/i);
+    await expect(invoiceService.generatePublicInvoiceToken(0, 'https://books.example.com')).rejects.toThrow(/id/i);
   });
 });
 

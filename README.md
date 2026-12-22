@@ -65,7 +65,7 @@ SQLite by default; MySQL or MariaDB when the host needs it.
 
 ```bash
 git clone https://github.com/rbenzing/SlimBooks.git
-cd slimbooks
+cd SlimBooks
 
 ./scripts/generate-secrets.sh        # fills .env from .env.example
 ./scripts/generate-certificates.sh   # compose sets TLS_MODE=self
@@ -80,7 +80,8 @@ three hosts, are in the [deployment guide](documentation/operations/deployment.m
 
 ```bash
 npm install
-cp .env.example .env    # set CLIENT_URL — the server will not start without it
+./scripts/generate-secrets.sh   # creates .env with the signing secrets
+# then set CLIENT_URL in .env — the server will not start without it or JWT_SECRET
 npm run dev
 ```
 
@@ -107,8 +108,8 @@ application reads, with comments. Copy it and edit the copy.
 Three things are worth knowing before a first deployment:
 
 - **`CLIENT_URL` is required.** The server refuses to start without it.
-- **Set the three signing secrets.** Left blank, the application signs tokens
-  with values published in this repository.
+- **Set the three signing secrets.** The server refuses to start without
+  `JWT_SECRET`, or with a published placeholder for any of them.
 - **Anything saved in the Settings screens wins over `.env`.** The file sets
   the defaults an install starts from.
 
@@ -136,10 +137,8 @@ Every variable, its default and which module reads it:
 
 Migrations run automatically at boot. **Take a backup first**, every time.
 
-2.3.0 needs no operator action — no migration, no environment change — but
-`PUT /api/users/:id` no longer accepts `password_hash`. Coming from 2.1.x, note
-that 2.2.0 converts stored timestamps and changes the API to send them as JSON
-numbers, and a dump taken with 2.1.x will not import. Version-by-version notes
+3.1.x needs no operator action. Coming from 2.x, 3.0.0 requires signing
+secrets or the server will not start. Version-by-version notes
 are in [upgrading](documentation/operations/upgrading.md).
 
 ## License

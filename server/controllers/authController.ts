@@ -3,7 +3,6 @@
 
 import { type Request, type Response } from 'express';
 import bcrypt from 'bcryptjs';
-import jwt from 'jsonwebtoken';
 import { authConfig } from '../config/index.js';
 import { authService } from '../services/AuthService.js';
 import { tokenService } from '../services/TokenService.js';
@@ -13,8 +12,12 @@ import {
   ValidationError,
   AuthenticationError,
   asyncHandler,
-  generateToken
+  generateToken,
+  generateRefreshToken,
+  verifyRefreshToken
 } from '../middleware/index.js';
+import { normalizeEmail } from '../utils/emailAddress.util.js';
+import { isValidEmail } from '../utils/email.util.js';
 import { 
   type LoginRequest, 
   type LoginResponse, 
@@ -23,14 +26,10 @@ import {
   type RefreshTokenRequest,
   type RefreshTokenResponse 
 } from '../types/api.types.js';
-import { type User, type UserPublic } from '../types/index.js';
-
-interface DecodedToken {
-  userId: number;
-  email: string;
-  exp?: number;
-  iat?: number;
-}
+import { type UserPublic } from '../types/index.js';
+import { emailService } from '../services/EmailService.js';
+import { sendPasswordResetEmail, sendVerificationEmail } from '../services/AccountEmailService.js';
+import type { Runtime } from '../runtime/types.js';
 
 /**
  * User login
@@ -124,12 +123,31 @@ export const login = asyncHandler(async (req: Request<object, LoginResponse, Log
     success: true,
     data: {
       user: userResponse as UserPublic, // Cast to correct type
-      token
+      token,
+      refreshToken: generateRefreshToken(user)
     },
     requires_email_verification: false,
     message: 'Login successful'
   });
 });
+
+const mailVerificationLink = async (
+  publicUrl: string,
+  userId: number,
+  email: string,
+  name: string
+): Promise<void> => {
+  const token = await tokenService.createEmailVerificationToken(userId, authConfig.emailTokenExpiry);
+
+  void sendVerificationEmail(
+    email,
+    name,
+    `${publicUrl}/verify-email?token=${token}`,
+    authConfig.emailTokenExpiry
+  ).catch(error => {
+    console.error('Verification email failed:', error);
+  });
+};
 
 /**
  * User registration
@@ -163,6 +181,10 @@ export const register = asyncHandler(async (req: Request<object, RegisterRespons
     ipAddress: actorIp(req)
   });
 
+  if (await authService.isEmailVerificationRequired()) {
+    await mailVerificationLink((req.app.locals.runtime as Runtime).urls.publicUrl, userId, email, name);
+  }
+
   res.status(201).json({
     success: true,
     data: { id: userId },
@@ -171,40 +193,50 @@ export const register = asyncHandler(async (req: Request<object, RegisterRespons
 });
 
 /**
+ * Look the account up, issue a token and email the link. Runs after the
+ * response has gone, so a known address takes no longer to answer than an
+ * unknown one.
+ */
+const mailResetLink = async (email: string, publicUrl: string): Promise<void> => {
+  const user = await authService.getUserByEmail(email);
+  if (!user) return;
+
+  const token = await tokenService.createPasswordResetToken(user.id, authConfig.passwordResetExpiry);
+
+  await sendPasswordResetEmail(
+    user.email,
+    user.name,
+    `${publicUrl}/reset-password?token=${token}`,
+    authConfig.passwordResetExpiry
+  );
+};
+
+/**
  * Request password reset
  */
 export const requestPasswordReset = asyncHandler(async (req: Request, res: Response): Promise<void> => {
   const { email } = req.body;
 
-  if (!email) {
+  if (!email || typeof email !== 'string') {
     throw new ValidationError('Email is required');
   }
 
-  const user = await authService.getUserByEmail(email);
-
-  if (!user) {
-    // Don't reveal if user exists or not for security
-    res.json({
-      success: true,
-      message: 'If an account with that email exists, we have sent a password reset link.'
-    });
-    return;
+  // Says nothing about any account, so it is safe to report.
+  if (!(await emailService.getStatus()).canSendEmails) {
+    throw new ValidationError(
+      'This install cannot send email. Ask an administrator to reset your password.'
+    );
   }
 
-  // Generate cryptographically secure password reset token
-  const token = await tokenService.createPasswordResetToken(
-    user.id,
-    authConfig.passwordResetExpiry
-  );
-
-  // TODO: Send password reset email here
-  // For now, we'll just return success
+  const { publicUrl } = (req.app.locals.runtime as Runtime).urls;
 
   res.json({
     success: true,
-    message: 'If an account with that email exists, we have sent a password reset link.',
-    // In development, include the token for testing
-    ...(process.env.NODE_ENV === 'development' && { token })
+    message: 'If an account with that email exists, we have sent a password reset link.'
+  });
+
+  void mailResetLink(email, publicUrl).catch(error => {
+    console.error('Password reset email failed:', error);
   });
 });
 
@@ -305,50 +337,34 @@ export const verifyEmail = asyncHandler(async (req: Request, res: Response): Pro
 export const refreshToken = asyncHandler(async (req: Request<object, RefreshTokenResponse, RefreshTokenRequest>, res: Response): Promise<void> => {
   const { token } = req.body;
 
-  if (!token) {
+  if (!token || typeof token !== 'string') {
     throw new ValidationError('Token is required');
   }
 
+  let session;
   try {
-    // Verify the signature. `ignoreExpiration` is what makes this a refresh
-    // rather than a second login — an expired token is still proof the holder
-    // once authenticated. Decoding without verifying is not: the payload is
-    // attacker-controlled, so `jwt.decode` here would mint a signed token for
-    // any userId a caller cared to claim.
-    const decoded = jwt.verify(token, authConfig.jwtSecret, {
-      ignoreExpiration: true
-    }) as DecodedToken | null;
-
-    if (!decoded || !decoded.userId) {
-      throw new AuthenticationError('Invalid token');
-    }
-
-    // Get fresh user data
-    const user = await authService.getUserById(decoded.userId);
-    
-    if (!user) {
-      throw new NotFoundError('User');
-    }
-
-    // Check if account is locked
-    if (authService.isAccountLocked(user as User)) {
-      throw new AuthenticationError('Account is locked');
-    }
-
-    // Generate new token
-    const newToken = generateToken(user as User);
-
-    res.json({
-      success: true,
-      data: {
-        user,
-        token: newToken
-      },
-      message: 'Token refreshed successfully'
-    });
+    session = verifyRefreshToken(token);
   } catch {
     throw new AuthenticationError('Token refresh failed');
   }
+
+  // Everything that revokes a session is checked here: removal, lockout and a
+  // password change since the token was issued.
+  const user = await authService.getUserById(session.userId);
+
+  if (
+    !user
+    || authService.isAccountLocked(user)
+    || session.issuedAt < Number(user.password_updated_at ?? 0)
+  ) {
+    throw new AuthenticationError('Token refresh failed');
+  }
+
+  res.json({
+    success: true,
+    data: { user, token: generateToken(user) },
+    message: 'Token refreshed successfully'
+  });
 });
 
 /**
@@ -373,18 +389,31 @@ export const getProfile = asyncHandler(async (req: Request, res: Response): Prom
  */
 export const updateProfile = asyncHandler(async (req: Request, res: Response): Promise<void> => {
   const user = req.user;
-  const { name, email } = req.body;
+  const { name } = req.body;
 
   if (!user) {
     throw new AuthenticationError('User not authenticated');
   }
 
+  const email = normalizeEmail(req.body.email);
+  if (email && !isValidEmail(email)) {
+    throw new ValidationError('Invalid email address');
+  }
+
   const updateData: { name?: string; email?: string; email_verified?: number } = {};
   
   if (name) updateData.name = name;
+  let verifyNewAddress = false;
   if (email && email !== user.email) {
     updateData.email = email;
-    updateData.email_verified = 0; // Reset email verification if email changed
+    verifyNewAddress = await authService.isEmailVerificationRequired();
+    if (verifyNewAddress) {
+      // An unverified account cannot sign in, so without a link this is a lockout.
+      if (!(await emailService.getStatus()).canSendEmails) {
+        throw new ValidationError('A new address cannot be verified because email is not set up. Ask an administrator.');
+      }
+      updateData.email_verified = 0;
+    }
   }
 
   if (Object.keys(updateData).length === 0) {
@@ -393,6 +422,9 @@ export const updateProfile = asyncHandler(async (req: Request, res: Response): P
 
   // Update user profile using service
   await authService.updateUserProfile(user.id, updateData);
+  if (verifyNewAddress) {
+    await mailVerificationLink((req.app.locals.runtime as Runtime).urls.publicUrl, user.id, email, name || user.name);
+  }
 
   // Get updated user data
   const updatedUser = await authService.getUserById(user.id);

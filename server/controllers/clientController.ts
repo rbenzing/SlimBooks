@@ -9,6 +9,7 @@ import {
   asyncHandler
 } from '../middleware/index.js';
 import { routeParam } from '../utils/routeParams.util.js';
+import { LIST_LIMIT } from '../utils/listLimit.util.js';
 
 /**
  * Client data request interface
@@ -32,7 +33,15 @@ interface ClientRequest {
  * Get all clients
  */
 export const getAllClients = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-  const clients = await clientService.getAllClients();
+  const { limit = String(LIST_LIMIT), offset = '0' } = req.query;
+  const parsedLimit = parseInt(limit as string, 10);
+  const parsedOffset = parseInt(offset as string, 10);
+
+  if (isNaN(parsedLimit) || isNaN(parsedOffset)) {
+    throw new ValidationError('Invalid limit or offset');
+  }
+
+  const clients = await clientService.getAllClients({ limit: parsedLimit, offset: parsedOffset });
   res.json({ success: true, data: clients });
 });
 

@@ -4,11 +4,15 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import Modal from '@/components/ui/modal.cpt';
 
 interface UseFormNavigationProps {
-  isDirty: boolean;
+  /** Leave out to ask whether any form on screen has unsaved changes. */
+  isDirty?: boolean;
   isEnabled: boolean;
   entityType: 'client' | 'invoice' | 'expense' | 'template' | 'payment';
   onCancel?: () => void;
 }
+
+/** How many mounted forms currently hold unsaved changes. */
+let unsavedForms = 0;
 
 export const useFormNavigation = ({ isDirty, isEnabled, entityType, onCancel }: UseFormNavigationProps) => {
   const navigate = useNavigate();
@@ -29,15 +33,17 @@ export const useFormNavigation = ({ isDirty, isEnabled, entityType, onCancel }: 
       e.returnValue = '';
     };
 
+    unsavedForms += 1;
     window.addEventListener('beforeunload', handleBeforeUnload);
 
     return () => {
+      unsavedForms -= 1;
       window.removeEventListener('beforeunload', handleBeforeUnload);
     };
   }, [isDirty, isEnabled, location.pathname]);
 
   const confirmNavigation = (targetPath: string) => {
-    if (!isEnabled || !isDirty) {
+    if (!isEnabled || !(isDirty ?? unsavedForms > 0)) {
       if (targetPath === 'back' && onCancel) {
         onCancel();
       } else if (targetPath === 'back') {

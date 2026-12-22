@@ -30,7 +30,7 @@ interface IDatabase {
   dropTable(name: string): Promise<void>;
   tableExists(name: string): Promise<boolean>;
 
-  backup(path: string): void;
+  backup(path: string): Promise<void>;
   vacuum(): void;
   pragma(setting: string, value?: string | number): unknown;
 }
@@ -100,6 +100,6 @@ ignores transactions silently. Both are checked at boot.
 ## Verification
 
 Anything database-shaped is tested against both engines; CI runs MySQL and
-MariaDB on every push. The schema-drift test in `server/database/index.test.ts`
+MariaDB on pushes to `main`, pull requests and weekly. The schema-drift test in `server/database/index.test.ts`
 is load-bearing, because nothing else forces the two construction paths to
 agree. See [development/testing.md](../development/testing.md).

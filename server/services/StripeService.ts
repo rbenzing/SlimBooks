@@ -111,6 +111,10 @@ const todayAsCalendarDay = (): string => {
   return `${now.getFullYear()}-${month}-${day}`;
 };
 
+/** Recurring invoices store no client name of their own, so it is joined. */
+const INVOICE_WITH_CLIENT = `SELECT i.*, COALESCE(c.name, i.client_name) as client_name
+       FROM invoices i LEFT JOIN clients c ON i.client_id = c.id`;
+
 /**
  * Stripe Service
  */
@@ -262,7 +266,9 @@ export class StripeService {
     const paymentLink = await stripe.paymentLinks.create({
       line_items: [{ price: price.id, quantity: 1 }],
       metadata,
-      payment_intent_data: { metadata }
+      payment_intent_data: { metadata },
+      // Stripe closes the link itself, even if we never get to deactivate it.
+      restrictions: { completed_sessions: { limit: 1 } }
     });
 
     const now = databaseService.dialect.now();
@@ -301,6 +307,39 @@ export class StripeService {
   }
 
   /**
+   * Retire an invoice's payment link once it would charge the wrong thing: the
+   * amount changed, or there is nothing left to pay.
+   *
+   * The link is forgotten first and Stripe is told second. A failure to reach
+   * Stripe must not block the change to the invoice, and must not leave the old
+   * link to be handed out again.
+   */
+  async retirePaymentLink(invoiceId: number): Promise<void> {
+    const invoice = await databaseService.getOne<{ stripe_payment_link_id: string | null }>(
+      'SELECT stripe_payment_link_id FROM invoices WHERE id = ?',
+      [invoiceId]
+    );
+    const linkId = invoice?.stripe_payment_link_id;
+    if (!linkId) return;
+
+    await databaseService.executeQuery(`
+      UPDATE invoices
+      SET stripe_payment_link_id = NULL, stripe_payment_link_url = NULL, updated_at = ${databaseService.dialect.now()}
+      WHERE id = ?
+    `, [invoiceId]);
+
+    try {
+      const stripe = await this.getClient();
+      await stripe.paymentLinks.update(linkId, { active: false });
+    } catch (error) {
+      console.warn(
+        `Could not deactivate Stripe payment link ${linkId} - deactivate it in the Stripe dashboard: ` +
+          this.describeError(error)
+      );
+    }
+  }
+
+  /**
    * Verify and process a webhook delivery.
    *
    * The signature is checked against the raw request body — not a re-serialised
@@ -326,32 +365,47 @@ export class StripeService {
     // Stripe retries on every non-2xx and on timeout, and an ephemeral restart
     // mid-processing replays the delivery. The event id is the idempotency key:
     // the insert either claims the event or tells us someone already handled it.
-    const claim = await databaseService.executeQuery(
-      databaseService.dialect.insertIgnore('stripe_events', ['event_id', 'event_type']),
-      [event.id, event.type]
-    );
-
-    if (claim.changes === 0) {
-      return { received: true, type: event.type, handled: false, duplicate: true };
-    }
-
-    switch (event.type) {
-      case 'checkout.session.completed': {
-        const session = event.data.object;
-        if (session.payment_status !== 'paid') {
-          return { received: true, type: event.type, handled: false };
-        }
-        return this.reconcileCheckoutSession(session, event.type);
+    // Claim and reconciliation commit together — a claim that outlived a failed
+    // booking would make the retry a "duplicate" and lose the payment.
+    const outcome = await databaseService.withTransaction(async (): Promise<StripeWebhookOutcome> => {
+      if (!await this.claim(event.id, event.type)) {
+        return { received: true, type: event.type, handled: false, duplicate: true };
       }
 
-      case 'payment_intent.succeeded':
-        return this.reconcilePaymentIntent(event.data.object, event.type);
+      switch (event.type) {
+        case 'checkout.session.completed': {
+          const session = event.data.object;
+          if (session.payment_status !== 'paid') {
+            return { received: true, type: event.type, handled: false };
+          }
+          return this.reconcileCheckoutSession(session, event.type);
+        }
 
-      default:
-        // Acknowledged and ignored. Returning an error for an event we do not
-        // care about would make Stripe retry it for days.
-        return { received: true, type: event.type, handled: false };
+        case 'payment_intent.succeeded':
+          return this.reconcilePaymentIntent(event.data.object, event.type);
+
+        default:
+          // Acknowledged and ignored. Returning an error for an event we do not
+          // care about would make Stripe retry it for days.
+          return { received: true, type: event.type, handled: false };
+      }
+    });
+
+    // Outside the transaction: it calls Stripe.
+    if (outcome.invoice_id !== undefined) {
+      await this.retirePaymentLink(outcome.invoice_id);
     }
+
+    return outcome;
+  }
+
+  /** Take an idempotency key; false if it was already taken. */
+  private async claim(key: string, type: string): Promise<boolean> {
+    const result = await databaseService.executeQuery(
+      databaseService.dialect.insertIgnore('stripe_events', ['event_id', 'event_type']),
+      [key, type]
+    );
+    return result.changes > 0;
   }
 
   /**
@@ -375,13 +429,11 @@ export class StripeService {
       ? session.payment_intent
       : session.payment_intent?.id ?? null;
 
-    // The session id is the idempotency key rather than the payment intent:
-    // it is present on this event even when the intent is still expanding.
+    // Keyed by the payment intent, which the intent event carries too.
     const paymentId = await this.recordPayment({
       invoice,
       amount,
-      stripePaymentId: session.id,
-      reference: paymentIntentId ?? session.id
+      stripePaymentId: paymentIntentId ?? session.id
     });
 
     const now = databaseService.dialect.now();
@@ -408,8 +460,8 @@ export class StripeService {
    * Book a succeeded payment intent.
    *
    * A checkout normally raises both this and `checkout.session.completed`; the
-   * duplicate is absorbed by `recordPayment`, which refuses to write a second
-   * payment for an invoice that Stripe has already settled.
+   * duplicate is absorbed by `recordPayment`, which books each payment intent
+   * once.
    */
   private async reconcilePaymentIntent(
     paymentIntent: Stripe.PaymentIntent,
@@ -426,8 +478,7 @@ export class StripeService {
     const paymentId = await this.recordPayment({
       invoice,
       amount: fromStripeAmount(paymentIntent.amount_received || paymentIntent.amount, currency),
-      stripePaymentId: paymentIntent.id,
-      reference: paymentIntent.id
+      stripePaymentId: paymentIntent.id
     });
 
     const now = databaseService.dialect.now();
@@ -451,34 +502,32 @@ export class StripeService {
   /**
    * Write the payment row, unless this money is already in the ledger.
    *
-   * Two guards, because there are two ways the same payment arrives twice:
-   * Stripe redelivering one event (same id), and a checkout raising both a
-   * session and an intent event (different ids, one payment).
+   * The same charge arrives twice when a checkout raises both a session and an
+   * intent event. It is matched by payment intent, never by invoice: a second
+   * charge against one invoice is real money and has to show up in the books.
    *
    * Returns null when nothing was written.
    */
   private async recordPayment(args: {
     invoice: Invoice;
     amount: number;
+    /** The payment intent id, or the session id when there is no intent. */
     stripePaymentId: string;
-    reference: string;
   }): Promise<number | null> {
-    const { invoice, amount, stripePaymentId, reference } = args;
+    const { invoice, amount, stripePaymentId } = args;
 
-    const alreadyRecorded = await databaseService.getOne<{ id: number }>(
-      'SELECT id FROM payments WHERE stripe_payment_id = ? AND deleted_at IS NULL',
-      [stripePaymentId]
-    );
-    if (alreadyRecorded) {
+    // Claimed as well as looked up, so two deliveries in flight cannot both book.
+    if (!await this.claim(`payment:${stripePaymentId}`, 'payment')) {
       return null;
     }
 
-    const settledByAnotherEvent = await databaseService.getOne<{ id: number }>(
+    // Rows booked from a session before 3.2 carry the intent in `reference`.
+    const alreadyRecorded = await databaseService.getOne<{ id: number }>(
       `SELECT id FROM payments
-       WHERE invoice_id = ? AND method = 'stripe' AND status = 'received' AND deleted_at IS NULL`,
-      [invoice.id]
+       WHERE method = 'stripe' AND (stripe_payment_id = ? OR reference = ?) AND deleted_at IS NULL`,
+      [stripePaymentId, stripePaymentId]
     );
-    if (settledByAnotherEvent) {
+    if (alreadyRecorded) {
       return null;
     }
 
@@ -493,7 +542,7 @@ export class StripeService {
       amount,
       method: 'stripe',
       status: 'received',
-      reference,
+      reference: stripePaymentId,
       description: `Stripe payment for invoice ${invoice.invoice_number}`,
       stripe_payment_id: stripePaymentId
     });
@@ -533,7 +582,7 @@ export class StripeService {
     }
 
     return await databaseService.getOne<Invoice>(
-      'SELECT * FROM invoices WHERE id = ? AND deleted_at IS NULL',
+      `${INVOICE_WITH_CLIENT} WHERE i.id = ? AND i.deleted_at IS NULL`,
       [invoiceId]
     );
   }
@@ -542,7 +591,7 @@ export class StripeService {
     if (!value) return null;
 
     return await databaseService.getOne<Invoice>(
-      `SELECT * FROM invoices WHERE ${column} = ? AND deleted_at IS NULL`,
+      `${INVOICE_WITH_CLIENT} WHERE i.${column} = ? AND i.deleted_at IS NULL`,
       [value]
     );
   }

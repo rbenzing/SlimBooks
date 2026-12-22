@@ -47,7 +47,7 @@ export const VerifyEmailPage: React.FC = () => {
           }, 3000);
         } else {
           setStatus('error');
-          setMessage(result.message || 'Email verification failed. Please try again.');
+          setMessage(result.error || result.message || 'Email verification failed. Please try again.');
         }
       } catch (error) {
         console.error('Email verification error:', error);

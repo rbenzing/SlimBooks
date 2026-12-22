@@ -11,10 +11,10 @@
 
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { assertNoRemovedVars, readInt, readRequired, type RawEnv } from './env.js';
+import { assertNoRemovedVars, readInt, readRequired, readString, type RawEnv } from './env.js';
 import { createScheduler, type Scheduler, type SchedulerJob } from './scheduler.js';
 import type { IDatabase } from '../types/database.types.js';
-import { resolveFeatures, type FeatureProbes } from './features.js';
+import { resolveFeatures, switchedOffFeatures, type FeatureProbes } from './features.js';
 import { resolveListener } from './listener.js';
 import { resolvePaths } from './paths.js';
 import {
@@ -96,6 +96,16 @@ export const assertNoLegacyData = (
     }
   }
 };
+
+/**
+ * Hosts the report renderer may visit. Defaults to this installation's own, so
+ * report PDFs work on a real domain without a second setting to remember.
+ */
+const resolvePdfAllowedHosts = (env: RawEnv, publicUrl: string): string[] =>
+  readString(env, 'PDF_ALLOWED_HOSTS', `${new URL(publicUrl).hostname},localhost,127.0.0.1`)
+    .split(',')
+    .map(host => host.trim().toLowerCase().replace(/\.$/, ''))
+    .filter(Boolean);
 
 /** Probe each feature's dependency on this host. */
 const probeFeatures = (
@@ -190,9 +200,13 @@ export const resolveRuntime = (
   const runtime: Runtime = {
     paths,
     database,
-    urls: { publicUrl },
+    urls: {
+      publicUrl,
+      pdfAllowedHosts: resolvePdfAllowedHosts(env, publicUrl)
+    },
     listener,
     features,
+    switchedOff: switchedOffFeatures(env),
     // The database provider takes an accessor rather than a connection: no
     // database exists yet at this point, and initializeDatabase later swaps in
     // the selected driver.

@@ -31,6 +31,7 @@ const seed = ({ prefix, counter }: { prefix?: string; counter?: number }) => {
     }
     return undefined;
   });
+  db.getNextSequence.mockImplementation(async () => (counter ?? 0) + 1);
 };
 
 beforeEach(() => db.reset());
@@ -72,28 +73,18 @@ describe('generateInvoiceNumber', () => {
   it('falls back to INV when the stored settings are corrupt', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     db.getOne.mockImplementation((sql: string) =>
-      /FROM settings/.test(sql) ? { value: 'not json' } : { value: 0 }
+      /FROM settings/.test(sql) ? { value: 'not json' } : undefined
     );
 
     await expect(invoiceNumberService.generateInvoiceNumber()).resolves.toMatch(/^INV-/);
   });
 
-  it('advances the counter so the next call differs', async () => {
+  it('takes its number from the atomic counter', async () => {
     seed({ prefix: 'INV', counter: 41 });
 
     await invoiceNumberService.generateInvoiceNumber();
 
-    const update = db.queries.find(q => /UPDATE counters/i.test(q.sql));
-    expect(update?.params).toEqual([42, 'invoice_counter']);
-  });
-
-  it('creates the counter on a database that has never issued one', async () => {
-    seed({ prefix: 'INV' });
-
-    await expect(invoiceNumberService.generateInvoiceNumber()).resolves.toMatch(/-0001$/);
-
-    const insert = db.queries.find(q => /INSERT INTO counters/i.test(q.sql));
-    expect(insert?.params).toEqual(['invoice_counter', 1]);
+    expect(db.getNextSequence).toHaveBeenCalledWith('invoice_counter');
   });
 
   it('issues a distinct number each time the counter moves', async () => {
@@ -109,7 +100,7 @@ describe('generateInvoiceNumber', () => {
 
   it('reports a failure rather than returning an unusable number', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    db.getOne.mockImplementation(() => { throw new Error('counters table missing'); });
+    db.getNextSequence.mockRejectedValue(new Error('counters table missing'));
 
     await expect(invoiceNumberService.generateInvoiceNumber())
       .rejects.toThrow(/failed to generate invoice number/i);
@@ -194,15 +185,6 @@ describe('settings lookup', () => {
     await invoiceNumberService.generateInvoiceNumber();
 
     const settingsCall = db.getOne.mock.calls.find(call => /FROM settings/.test(call[0] as string));
-    expect(settingsCall?.[1]).toEqual(['invoice_number_settings', 'general']);
-  });
-
-  it('reads the counter by its own name', async () => {
-    seed({ prefix: 'INV', counter: 0 });
-
-    await invoiceNumberService.generateInvoiceNumber();
-
-    const counterCall = db.getOne.mock.calls.find(call => /FROM counters/.test(call[0] as string));
-    expect(counterCall?.[1]).toEqual(['invoice_counter']);
+    expect(settingsCall?.[1]).toEqual(['general.invoice_number_settings', 'general']);
   });
 });

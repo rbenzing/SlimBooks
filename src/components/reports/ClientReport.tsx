@@ -101,7 +101,7 @@ export const ClientReport: React.FC<ClientReportProps> = ({ onBack, onSave }) =>
               <p className={themeClasses.pageSubtitle}>{getFormattedDateRange()}</p>
             </div>
           </div>
-          <div className="flex space-x-3">
+          <div className="flex space-x-3 print:hidden">
             <button
               onClick={handleSave}
               className={getButtonClasses('primary')}
@@ -109,7 +109,7 @@ export const ClientReport: React.FC<ClientReportProps> = ({ onBack, onSave }) =>
               <Save className={themeClasses.iconButton} />
               Save Report
             </button>
-            <button className={getButtonClasses('secondary')}>
+            <button onClick={() => window.print()} className={getButtonClasses('secondary')}>
               <Download className={themeClasses.iconButton} />
               Export PDF
             </button>
@@ -117,7 +117,7 @@ export const ClientReport: React.FC<ClientReportProps> = ({ onBack, onSave }) =>
         </div>
 
       {/* Date Range Selector */}
-      <div className="bg-card p-6 rounded-lg shadow-xs border border-border">
+      <div className="bg-card p-6 rounded-lg shadow-xs border border-border print:hidden">
         <h3 className="text-lg font-medium text-foreground mb-4 flex items-center">
           <Calendar className="h-5 w-5 mr-2" />
           Report Date Range

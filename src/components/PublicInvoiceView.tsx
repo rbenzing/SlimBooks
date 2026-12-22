@@ -159,7 +159,7 @@ export const PublicInvoiceView: React.FC = () => {
           <div>
             <h1 className="text-xl font-semibold text-card-foreground">Invoice {invoice.invoice_number}</h1>
             <p className="text-sm text-muted-foreground">
-              From {invoice.client_name || 'Unknown Client'}
+              From {invoice.companySettings?.companyName}
             </p>
           </div>
           <div className="flex space-x-3">
@@ -182,7 +182,7 @@ export const PublicInvoiceView: React.FC = () => {
         <div className="bg-card rounded-lg shadow-lg p-8 border">
           {/* Company Header */}
           <div className="flex justify-between items-start mb-8">
-            <CompanyHeader companyLogo={companyLogo} onLogoUpload={() => null} />
+            <CompanyHeader companyLogo={companyLogo} companySettings={invoice.companySettings} />
             <div className="text-right">
               <h2 className="text-3xl font-bold text-card-foreground mb-2">INVOICE</h2>
               <div className="space-y-1">
@@ -248,10 +248,10 @@ export const PublicInvoiceView: React.FC = () => {
                     <td className="py-3 text-card-foreground">{item.description}</td>
                     <td className="py-3 text-center text-muted-foreground">{item.quantity}</td>
                     <td className="py-3 text-right text-muted-foreground">
-                      <FormattedCurrency amount={item.unit_price} />
+                      <FormattedCurrency customSettings={invoice.currencySettings} amount={item.unit_price} />
                     </td>
                     <td className="py-3 text-right font-medium text-card-foreground">
-                      <FormattedCurrency amount={item.total} />
+                      <FormattedCurrency customSettings={invoice.currencySettings} amount={item.total} />
                     </td>
                   </tr>
                 ))}
@@ -264,23 +264,23 @@ export const PublicInvoiceView: React.FC = () => {
             <div className="w-64 space-y-2">
               <div className="flex justify-between text-muted-foreground">
                 <span>Subtotal:</span>
-                <span><FormattedCurrency amount={subtotal} /></span>
+                <span><FormattedCurrency customSettings={invoice.currencySettings} amount={subtotal} /></span>
               </div>
               {taxAmount > 0 && (
                 <div className="flex justify-between text-muted-foreground">
                   <span>Tax:</span>
-                  <span><FormattedCurrency amount={taxAmount} /></span>
+                  <span><FormattedCurrency customSettings={invoice.currencySettings} amount={taxAmount} /></span>
                 </div>
               )}
               {shippingAmount > 0 && (
                 <div className="flex justify-between text-muted-foreground">
                   <span>Shipping:</span>
-                  <span><FormattedCurrency amount={shippingAmount} /></span>
+                  <span><FormattedCurrency customSettings={invoice.currencySettings} amount={shippingAmount} /></span>
                 </div>
               )}
               <div className="flex justify-between text-lg font-bold text-card-foreground border-t border-border pt-2">
                 <span>Total:</span>
-                <span><FormattedCurrency amount={total} /></span>
+                <span><FormattedCurrency customSettings={invoice.currencySettings} amount={total} /></span>
               </div>
             </div>
           </div>

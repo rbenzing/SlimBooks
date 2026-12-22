@@ -7,7 +7,8 @@ import bcrypt from 'bcryptjs';
 import { databaseService } from '../core/DatabaseService.js';
 import { authConfig } from '../config/index.js';
 import { userService } from '../services/UserService.js';
-import { asyncHandler, generateToken, ValidationError } from '../middleware/index.js';
+import { asyncHandler, generateToken, generateRefreshToken, ValidationError } from '../middleware/index.js';
+import { normalizeEmail } from '../utils/emailAddress.util.js';
 import { utcNow } from '../utils/utcTime.util.js';
 import { settingsService } from '../services/SettingsService.js';
 import { auditService, actorIp } from '../services/AuditService.js';
@@ -147,13 +148,14 @@ export const completeSetup = asyncHandler(async (req: Request, res: Response): P
         throw new SetupAlreadyCompletedError();
       }
 
-      const insert = await databaseService.executeQuery(
-        `INSERT INTO users (name, email, username, password_hash, role, email_verified, failed_login_attempts, created_at, updated_at)
-         VALUES (?, ?, ?, ?, 'admin', 1, 0, ?, ?)`,
-        [name.trim(), email.trim(), username.trim(), hashedPassword, now, now]
-      );
+      // Every other user id comes from this counter, so this one must too.
+      const newUserId = await databaseService.getNextSequence('users');
 
-      const newUserId = insert.lastInsertRowid;
+      await databaseService.executeQuery(
+        `INSERT INTO users (id, name, email, username, password_hash, role, email_verified, failed_login_attempts, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, 'admin', 1, 0, ?, ?)`,
+        [newUserId, name.trim(), normalizeEmail(email), username.trim(), hashedPassword, now, now]
+      );
 
       await databaseService.executeQuery(
         "UPDATE settings SET value = ? WHERE `key` = ?",
@@ -192,7 +194,7 @@ export const completeSetup = asyncHandler(async (req: Request, res: Response): P
 
   res.status(201).json({
     success: true,
-    data: { user, token },
+    data: { user, token, refreshToken: generateRefreshToken(user) },
     message: 'Setup complete'
   });
 });

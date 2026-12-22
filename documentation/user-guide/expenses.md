@@ -4,7 +4,7 @@ What you spend, categorised, so the profit & loss report has a cost side.
 
 ## Recording one
 
-**Expenses → New Expense.**
+**Expenses → Add Expense.**
 
 | Field | Notes |
 |---|---|
@@ -57,7 +57,7 @@ notion of a day used everywhere else: both ends inclusive.
 
 ## Importing from a spreadsheet
 
-**Bulk import** accepts a CSV — useful for a bank or card export.
+**Import/Export** accepts a CSV — useful for a bank or card export.
 
 - Some legacy column spellings are accepted, so exports from older software
   often work unchanged.

@@ -58,17 +58,15 @@ for correctness.
 > not a detail. Every request appears to come from one address, the rate limit
 > is shared by all users at once, and the whole install locks out together.
 
-For `TLS_MODE=self`, generate a certificate pair. **The script uses relative
-paths, so it must be run from inside `scripts/`:**
+For `TLS_MODE=self`, generate a certificate pair. The script can be run from
+anywhere:
 
 ```bash
 ./scripts/generate-certificates.sh
 ```
 
-It reads `cert.conf` from the working directory and writes `../certs/server.key`
-and `../certs/server.crt` — a self-signed RSA-2048 pair valid for 365 days. Run
-from the project root instead, it fails to find `cert.conf` and would write
-outside the project.
+It reads `scripts/cert.conf` and writes `certs/server.key` and
+`certs/server.crt`, a self-signed RSA-2048 pair valid for 365 days.
 
 ## Feature toggles
 
@@ -97,7 +95,7 @@ admin authentication.
 
 ```bash
 git clone https://github.com/rbenzing/SlimBooks.git
-cd slimbooks
+cd SlimBooks
 
 ./scripts/generate-secrets.sh              # fills .env from .env.example
 ./scripts/generate-certificates.sh   # compose sets TLS_MODE=self
@@ -251,7 +249,6 @@ that cannot reach its database should be taken out of rotation, not restarted.
 
 - [ ] `JWT_SECRET`, `JWT_REFRESH_SECRET` and `SESSION_SECRET` generated, not blank
 - [ ] `CLIENT_URL` set to the address users actually reach
-- [ ] `CORS_ORIGIN` set to your own domain
 - [ ] `NODE_ENV=production`
 - [ ] `FEATURE_DEBUG=off`, `ENABLE_SAMPLE_DATA=false`
 - [ ] `TLS_MODE` correct for the topology, and `TRUST_PROXY_HOPS` set if `proxy`
@@ -267,7 +264,10 @@ that cannot reach its database should be taken out of rotation, not restarted.
 git pull
 npm ci
 npm run build
-# restart the process (or ./scripts/deploy.sh under Docker)
+# restart the process
+
+# Docker instead:
+./scripts/deploy.sh
 ```
 
 Migrations run automatically at boot. Take a backup first — see

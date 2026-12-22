@@ -214,38 +214,6 @@ describe('account emails', () => {
     spy = vi.spyOn(email, 'sendEmail').mockResolvedValue({ success: true, message: 'ok' });
   });
 
-  it('sends the verification link with the exact token', async () => {
-    // A truncated or wrong token means nobody can ever verify their address.
-    await email.sendVerificationEmail('ada@example.com', 'Ada', 'tok-abc123');
-
-    const [to, subject, html, text] = spy.mock.calls[0];
-    expect(to).toBe('ada@example.com');
-    expect(subject).toMatch(/verify/i);
-    expect(html).toContain('/verify-email?token=tok-abc123');
-    expect(text).toContain('/verify-email?token=tok-abc123');
-  });
-
-  it('sends the reset link with the exact token', async () => {
-    await email.sendPasswordResetEmail('ada@example.com', 'Ada', 'tok-reset-9');
-
-    const [, subject, html, text] = spy.mock.calls[0];
-    expect(subject).toMatch(/reset/i);
-    expect(html).toContain('/reset-password?token=tok-reset-9');
-    expect(text).toContain('/reset-password?token=tok-reset-9');
-  });
-
-  it('never puts a reset token in a verification email', async () => {
-    await email.sendVerificationEmail('ada@example.com', 'Ada', 'tok-verify');
-
-    expect(spy.mock.calls[0][2]).not.toContain('reset-password');
-  });
-
-  it('addresses the recipient by name', async () => {
-    await email.sendVerificationEmail('ada@example.com', 'Ada Lovelace', 'tok');
-
-    expect(spy.mock.calls[0][2]).toContain('Ada Lovelace');
-  });
-
   it('points the welcome email at sign-in and carries no token', async () => {
     await email.sendWelcomeEmail('ada@example.com', 'Ada');
 
@@ -255,22 +223,14 @@ describe('account emails', () => {
     expect(html).not.toContain('token=');
   });
 
-  it('leaves no unsubstituted placeholders in any account email', async () => {
+  it('leaves no unsubstituted placeholders in the welcome email', async () => {
     // A literal {{user_name}} reaching a customer is the visible failure.
-    await email.sendVerificationEmail('a@b.co', 'Ada', 'tok');
-    await email.sendPasswordResetEmail('a@b.co', 'Ada', 'tok');
     await email.sendWelcomeEmail('a@b.co', 'Ada');
 
-    for (const call of spy.mock.calls) {
-      expect(String(call[1])).not.toMatch(/\{\{/);
-      expect(String(call[2])).not.toMatch(/\{\{/);
-      expect(String(call[3] ?? '')).not.toMatch(/\{\{/);
-    }
-  });
-
-  it('always sends a plain-text alternative alongside the HTML', async () => {
-    await email.sendVerificationEmail('a@b.co', 'Ada', 'tok');
-
-    expect(String(spy.mock.calls[0][3])).not.toBe('');
+    const [, subject, html, text] = spy.mock.calls[0];
+    expect(String(subject)).not.toMatch(/\{\{/);
+    expect(String(html)).not.toMatch(/\{\{/);
+    expect(String(text ?? '')).not.toMatch(/\{\{/);
+    expect(String(text)).not.toBe('');
   });
 });

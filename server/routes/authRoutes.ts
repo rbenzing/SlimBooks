@@ -5,6 +5,7 @@ import { Router } from 'express';
 import {
   login,
   register,
+  requestPasswordReset,
   resetPassword,
   verifyEmail,
   refreshToken,
@@ -15,9 +16,11 @@ import {
 import {
   requireAuth,
   createLoginRateLimit,
+  createGeneralRateLimit,
   validateRequest,
   validationSets
 } from '../middleware/index.js';
+import { serverConfig } from '../config/index.js';
 import type { Runtime } from '../runtime/types.js';
 
 /**
@@ -52,6 +55,18 @@ export const createAuthRoutes = (runtime: Runtime): Router => {
       register
     );
   }
+
+  // Ask for a reset link by email. Its own limiter, counting every request: the
+  // login one skips successes, and each success here sends somebody an email.
+  router.post('/forgot-password',
+    createGeneralRateLimit(
+      serverConfig.rateLimiting.loginWindowMs,
+      serverConfig.rateLimiting.loginMaxRequests
+    ),
+    validationSets.forgotPassword,
+    validateRequest,
+    requestPasswordReset
+  );
 
   // Reset password with token
   router.post('/reset-password',

@@ -23,12 +23,13 @@ export interface ExpenseFilters {
 }
 import { type ExpenseRequest } from '../types/api.types.js';
 import { routeParam } from '../utils/routeParams.util.js';
+import { LIST_LIMIT } from '../utils/listLimit.util.js';
 
 /**
  * Get all expenses
  */
 export const getAllExpenses = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-  const { category, date_from, date_to, is_billable, client_id, limit = '50', offset = '0' } = req.query;
+  const { category, date_from, date_to, is_billable, client_id, limit = String(LIST_LIMIT), offset = '0' } = req.query;
   
   const parsedLimit = parseInt(limit as string, 10);
   const parsedOffset = parseInt(offset as string, 10);
@@ -104,8 +105,6 @@ export const createExpense = asyncHandler(async (req: Request<object, object, { 
     const errorMessage = (error as Error).message;
     if (errorMessage.includes('amount') && errorMessage.includes('required')) {
       throw new ValidationError('Valid expense amount is required');
-    } else if (errorMessage.includes('description') && errorMessage.includes('required')) {
-      throw new ValidationError('Expense description is required');
     } else if (errorMessage.includes('date') && errorMessage.includes('required')) {
       throw new ValidationError('Expense date is required');
     } else if (errorMessage.includes('Invalid date format')) {
@@ -213,6 +212,38 @@ export const deleteExpense = asyncHandler(async (req: Request, res: Response): P
       throw new NotFoundError('Expense');
     }
     throw new AppError(errorMessage, 500);
+  }
+});
+
+/**
+ * Delete several expenses at once
+ */
+export const bulkDeleteExpenses = asyncHandler(async (req: Request<object, object, { expenseIds: number[] }>, res: Response): Promise<void> => {
+  try {
+    const deleted = await expenseService.bulkDeleteExpenses(req.body.expenseIds);
+    res.json({
+      success: true,
+      data: { deleted_count: deleted },
+      message: `${deleted} expenses deleted successfully`
+    });
+  } catch (error) {
+    throw new ValidationError((error as Error).message);
+  }
+});
+
+/**
+ * Set the category or vendor of several expenses at once
+ */
+export const bulkUpdateExpenses = asyncHandler(async (req: Request<object, object, { expenseIds: number[]; updates: { category?: string; vendor?: string } }>, res: Response): Promise<void> => {
+  try {
+    const changes = await expenseService.bulkUpdateExpenses(req.body.expenseIds, req.body.updates);
+    res.json({
+      success: true,
+      data: { changes },
+      message: `${changes} expenses updated successfully`
+    });
+  } catch (error) {
+    throw new ValidationError((error as Error).message);
   }
 });
 

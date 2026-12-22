@@ -35,6 +35,38 @@ const readPdfFormat = (setting: StoredSetting): string | null => {
   return null;
 };
 
+const PAGE_FORMATS: readonly string[] = ['A4', 'Letter', 'Legal', 'A3', 'A5'];
+const MARGIN_SIDES = ['top', 'right', 'bottom', 'left'] as const;
+const CSS_LENGTH = /^\d+(\.\d+)?(px|in|cm|mm)?$/;
+
+const isMarginValue = (value: unknown): value is string | number =>
+  (typeof value === 'number' && Number.isFinite(value) && value >= 0)
+  || (typeof value === 'string' && CSS_LENGTH.test(value));
+
+/**
+ * The parts of a caller-supplied options object that may reach `page.pdf()`.
+ *
+ * An allow-list, because Puppeteer's options include `path`, which writes the
+ * result to any file the server can.
+ */
+const safePdfOptions = (options: unknown): PDFOptions => {
+  if (!options || typeof options !== 'object') return {};
+  const { format, landscape, margin, printBackground } = options as Record<string, unknown>;
+  const safe: PDFOptions = {};
+
+  if (typeof format === 'string' && PAGE_FORMATS.includes(format)) safe.format = format as PaperFormat;
+  if (typeof landscape === 'boolean') safe.landscape = landscape;
+  if (typeof printBackground === 'boolean') safe.printBackground = printBackground;
+  if (margin && typeof margin === 'object') {
+    const sides = MARGIN_SIDES
+      .map(side => [side, (margin as Record<string, unknown>)[side]] as const)
+      .filter(([, value]) => isMarginValue(value));
+    if (sides.length > 0) safe.margin = Object.fromEntries(sides);
+  }
+
+  return safe;
+};
+
 /**
  * PDF Service
  * Handles invoice retrieval for PDF generation, settings, and actual PDF generation using Puppeteer
@@ -79,7 +111,7 @@ export class PdfService {
   /**
    * Generate PDF from invoice URL with settings-aware styling
    */
-  async generateInvoicePDF(invoiceId: number, token: string, options: PDFOptions = {}): Promise<Buffer> {
+  async generateInvoicePDF(invoiceId: number, token: string, publicUrl: string, options: PDFOptions = {}): Promise<Buffer> {
     if (!this.isInitialized) {
       await this.initialize();
     }
@@ -99,8 +131,7 @@ export class PdfService {
       });
 
       // Construct the public invoice URL
-      const baseUrl = process.env.CLIENT_URL || 'http://localhost:8080';
-      const invoiceUrl = `${baseUrl}/invoice/${invoiceId}?token=${token}`;
+      const invoiceUrl = `${publicUrl}/invoice/${invoiceId}?token=${token}`;
 
       console.log(`Generating PDF for invoice URL: ${invoiceUrl}`);
 
@@ -228,7 +259,11 @@ export class PdfService {
   /**
    * Generate PDF for reports or other pages
    */
-  async generatePagePDF(url: string, options: PDFOptions = {}): Promise<Buffer> {
+  async generatePagePDF(
+    url: string,
+    allowedHosts: readonly string[],
+    options: unknown = {}
+  ): Promise<Buffer> {
     if (!this.isInitialized) {
       await this.initialize();
     }
@@ -254,11 +289,6 @@ export class PdfService {
 
     const normalizeHost = (host: string): string => host.trim().toLowerCase().replace(/\.$/, '');
     const hostname = normalizeHost(safeUrl.hostname);
-
-    const allowedHosts = (process.env.PDF_ALLOWED_HOSTS ?? 'localhost,127.0.0.1')
-      .split(',')
-      .map((host) => normalizeHost(host))
-      .filter(Boolean);
 
     if (!allowedHosts.includes(hostname)) {
       throw new Error('URL host is not allowed');
@@ -293,7 +323,7 @@ export class PdfService {
           bottom: '20px',
           left: '20px'
         },
-        ...options
+        ...safePdfOptions(options)
       };
 
       const pdfBuffer = Buffer.from(await page.pdf(pdfOptions));
@@ -360,7 +390,7 @@ export class PdfService {
   }> {
     try {
       // Get appearance settings for PDF format preference
-      const pdfFormatSettings = await settingsService.getSettingByKey('pdf_format');
+      const pdfFormatSettings = await settingsService.getSettingByKey('appearance.pdf_format');
 
       // Default PDF options
       const options: {
@@ -385,12 +415,9 @@ export class PdfService {
       }
 
       // Company-specific PDF overrides (letterhead margins, custom page size, ...)
-      const companySettings = await settingsService.getSettingByKey('company_settings');
+      const companySettings = await settingsService.getSettingByKey('company.company_settings');
       if (companySettings && typeof companySettings === 'object' && 'pdfOptions' in companySettings) {
-        const pdfOverrides = (companySettings as { pdfOptions?: Record<string, unknown> }).pdfOptions;
-        if (pdfOverrides && typeof pdfOverrides === 'object') {
-          Object.assign(options, pdfOverrides);
-        }
+        Object.assign(options, safePdfOptions((companySettings as { pdfOptions?: unknown }).pdfOptions));
       }
 
       return options;
@@ -416,7 +443,7 @@ export class PdfService {
   async getPDFFormat(): Promise<string> {
     try {
       // Get appearance settings for PDF format preference
-      const formatSetting = await settingsService.getSettingByKey('pdf_format');
+      const formatSetting = await settingsService.getSettingByKey('appearance.pdf_format');
 
       return readPdfFormat(formatSetting) ?? 'A4';
     } catch (error) {
@@ -429,13 +456,12 @@ export class PdfService {
    * Update PDF format setting
    */
   async updatePDFFormat(format: string): Promise<void> {
-    const validFormats = ['A4', 'Letter', 'Legal', 'A3', 'A5'];
-    if (!validFormats.includes(format)) {
+    if (!PAGE_FORMATS.includes(format)) {
       throw new Error('Invalid PDF format');
     }
 
     const formatData = { format };
-    await settingsService.updateFormatSettings({ pdf_format: formatData });
+    await settingsService.saveSetting('pdf_format', formatData, 'appearance');
   }
 
   /**
@@ -443,7 +469,7 @@ export class PdfService {
    */
   async getCompanySettingsForPDF(): Promise<Record<string, unknown> | null> {
     try {
-      const companySettings = await settingsService.getSettingByKey('company_settings');
+      const companySettings = await settingsService.getSettingByKey('company.company_settings');
 
       if (companySettings && typeof companySettings === 'object') {
         return companySettings as Record<string, unknown>;

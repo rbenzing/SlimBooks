@@ -45,6 +45,17 @@ export const resolveFeature = (
   return state === 'on' ? true : available;
 };
 
+/**
+ * The features an operator turned off. Distinct from a `false` in FeatureSet,
+ * which under `auto` also means "not configured through the environment" —
+ * email and Stripe can still be set up from the Settings screens.
+ */
+export const switchedOffFeatures = (env: RawEnv): ReadonlySet<FeatureName> =>
+  new Set(
+    (Object.keys(FEATURE_ENV_KEYS) as FeatureName[])
+      .filter(name => readToggle(env, FEATURE_ENV_KEYS[name]) === 'off')
+  );
+
 /** Decide every feature. Throws on the first required-but-missing dependency. */
 export const resolveFeatures = (env: RawEnv, probes: FeatureProbes): FeatureSet => {
   const entries = (Object.keys(FEATURE_ENV_KEYS) as FeatureName[]).map(name => {

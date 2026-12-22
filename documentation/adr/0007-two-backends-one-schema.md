@@ -45,7 +45,7 @@ produce against what `tables.schema.ts` declares.
   `datetime('now')`. Editing a shipped migration is sometimes required; skipping
   the check is never safe.
 - Anything database-shaped must be tested against both engines. CI runs MySQL
-  and MariaDB on every push.
+  and MariaDB on pushes to `main`, pull requests and weekly.
 - MySQL requires 8.0.13+ or MariaDB 10.2+ (older servers cannot give a column
   an expression default, which every `created_at` uses) and InnoDB (MyISAM
   ignores transactions silently). Both are checked at boot.

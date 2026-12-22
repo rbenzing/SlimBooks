@@ -13,6 +13,8 @@ import {
   getExpenseCategories,
   getExpensesByDateRange
 } from '../controllers/index.js';
+import { bulkDeleteExpenses, bulkUpdateExpenses } from '../controllers/expenseController.js';
+import { body } from 'express-validator';
 import {
   requireAuth,
   validateRequest,
@@ -62,6 +64,17 @@ router.delete('/:id',
   validationSets.updateExpense.slice(0, 1), // Just ID validation
   validateRequest,
   deleteExpense
+);
+
+// Bulk delete and update, used by the expense list's multi-select
+router.post('/bulk-delete', bulkDeleteExpenses);
+
+router.post('/bulk-update',
+  // Same trimming and limits a single edit applies.
+  body('updates.category').optional().trim().isLength({ min: 1, max: 50 }).withMessage('Category must be between 1 and 50 characters'),
+  body('updates.vendor').optional().trim().isLength({ min: 1, max: 100 }).withMessage('Vendor must be between 1 and 100 characters'),
+  validateRequest,
+  bulkUpdateExpenses
 );
 
 // Bulk import expenses

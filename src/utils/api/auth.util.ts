@@ -185,21 +185,4 @@ export class AuthUtils {
 
     return { score, level, feedback };
   }
-
-  static verifyPasswordResetToken(token: string): { email: string } | null {
-    const payload = getTokenPayload(token);
-    if (!payload) return null;
-
-    // Reject expired tokens
-    if (typeof payload.exp === 'number' && payload.exp <= Date.now() / 1000) {
-      return null;
-    }
-
-    // Reject anything that is not a password reset token
-    if (payload.type !== 'password_reset' || !payload.email) {
-      return null;
-    }
-
-    return { email: payload.email };
-  }
 }

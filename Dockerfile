@@ -7,8 +7,6 @@ FROM node:24-alpine AS frontend-builder
 # Minimal memory settings
 ENV NODE_OPTIONS="--max-old-space-size=1024"
 
-# Set Puppeteer environment variables
-ENV PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium
 ENV PUPPETEER_SKIP_DOWNLOAD=true
 
 # Set working directory
@@ -16,6 +14,9 @@ WORKDIR /app
 
 # Copy package files (package.json and package-lock.json)
 COPY package*.json ./
+
+# better-sqlite3 compiles from source here: there is no prebuilt binary for Alpine.
+RUN apk add --no-cache python3 make g++
 
 # Install all dependencies
 RUN npm ci
@@ -30,6 +31,10 @@ RUN npm run build
 FROM node:24-alpine
 
 ENV NODE_ENV=production
+# The system Chromium installed below. Puppeteer's own download is a glibc build
+# that does not run on Alpine.
+ENV PUPPETEER_SKIP_DOWNLOAD=true
+ENV PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium
 
 RUN addgroup -g 1001 -S slimbooks && \
  adduser -S -u 1001 -G slimbooks slimbooks

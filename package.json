@@ -14,8 +14,8 @@
     "test:watch": "vitest",
     "test:ui": "vitest --ui",
     "test:coverage": "vitest run --coverage",
-    "db:export": "tsx scripts/dbExport.ts",
-    "db:import": "tsx scripts/dbImport.ts"
+    "db:export": "node dist/server/cli/dbExport.js",
+    "db:import": "node dist/server/cli/dbImport.js"
   },
   "engines": {
     "node": ">=24 <25"

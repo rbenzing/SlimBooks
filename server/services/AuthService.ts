@@ -109,11 +109,14 @@ export class AuthService {
     }
 
     // Increment failed attempts
-    const user = await databaseService.getOne<{failed_login_attempts: number}>(
-      'SELECT failed_login_attempts FROM users WHERE id = ?',
+    const user = await databaseService.getOne<{failed_login_attempts: number; account_locked_until: number | null}>(
+      'SELECT failed_login_attempts, account_locked_until FROM users WHERE id = ?',
       [userId]
     );
-    const newAttempts = (user?.failed_login_attempts || 0) + 1;
+    // An expired lockout starts the count again. Carried over, one wrong
+    // password every half hour would keep an account locked for good.
+    const expired = !!user?.account_locked_until && !this.isAccountLocked(user as unknown as User);
+    const newAttempts = (expired ? 0 : user?.failed_login_attempts || 0) + 1;
 
     // Get current lockout settings
     const maxAttempts = await settingsService.getSecuritySetting('max_failed_login_attempts') as number;

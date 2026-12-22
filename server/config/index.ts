@@ -455,27 +455,25 @@ export const validateConfig = (): void => {
   // variable absent". The previous version collected the offending names and
   // then dropped any whose variable was *set*, so setting a secret to the
   // published default passed the check that existed to catch exactly that.
-  // JWT_SECRET signs every session and every public-invoice link, so it must be
-  // present and must not be the placeholder.
+  // JWT_SECRET signs sessions and public-invoice links, JWT_REFRESH_SECRET signs
+  // refresh tokens, which mint sessions. Both must be present and neither may be
+  // the placeholder.
   //
-  // The other two are checked only for the placeholder, not for presence.
-  // Nothing reads them today, so demanding them would turn a working install
-  // into a failed boot over a variable that signs nothing — but if a value is
-  // explicitly set to the published placeholder, that is worth refusing before
-  // someone wires it up.
+  // SESSION_SECRET is checked only for the placeholder. Nothing signs with it, so
+  // demanding it would fail a boot over a variable that protects nothing.
   const unsafeSecrets: string[] = [];
 
-  if (!process.env.JWT_SECRET || PUBLISHED_DEFAULT_SECRETS.has(authConfig.jwtSecret)) {
-    unsafeSecrets.push('JWT_SECRET');
-  }
-
-  for (const [name, raw] of [
-    ['JWT_REFRESH_SECRET', process.env.JWT_REFRESH_SECRET],
-    ['SESSION_SECRET', process.env.SESSION_SECRET]
+  for (const [name, value] of [
+    ['JWT_SECRET', authConfig.jwtSecret],
+    ['JWT_REFRESH_SECRET', authConfig.jwtRefreshSecret]
   ] as const) {
-    if (raw && PUBLISHED_DEFAULT_SECRETS.has(raw)) {
+    if (!process.env[name] || PUBLISHED_DEFAULT_SECRETS.has(value)) {
       unsafeSecrets.push(name);
     }
+  }
+
+  if (PUBLISHED_DEFAULT_SECRETS.has(authConfig.sessionSecret) && process.env.SESSION_SECRET) {
+    unsafeSecrets.push('SESSION_SECRET');
   }
 
   if (unsafeSecrets.length > 0) {

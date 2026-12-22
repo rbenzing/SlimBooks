@@ -168,37 +168,41 @@ export const importDatabase = async (db: IDatabase, dump: TransferDump): Promise
     }
   }
 
-  let written = 0;
+  // One transaction: a dump that fails partway leaves the target empty, so the
+  // corrected one can be loaded into it.
+  return db.transaction(async () => {
+    let written = 0;
 
-  await db.executeQuery(db.dialect.deferForeignKeys);
+    await db.executeQuery(db.dialect.deferForeignKeys);
 
-  try {
-    // Clear in reverse dependency order, so a child is gone before its parent
-    // even with enforcement deferred — which matters if a future backend
-    // ignores the defer.
-    for (const table of [...dump.tables].reverse()) {
-      await db.executeQuery(`DELETE FROM ${table.name}`);
-    }
-
-    for (const table of dump.tables) {
-      for (const row of table.rows) {
-        const columns = Object.keys(row);
-        if (columns.length === 0) continue;
-
-        const placeholders = columns.map(() => '?').join(', ');
-        const columnList = columns.map(column => `\`${column}\``).join(', ');
-
-        await db.executeQuery(
-          `INSERT INTO ${table.name} (${columnList}) VALUES (${placeholders})`,
-          columns.map(column => decodeValue(row[column]))
-        );
-
-        written++;
+    try {
+      // Clear in reverse dependency order, so a child is gone before its parent
+      // even with enforcement deferred — which matters if a future backend
+      // ignores the defer.
+      for (const table of [...dump.tables].reverse()) {
+        await db.executeQuery(`DELETE FROM ${table.name}`);
       }
-    }
-  } finally {
-    await db.executeQuery(db.dialect.restoreForeignKeys);
-  }
 
-  return written;
+      for (const table of dump.tables) {
+        for (const row of table.rows) {
+          const columns = Object.keys(row);
+          if (columns.length === 0) continue;
+
+          const placeholders = columns.map(() => '?').join(', ');
+          const columnList = columns.map(column => `\`${column}\``).join(', ');
+
+          await db.executeQuery(
+            `INSERT INTO ${table.name} (${columnList}) VALUES (${placeholders})`,
+            columns.map(column => decodeValue(row[column]))
+          );
+
+          written++;
+        }
+      }
+    } finally {
+      await db.executeQuery(db.dialect.restoreForeignKeys);
+    }
+
+    return written;
+  });
 };

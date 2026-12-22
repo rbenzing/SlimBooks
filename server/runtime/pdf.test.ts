@@ -8,6 +8,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { existsSync } from 'node:fs';
 import { createPdfProvider, isChromiumAvailable } from './pdf.js';
 
 beforeEach(() => {
@@ -21,15 +22,28 @@ describe('isChromiumAvailable', () => {
   });
 
   it('reports available when the module loads and resolves an executable', async () => {
-    const loader = async () => ({ executablePath: () => '/usr/bin/chromium' });
+    const loader = async () => ({ executablePath: async () => process.execPath });
 
     await expect(isChromiumAvailable(loader)).resolves.toBe(true);
   });
 
   it('reports unavailable when the module loads but resolves no executable', async () => {
-    const loader = async () => ({ executablePath: () => '' });
+    const loader = async () => ({ executablePath: async () => '' });
 
     await expect(isChromiumAvailable(loader)).resolves.toBe(false);
+  });
+
+  it('reports unavailable when the browser was never downloaded', async () => {
+    const loader = async () => ({ executablePath: async () => '/nowhere/chrome' });
+
+    await expect(isChromiumAvailable(loader)).resolves.toBe(false);
+  });
+
+  it('answers for the installed puppeteer, unmocked', async () => {
+    const puppeteer = await import('puppeteer');
+    const installed = existsSync(await puppeteer.default.executablePath());
+
+    await expect(isChromiumAvailable()).resolves.toBe(installed);
   });
 
   it('reports unavailable when resolving the executable throws', async () => {
@@ -43,7 +57,7 @@ describe('isChromiumAvailable', () => {
 
 describe('createPdfProvider', () => {
   it('returns null when the feature is disabled, without loading puppeteer', async () => {
-    const loader = vi.fn(async () => ({ executablePath: () => '/usr/bin/chromium' }));
+    const loader = vi.fn(async () => ({ executablePath: async () => process.execPath }));
 
     expect(await createPdfProvider(false, loader)).toBeNull();
     expect(loader).not.toHaveBeenCalled();
@@ -56,7 +70,7 @@ describe('createPdfProvider', () => {
   });
 
   it('returns a named provider when Chromium is available', async () => {
-    const loader = async () => ({ executablePath: () => '/usr/bin/chromium' });
+    const loader = async () => ({ executablePath: async () => process.execPath });
     const provider = await createPdfProvider(true, loader);
 
     expect(provider?.name).toBe('chromium');

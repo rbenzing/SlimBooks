@@ -94,8 +94,8 @@ ignores transactions silently. Both are checked at boot.
   different version is refused rather than partially applied.
 - Import **replaces rather than merges**, and refuses a database that already
   holds books.
-- Both commands need `tsx`, so they run from a checkout, not from a production
-  install built with `--omit=dev`.
+- Both commands are compiled with the server, so every installed artifact has
+  them. A source checkout needs `npm run build` first.
 
 ## Verification
 

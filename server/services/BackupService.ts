@@ -13,7 +13,7 @@
 // is the one already documented (`npm run db:import`), rather than a second one
 // that only applies to automatic backups.
 
-import { mkdir, readdir, writeFile, unlink, stat } from 'node:fs/promises';
+import { mkdir, readdir, writeFile, rename, unlink, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { exportDatabase } from '../database/transfer.util.js';
 import type { IDatabase } from '../types/database.types.js';
@@ -85,7 +85,16 @@ export class BackupService {
     // 0600: the dump contains every bcrypt hash, the Stripe secret key and the
     // SMTP password. The default 0644 would leave all of that world-readable to
     // any other account on the host.
-    await writeFile(path, body, { encoding: 'utf8', mode: 0o600 });
+    // Written beside the final name and renamed, so a half-written file is never
+    // mistaken for today's backup.
+    const partial = `${path}.tmp`;
+    try {
+      await writeFile(partial, body, { encoding: 'utf8', mode: 0o600 });
+      await rename(partial, path);
+    } catch (error) {
+      await unlink(partial).catch(() => undefined);
+      throw error;
+    }
 
     // Pruning runs only after the write succeeded, so a failing backup can
     // never delete the last good one.

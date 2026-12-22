@@ -348,13 +348,13 @@ export const refreshToken = asyncHandler(async (req: Request<object, RefreshToke
     throw new AuthenticationError('Token refresh failed');
   }
 
-  // Everything that revokes a session is checked here: removal, lockout and a
-  // password change since the token was issued.
+  // Everything that revokes a session is checked here: removal and a password
+  // change since the token was issued. A failed-login lockout does not: anyone
+  // who knows the address can trigger one.
   const user = await authService.getUserById(session.userId);
 
   if (
     !user
-    || authService.isAccountLocked(user)
     || session.issuedAt < Number(user.password_updated_at ?? 0)
   ) {
     throw new AuthenticationError('Token refresh failed');

@@ -28,6 +28,14 @@ features are what you expect.
 
 ## Version-specific notes
 
+### To 4.0.0
+
+Set `JWT_REFRESH_SECRET` before you restart, or the process will not start.
+`./scripts/generate-secrets.sh` fills it. A blank value on 3.x let anyone mint
+an administrator session, so set it now even if you are not upgrading yet.
+
+Self-registration is closed unless `FEATURE_SIGNUP=on`.
+
 ### To 3.0.0
 
 **Set your three signing secrets before you restart, or the process will not

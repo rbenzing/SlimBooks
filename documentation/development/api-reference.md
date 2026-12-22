@@ -32,7 +32,6 @@ Obtain it from `POST /api/auth/login`. Access tokens expire after
 | 403 | Authenticated but not permitted — usually an admin-only route |
 | 404 | Not found, **or a route behind a feature toggled `off`** |
 | 409 | The change would leave the install with no administrator |
-| 423 | Account temporarily locked after repeated failed logins |
 | 429 | Rate limited |
 | 500 | Server error |
 
@@ -108,7 +107,7 @@ just `/login`.
 
 > **The refresh token is separate from the access token**, signed with
 > `JWT_REFRESH_SECRET`. Neither works in place of the other. Refresh is refused
-> once it expires, and for a locked or deleted user or after a password change.
+> once it expires, and for a deleted user or after a password change.
 
 ## Users — `/api/users`
 

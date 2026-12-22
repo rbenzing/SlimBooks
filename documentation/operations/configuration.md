@@ -165,7 +165,7 @@ Read only when the scheduler feature is enabled.
 | `PASSWORD_RESET_EXPIRY` | `3600000` | legacy | 1 hour. |
 | `BCRYPT_ROUNDS` | `12` | legacy | Password hashing cost. |
 | `MAX_FAILED_LOGIN_ATTEMPTS` | `5` | legacy | Before lockout. |
-| `ACCOUNT_LOCKOUT_DURATION` | `1800000` | legacy | 30 minutes. A locked account gets HTTP 423. |
+| `ACCOUNT_LOCKOUT_DURATION` | `1800000` | legacy | 30 minutes. New sign-ins are refused; sessions already open carry on. |
 | `REQUIRE_EMAIL_VERIFICATION` | `false` | legacy | |
 
 The first administrator is no longer seeded from an environment variable — it

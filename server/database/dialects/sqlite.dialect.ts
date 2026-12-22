@@ -73,8 +73,8 @@ export const sqliteDialect: SqlDialect = {
     return rows.map(row => row.name);
   },
 
-  deferForeignKeys: 'PRAGMA foreign_keys = OFF',
-  restoreForeignKeys: 'PRAGMA foreign_keys = ON',
+  deferForeignKeys: 'PRAGMA defer_foreign_keys = ON',
+  restoreForeignKeys: 'PRAGMA defer_foreign_keys = OFF',
 
   supportsPartialIndex: true,
   supportsSelfUpdatingTrigger: true

@@ -280,3 +280,17 @@ describe('importDatabase refusals', () => {
     expect(enforcement?.foreign_keys).toBe(1);
   });
 });
+
+describe('an import that fails partway', () => {
+  it('writes nothing, so the same target accepts a corrected dump', async () => {
+    await seed();
+    const dump = await exportDatabase(source, AT);
+    const broken = structuredClone(dump);
+    broken.tables.find(table => table.name === 'payments')!.rows.push({ no_such_column: 1 });
+
+    await expect(importDatabase(target, broken)).rejects.toThrow();
+
+    expect(await target.getMany('SELECT * FROM clients')).toEqual([]);
+    await expect(importDatabase(target, dump)).resolves.toBeGreaterThan(0);
+  });
+});

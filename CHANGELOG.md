@@ -46,6 +46,8 @@ Upgrade instructions live in
 
 ### Added
 
+- Tax year summary report: income and expenses by Schedule C line, the expenses
+  and receipts behind each line, and every transaction as CSV.
 - Issue date on the invoice editor and the public invoice and its PDF.
 - Refund date on a refunded payment.
 - Expense categories map to 2026 Schedule C lines, shown on the expense form.
@@ -83,6 +85,7 @@ Upgrade instructions live in
   invoice without line items.
 - Nothing marked an invoice overdue.
 - The expense list could not filter by most categories.
+- A CSV export broke a row apart when a value contained a line break.
 - Attaching a receipt saved a made-up file name and discarded the file.
 - A Stripe payment could not be edited, so could not be marked refunded.
 - The invoice editor reported success when the server had refused the change.

@@ -206,6 +206,33 @@ router.post('/generate/profit-loss', async (req: Request, res: Response): Promis
   }
 });
 
+// Generate the tax-year summary
+router.post('/generate/tax-year', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { year, accountingMethod } = req.body;
+
+    // No defaults: figures for a tax return must be the ones that were asked for.
+    if (!Number.isInteger(year) || year < 1900 || year > 9999) {
+      res.status(400).json({ success: false, error: 'year must be a four-digit year' });
+      return;
+    }
+    if (accountingMethod !== 'cash' && accountingMethod !== 'accrual') {
+      res.status(400).json({ success: false, error: 'accountingMethod must be cash or accrual' });
+      return;
+    }
+
+    const data = await reportService.generateTaxYearData(year, accountingMethod);
+
+    res.json({ success: true, data });
+  } catch (error) {
+    console.error('Error generating tax year report:', error);
+    res.status(500).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to generate tax year report'
+    });
+  }
+});
+
 // Generate Expense Report
 router.post('/generate/expense', async (req: Request, res: Response): Promise<void> => {
   try {

@@ -1,10 +1,11 @@
 
 import React, { useState, useEffect } from 'react';
-import { BarChart, TrendingUp, FileText, Download, Calendar, Trash2 } from 'lucide-react';
+import { BarChart, TrendingUp, FileText, Landmark, Download, Calendar, Trash2 } from 'lucide-react';
 import { ProfitLossReport } from './reports/ProfitLossReport';
 import { ExpenseReport } from './reports/ExpenseReport';
 import { InvoiceReport } from './reports/InvoiceReport';
 import { ClientReport } from './reports/ClientReport';
+import { TaxYearReport } from './reports/TaxYearReport';
 import { authenticatedFetch } from '@/utils/api';
 import { themeClasses } from '@/utils/themeUtils.util';
 import { toast } from 'sonner';
@@ -15,7 +16,7 @@ import { type ReportDateRange, type SavedReport } from '@/types';
 export type { ReportType };
 
 export const ReportsManagement: React.FC = () => {
-  const [selectedReport, setSelectedReport] = useState<ReportType | null>(null);
+  const [selectedReport, setSelectedReport] = useState<ReportType | 'tax-year' | null>(null);
   const [savedReports, setSavedReports] = useState<Report[]>([]);
 
   const loadSavedReports = async () => {
@@ -42,6 +43,13 @@ export const ReportsManagement: React.FC = () => {
   }, []);
 
   const reportTypes = [
+    {
+      id: 'tax-year' as const,
+      name: 'Tax Year Summary',
+      description: 'Income and expenses by Schedule C line, for your tax return',
+      icon: Landmark,
+      color: 'bg-amber-600 dark:bg-amber-500'
+    },
     {
       id: 'profit-loss' as ReportType,
       name: 'Profit & Loss',
@@ -122,6 +130,9 @@ export const ReportsManagement: React.FC = () => {
 
   const renderReport = () => {
     switch (selectedReport) {
+      // Worked out from the books each time, so there is nothing to save.
+      case 'tax-year':
+        return <TaxYearReport onBack={() => setSelectedReport(null)} />;
       case 'profit-loss':
         return <ProfitLossReport onBack={() => setSelectedReport(null)} onSave={handleSaveReport} />;
       case 'expense':

@@ -5,6 +5,8 @@ import { databaseService } from '../core/DatabaseService.js';
 import { buildPeriodBuckets, periodKeyFor } from '../utils/reportPeriods.util.js';
 import { isBillable, revenueOf } from '../utils/invoiceRules.util.js';
 import { utcDayEnd, utcDayStart, utcNow } from '../utils/utcTime.util.js';
+import { buildTaxYear, toCents, type IncomeEntry, type TaxExpense } from '../utils/taxYear.util.js';
+import { asListed } from './billedClient.util.js';
 import {
   type Client,
   type Expense,
@@ -13,7 +15,8 @@ import {
   type ClientReportEntry,
   type ExpenseReportData,
   type InvoiceReportData,
-  type ProfitLossReportData
+  type ProfitLossReportData,
+  type TaxYearReportData
 } from '../types/index.js';
 
 export interface ReportData {
@@ -70,28 +73,24 @@ const toNumber = (value: unknown): number => {
 const isCost = (expense: Expense): boolean => expense.status !== 'rejected';
 
 /** Revenue, and the day it counts on. */
-interface RevenueEntry {
-  date: string;
-  amount: number;
-}
+type RevenueEntry = Pick<IncomeEntry, 'date' | 'amount'>;
 
-interface PaymentRow {
-  date: string;
-  amount: number;
+interface PaymentRow extends Pick<IncomeEntry, 'date' | 'amount' | 'client_name' | 'invoice_number' | 'reference'> {
   net: number | null;
   tax: number | null;
   gross: number | null;
 }
 
 /** A payment's share of revenue: the invoice's sales tax comes out in proportion. */
-const earned = ({ date, amount, net, tax, gross }: PaymentRow): RevenueEntry => {
+const earned = ({ amount, net, tax, gross, ...entry }: PaymentRow): IncomeEntry => {
   const total = toNumber(gross);
   const share = total > 0 ? revenueOf({ amount: net, tax_amount: tax, total_amount: total }) / total : 1;
-  return { date, amount: toNumber(amount) * share };
+  return { ...entry, amount: toCents(toNumber(amount) * share), received: toNumber(amount) };
 };
 
 const PAYMENT_ROWS = `
-  SELECT p.amount, i.amount as net, i.tax_amount as tax, i.total_amount as gross`;
+  SELECT p.amount, p.client_name, p.reference, i.invoice_number,
+  i.amount as net, i.tax_amount as tax, i.total_amount as gross`;
 const FROM_PAYMENTS = 'FROM payments p LEFT JOIN invoices i ON p.invoice_id = i.id';
 
 /**
@@ -101,7 +100,7 @@ const FROM_PAYMENTS = 'FROM payments p LEFT JOIN invoices i ON p.invoice_id = i.
  * An invoice recorded as paid with no payment row behind it, as books kept
  * before payments settled invoices can be, counts on the day it was paid.
  */
-const cashEntries = async (startDate: string, endDate: string): Promise<RevenueEntry[]> => {
+const cashEntries = async (startDate: string, endDate: string): Promise<IncomeEntry[]> => {
   const [receipts, refunds, unrecorded] = await Promise.all([
     databaseService.getMany<PaymentRow>(`
       ${PAYMENT_ROWS}, p.date as date ${FROM_PAYMENTS}
@@ -113,9 +112,10 @@ const cashEntries = async (startDate: string, endDate: string): Promise<RevenueE
       WHERE p.status = 'refunded' AND p.deleted_at IS NULL
       AND p.refunded_date >= ? AND p.refunded_date <= ?
     `, [startDate, endDate]),
-    databaseService.getMany<PaymentRow & RevenueEntry>(`
-      SELECT COALESCE(i.paid_date, i.issue_date) as date, i.amount, i.tax_amount as tax, i.total_amount as gross
+    databaseService.getMany<InvoiceWithClient & { date: string }>(`
+      SELECT i.*, c.name as client_name, COALESCE(i.paid_date, i.issue_date) as date
       FROM invoices i
+      LEFT JOIN clients c ON i.client_id = c.id
       WHERE i.status = 'paid' AND i.deleted_at IS NULL
       AND COALESCE(i.paid_date, i.issue_date) >= ? AND COALESCE(i.paid_date, i.issue_date) <= ?
       AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.invoice_id = i.id AND p.deleted_at IS NULL)
@@ -124,15 +124,38 @@ const cashEntries = async (startDate: string, endDate: string): Promise<RevenueE
 
   return [
     ...receipts.map(earned),
-    ...refunds.map(earned).map(({ date, amount }) => ({ date, amount: -amount })),
-    ...unrecorded.map(({ date, amount, tax, gross }) => ({
-      date,
-      amount: revenueOf({ amount, tax_amount: tax, total_amount: gross })
-    }))
+    ...refunds.map(earned).map(entry => ({ ...entry, amount: -entry.amount, received: -entry.received })),
+    ...unrecorded.map(invoice => billedEntry(invoice, invoice.date))
   ];
 };
 
-const toCents = (amount: number): number => Math.round(amount * 100) / 100;
+/** A whole invoice as income on one day. */
+const billedEntry = (row: InvoiceWithClient, date: string): IncomeEntry => {
+  const invoice = asListed(row);
+  return {
+    date,
+    amount: toCents(revenueOf(invoice)),
+    received: toNumber(invoice.total_amount) || toNumber(invoice.amount),
+    client_name: invoice.client_name,
+    invoice_number: invoice.invoice_number
+  };
+};
+
+/**
+ * The invoices that are sales, by the day they were issued — not `created_at`,
+ * the moment the row was entered. `issue_date` is `YYYY-MM-DD` text, so it binds
+ * directly; running it through `instantRange()` would compare a number with
+ * text and return nothing on either engine.
+ */
+const billedInvoices = async (startDate: string, endDate: string): Promise<InvoiceWithClient[]> =>
+  (await databaseService.getMany<InvoiceWithClient>(`
+    SELECT i.*, c.name as client_name
+    FROM invoices i
+    LEFT JOIN clients c ON i.client_id = c.id
+    WHERE i.issue_date >= ? AND i.issue_date <= ?
+    AND i.deleted_at IS NULL
+    ORDER BY i.issue_date DESC
+  `, [startDate, endDate])).filter(inv => isBillable(inv.status));
 
 /**
  * Report Management Service
@@ -347,26 +370,7 @@ export class ReportService {
     preset?: string,
     breakdownPeriod: 'monthly' | 'quarterly' = 'quarterly'
   ): Promise<ProfitLossReportData> {
-    // Get invoices in date range, windowed on the day they were issued — not
-    // `created_at`, the moment the row was entered. `issue_date` is
-    // `YYYY-MM-DD` text, so it binds directly like the expenses query below;
-    // running it through `instantRange()` would bind an epoch-millisecond
-    // number against this text column instead, and comparing the two returns
-    // no rows on either engine — verified live, though by different routes:
-    // the column has TEXT affinity, so SQLite converts the bound number to its
-    // string form and compares lexicographically, while MySQL goes the other
-    // way and casts `issue_date`'s leading digits to a plain year (2026),
-    // which never falls inside an epoch-millisecond range. Note this is the
-    // MIRROR of the scar in CLAUDE.md, which is a day string bound against a
-    // timestamp column — there MySQL matches everything rather than nothing.
-    const invoices = (await databaseService.getMany<InvoiceWithClient>(`
-      SELECT i.*, c.name as client_name
-      FROM invoices i
-      LEFT JOIN clients c ON i.client_id = c.id
-      WHERE i.issue_date >= ? AND i.issue_date <= ?
-      AND i.deleted_at IS NULL
-      ORDER BY i.issue_date DESC
-    `, [startDate, endDate])).filter(inv => isBillable(inv.status));
+    const invoices = await billedInvoices(startDate, endDate);
 
     // Get expenses in date range
     const expenses = (await databaseService.getMany<Expense>(`
@@ -459,6 +463,27 @@ export class ReportService {
       hasBreakdown: periodColumns.length > 1,
       breakdownPeriod
     };
+  }
+
+  /**
+   * A calendar year's income and expenses by Schedule C line, on the same
+   * income rules as the profit and loss report.
+   */
+  async generateTaxYearData(year: number, accountingMethod: 'cash' | 'accrual'): Promise<TaxYearReportData> {
+    const [startDate, endDate] = [`${year}-01-01`, `${year}-12-31`];
+
+    const entries = accountingMethod === 'cash'
+      ? await cashEntries(startDate, endDate)
+      : (await billedInvoices(startDate, endDate)).map(invoice => billedEntry(invoice, invoice.issue_date));
+
+    const expenses = await databaseService.getMany<TaxExpense>(`
+      SELECT e.*, (SELECT COUNT(*) FROM expense_receipts r WHERE r.expense_id = e.id) as receipt_count
+      FROM expenses e
+      WHERE e.date >= ? AND e.date <= ?
+      AND e.deleted_at IS NULL
+    `, [startDate, endDate]);
+
+    return buildTaxYear(year, accountingMethod, entries, expenses);
   }
 
   /**

@@ -101,3 +101,27 @@ describe('creating', () => {
     });
   });
 });
+
+describe('changing your own email', () => {
+  const renderOwn = () =>
+    render(<UserForm user={viewer} isSelf isLastAdmin={false} onSave={onSave} onCancel={onCancel} />);
+
+  it('asks for the current password and sends it', () => {
+    renderOwn();
+
+    expect(screen.queryByLabelText(/current password/i)).toBeNull();
+    fireEvent.change(screen.getByDisplayValue('ada@example.com'), { target: { value: 'new@example.com' } });
+    fireEvent.change(screen.getByLabelText(/current password/i), { target: { value: 'secret phrase' } });
+    submit();
+
+    expect(onSave.mock.calls[0]?.[1]).toBe('secret phrase');
+  });
+
+  it('does not ask when editing somebody else', () => {
+    renderForm(viewer);
+
+    fireEvent.change(screen.getByDisplayValue('ada@example.com'), { target: { value: 'new@example.com' } });
+
+    expect(screen.queryByLabelText(/current password/i)).toBeNull();
+  });
+});

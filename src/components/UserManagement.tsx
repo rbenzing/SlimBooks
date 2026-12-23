@@ -93,7 +93,7 @@ export const UserManagement: React.FC = () => {
     setActiveItem({ editing: null });
   };
 
-  const handleSaveUser = async (formData: UserSubmission) => {
+  const handleSaveUser = async (formData: UserSubmission, currentPassword?: string) => {
     const editing = activeItem.editing;
     const isSelf = editing?.id === currentUser?.id;
     // `role` is absent when the operator did not touch it, and an absent role
@@ -110,7 +110,7 @@ export const UserManagement: React.FC = () => {
 
     try {
       if (editing) {
-        await usersService.update(editing.id, formData);
+        await usersService.update(editing.id, formData, currentPassword);
         toast.success('User updated successfully');
       } else {
         await usersService.create(formData);
@@ -175,6 +175,7 @@ export const UserManagement: React.FC = () => {
     return (
       <UserForm
         user={activeItem.editing}
+        isSelf={activeItem.editing?.id === currentUser?.id}
         isLastAdmin={
           activeItem.editing !== null &&
           activeItem.editing.role === 'admin' &&
@@ -309,6 +310,7 @@ export const UserManagement: React.FC = () => {
         {resetTarget && (
           <ResetPasswordDialog
             user={resetTarget}
+            isSelf={resetTarget.id === currentUser?.id}
             onClose={() => setResetTarget(null)}
           />
         )}

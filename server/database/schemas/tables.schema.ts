@@ -37,6 +37,7 @@ const usersSchema: TableSchema = {
     { name: 'failed_login_attempts', type: 'INTEGER', constraints: ['DEFAULT 0'] },
     { name: 'account_locked_until', type: 'TIMESTAMP' },
     { name: 'password_updated_at', type: 'TIMESTAMP' },
+    { name: 'sessions_revoked_at', type: 'TIMESTAMP' },
     { name: 'email_verified_at', type: 'TIMESTAMP' },
     { name: 'created_at', type: 'TIMESTAMP', constraints: [TIMESTAMP_DEFAULT] },
     { name: 'updated_at', type: 'TIMESTAMP', constraints: [TIMESTAMP_DEFAULT] },

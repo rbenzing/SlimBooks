@@ -4,6 +4,8 @@
 
 // REMOVED: import { userOperations } from '@/lib/database';
 // Database operations should be done via backend API, not direct DB access
+import { getToken, isTokenExpired } from '@/utils/api/auth.util';
+import { refreshAccessToken } from '@/utils/api/refresh.util';
 import { AuthUtils, API_BASE } from '@/utils/api';
 import { 
   type User, 
@@ -182,11 +184,29 @@ export class AuthService {
     this.currentUser = user;
   }
 
-  // Logout
+  /** Forget the session in this tab. */
   logout(): void {
     this.currentUser = null;
     this.sessionToken = null;
-    // In a real app, you'd also invalidate the session in the database
+  }
+
+  /** Have the server refuse every token this account holds. */
+  async endSessions(): Promise<void> {
+    try {
+      // The refresh token outlives the access token, and only a live access
+      // token can revoke it.
+      const current = getToken();
+      if (!current || isTokenExpired(current)) await refreshAccessToken();
+
+      const token = getToken();
+      if (!token) return;
+      await fetch(`${API_BASE}/auth/logout`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+    } catch (error) {
+      console.warn('The server could not be told about the sign-out:', error);
+    }
   }
 
   // Verify session token with server

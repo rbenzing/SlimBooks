@@ -13,6 +13,8 @@ const authService = {
   createUser: vi.fn(async () => 7),
   updateUserProfile: vi.fn(async () => true),
   getUserById: vi.fn(async () => ({ id: 3 })),
+  hasAccounts: vi.fn(async () => true),
+  isCurrentPassword: vi.fn(async () => true),
   isEmailVerificationRequired: vi.fn(async () => false)
 };
 const tokenService = {

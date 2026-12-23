@@ -5,7 +5,7 @@ import { pdfService } from '../services/PdfService.js';
 import { invoiceService } from '../services/InvoiceService.js';
 import {
   AppError,
-  NotFoundError,
+  NotFoundError, AuthenticationError,
   ValidationError,
   asyncHandler
 } from '../middleware/index.js';
@@ -85,10 +85,13 @@ export const downloadPublicInvoicePDF = asyncHandler(async (req: Request, res: R
     throw new ValidationError('Access token is required');
   }
 
-  // Validate invoice exists
-  const invoice = await pdfService.getInvoiceForPDF(invoiceId);
-  if (!invoice) {
-    throw new NotFoundError('Invoice not found');
+  // Before anything is rendered: a link that does not open the invoice must not
+  // start a browser, or say whether the invoice exists.
+  let invoice;
+  try {
+    invoice = await invoiceService.getPublicInvoiceById(invoiceId, token);
+  } catch {
+    throw new AuthenticationError('Invalid or expired invoice link');
   }
 
   try {

@@ -19,6 +19,7 @@ export interface User extends BaseEntity {
   failed_login_attempts: number;
   account_locked_until?: number;
   password_updated_at?: number;
+  sessions_revoked_at?: number;
   email_verified_at?: number;
 }
 

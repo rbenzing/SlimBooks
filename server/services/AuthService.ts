@@ -1,6 +1,7 @@
 // Auth Service - Domain-specific service for authentication operations
 // Handles all user authentication business logic and database operations
 
+import bcrypt from 'bcryptjs';
 import { databaseService } from '../core/DatabaseService.js';
 import { settingsService } from './SettingsService.js';
 import { type User, type UserPublic } from '../types/index.js';
@@ -45,7 +46,8 @@ export class AuthService {
       throw new Error('Valid user ID is required');
     }
     return databaseService.getOne<UserPublic>(
-      `SELECT id, name, email, username, role, email_verified, account_locked_until, password_updated_at
+      `SELECT id, name, email, username, role, email_verified, account_locked_until, password_updated_at,
+              sessions_revoked_at
        FROM users WHERE id = ? AND deleted_at IS NULL`,
       [userId]
     );
@@ -183,6 +185,26 @@ export class AuthService {
       password_updated_at: utcNow()
     });
     return changes;
+  }
+
+  /** End every session the account has open, on every device. */
+  async revokeSessions(userId: number): Promise<void> {
+    await databaseService.updateRecord('users', userId, { sessions_revoked_at: utcNow() });
+  }
+
+  async isCurrentPassword(userId: number, candidate: unknown): Promise<boolean> {
+    if (typeof candidate !== 'string' || candidate.length === 0) return false;
+
+    const row = await databaseService.getOne<{ password_hash: string | null }>(
+      'SELECT password_hash FROM users WHERE id = ? AND deleted_at IS NULL',
+      [userId]
+    );
+    return Boolean(row?.password_hash) && bcrypt.compare(candidate, row!.password_hash!);
+  }
+
+  async hasAccounts(): Promise<boolean> {
+    const row = await databaseService.getOne<{ count: number }>('SELECT COUNT(*) as count FROM users');
+    return Number(row?.count ?? 0) > 0;
   }
 
   /**

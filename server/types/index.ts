@@ -43,6 +43,7 @@ export interface User extends BaseEntity {
   failed_login_attempts: number;
   account_locked_until?: number;
   password_updated_at?: number;
+  sessions_revoked_at?: number;
   email_verified_at?: number;
 }
 
@@ -96,6 +97,7 @@ export interface Invoice extends BaseEntity {
   client_address?: string;
   /** Client details kept on an issued invoice, as JSON. Never sent to the browser. */
   billed_to?: string | null;
+  deleted_at?: number | null;
   line_items?: string;
   tax_rate_id?: string;
   shipping_amount: number;

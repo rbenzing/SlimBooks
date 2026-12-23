@@ -225,7 +225,7 @@ The first two are architectural. No start command or volume setting fixes them.
 | Endpoint | Returns |
 |---|---|
 | `GET /api/health` | Status, database connectivity, version, resolved features and providers |
-| `GET /api/health/detailed` | The above plus uptime, memory, Node version, platform |
+| `GET /api/health/detailed` | The above plus record counts, uptime, memory, Node version, platform (admin) |
 | `GET /api/health/ready` | Readiness |
 | `GET /api/health/live` | Liveness |
 

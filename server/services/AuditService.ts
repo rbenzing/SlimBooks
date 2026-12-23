@@ -40,6 +40,7 @@ export type AuditAction =
   | 'user.delete'
   | 'user.role_change'
   | 'user.unlock'
+  | 'email.send'
   | 'settings.update'
   | 'database.export'
   | 'database.import'

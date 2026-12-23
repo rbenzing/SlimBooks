@@ -36,7 +36,11 @@ password — that is what the reset button is for.
 ## Resetting a password
 
 The key icon on a row opens a dialog for a new password, entered twice. The
-person is not notified automatically; tell them yourself.
+person is not notified automatically; tell them yourself. It signs them out
+everywhere.
+
+Changing your own password or email address asks for your current password.
+Signing out ends your sessions on every device.
 
 ## Unlocking an account
 
@@ -44,6 +48,12 @@ Repeated failed sign-ins lock an account temporarily (see
 [Getting started](README.md#signing-in)). The unlock icon appears only on a
 locked row and clears the lockout immediately — it does not touch the
 password.
+
+If no administrator can sign in, unlock one from the server:
+
+```bash
+npm run user:unlock -- admin@example.com
+```
 
 ## The last administrator
 

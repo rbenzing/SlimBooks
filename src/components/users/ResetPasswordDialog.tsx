@@ -11,10 +11,13 @@ const PASSWORD_BOUNDS = { minLength: 8, maxLength: 128 };
 
 interface ResetPasswordDialogProps {
   user: ManagedUser;
+  /** The account is the one signed in. */
+  isSelf?: boolean;
   onClose: () => void;
 }
 
-export const ResetPasswordDialog: React.FC<ResetPasswordDialogProps> = ({ user, onClose }) => {
+export const ResetPasswordDialog: React.FC<ResetPasswordDialogProps> = ({ user, isSelf = false, onClose }) => {
+  const [currentPassword, setCurrentPassword] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -37,7 +40,7 @@ export const ResetPasswordDialog: React.FC<ResetPasswordDialogProps> = ({ user, 
     setSubmitting(true);
 
     try {
-      await usersService.resetPassword(user.id, password);
+      await usersService.resetPassword(user.id, password, isSelf ? currentPassword : undefined);
       toast.success(`Password reset for ${user.name}`);
       onClose();
     } catch (err) {
@@ -78,6 +81,23 @@ export const ResetPasswordDialog: React.FC<ResetPasswordDialogProps> = ({ user, 
       }
     >
       <form id="reset-password-form" onSubmit={handleSubmit} className="space-y-4">
+        {isSelf && (
+          <div className="space-y-2">
+            <label htmlFor="reset-password-current" className="text-sm font-medium text-foreground">
+              Current Password
+            </label>
+            <input
+              id="reset-password-current"
+              type="password"
+              required
+              autoComplete="current-password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+            />
+          </div>
+        )}
+
         <div className="space-y-2">
           <label htmlFor="reset-password-new" className="text-sm font-medium text-foreground">
             New Password

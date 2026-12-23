@@ -1,6 +1,7 @@
 // User controller for Slimbooks
 // Handles all user-related business logic
 
+import { normalizeEmail } from '../utils/emailAddress.util.js';
 import { type Request, type Response } from 'express';
 import bcrypt from 'bcryptjs';
 import { userService } from '../services/UserService.js';
@@ -10,7 +11,9 @@ import { authConfig } from '../config/index.js';
 import {
   NotFoundError,
   ValidationError,
-  asyncHandler
+  asyncHandler,
+  generateToken,
+  generateRefreshToken
 } from '../middleware/index.js';
 import {
   type CreateUserRequest,
@@ -188,6 +191,17 @@ export const updateUser = asyncHandler(async (req: Request<{id: string}, UpdateU
     convertedUserData.email_verified = userData.email_verified === 1;
   }
 
+  // Whoever holds your session could otherwise move the account to their own
+  // address and reset its password from there.
+  if (
+    userId === req.user?.id
+    && convertedUserData.email !== undefined
+    && normalizeEmail(convertedUserData.email) !== normalizeEmail(req.user.email)
+    && !(await authService.isCurrentPassword(userId, req.body.currentPassword))
+  ) {
+    throw new ValidationError('Enter your current password to change your email address');
+  }
+
   let outcome: MutationOutcome;
 
   try {
@@ -349,10 +363,32 @@ export const resetUserPassword = asyncHandler(async (
     throw new NotFoundError('User');
   }
 
+  const ownAccount = userId === req.user?.id;
+  if (ownAccount && !(await authService.isCurrentPassword(userId, req.body.currentPassword))) {
+    throw new ValidationError('Your current password is incorrect');
+  }
+
   const hashedPassword = await bcrypt.hash(newPassword, authConfig.bcryptRounds);
   await authService.updateUserPassword(userId, hashedPassword);
 
-  res.json({ success: true, message: 'Password updated' });
+  await auditService.record({
+    action: 'auth.password_change',
+    outcome: 'success',
+    actorUserId: req.user?.id ?? null,
+    actorEmail: req.user?.email ?? null,
+    targetType: 'user',
+    targetId: userId,
+    ipAddress: actorIp(req)
+  });
+
+  res.json({
+    success: true,
+    message: 'Password updated',
+    // Changing it ended this session too, so the caller needs a new one.
+    ...(ownAccount && req.user && {
+      data: { token: generateToken(req.user), refreshToken: generateRefreshToken(req.user) }
+    })
+  });
 });
 
 /** Clear a lockout so the account can be signed into again. */

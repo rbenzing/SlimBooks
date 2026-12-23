@@ -9,6 +9,7 @@ export {
   requireEmailVerified,
   optionalAuth,
   generateToken,
+  isSessionRevoked,
   verifyToken,
   generateRefreshToken,
   verifyRefreshToken,

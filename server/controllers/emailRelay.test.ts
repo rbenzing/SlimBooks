@@ -27,6 +27,9 @@ vi.mock('../services/EmailService.js', () => ({
   }
 }));
 
+const record = vi.fn();
+vi.mock('../services/AuditService.js', () => ({ auditService: { record }, actorIp: () => '::1' }));
+
 const { sendEmail: sendEmailController } = await import('./emailController.js');
 
 const respond = () => {
@@ -60,6 +63,17 @@ describe('sendEmail recipient restriction', () => {
 
     expect(error?.message).toMatch(/client or a user of this installation/);
     expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it('records who sent what to whom', async () => {
+    isKnownRecipient.mockResolvedValue(true);
+
+    await send('client@example.com');
+
+    expect(record).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'email.send',
+      details: { to: 'client@example.com', subject: 'Invoice INV-1' }
+    }));
   });
 
   it('sends to a known client', async () => {

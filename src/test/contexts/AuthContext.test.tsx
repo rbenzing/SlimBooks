@@ -47,6 +47,7 @@ vi.mock('@/services/auth.svc', () => ({
       verifyToken,
       setCurrentUser: vi.fn(),
       logout: vi.fn(),
+      endSessions: vi.fn(),
       login: vi.fn(),
       register: vi.fn()
     })

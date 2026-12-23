@@ -10,6 +10,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import type * as UseSettingsHook from '@/hooks/useSettings.hook';
 
 const { authenticatedFetch } = vi.hoisted(() => ({ authenticatedFetch: vi.fn() }));
+vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ isAdmin: false }) }));
 vi.mock('@/utils/api', () => ({ authenticatedFetch, API_BASE: '/api' }));
 
 vi.mock('@/services/sqlite.svc', () => ({

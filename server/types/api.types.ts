@@ -464,6 +464,16 @@ export interface ExpenseRequest {
   project?: string;
 }
 
+/** Mirrors `BackupStatus` in `src/types/domain/backup.types.ts`. */
+export interface BackupStatus {
+  enabled: boolean;
+  directory: string;
+  /** Epoch milliseconds. */
+  lastBackupAt: number | null;
+  lastError: string | null;
+  problem: 'off' | 'failed' | 'stale' | null;
+}
+
 /**
  * Generated Profit & Loss report payload
  */

@@ -78,7 +78,8 @@ export interface BackupConfig {
 
 export const getBackupConfig = (dataDir: string): BackupConfig => {
   return {
-    enabled: process.env.BACKUP_ENABLED === 'true',
+    // On unless switched off: books nobody thought to back up are the ones lost.
+    enabled: !['false', 'off', '0', 'no'].includes((process.env.BACKUP_ENABLED ?? '').trim().toLowerCase()),
     directory: process.env.BACKUP_DIR || join(dataDir, 'backups'),
     retention: parseInt(process.env.BACKUP_RETENTION || '30'),
     schedule: process.env.BACKUP_SCHEDULE || '0 2 * * *' // Daily at 2 AM

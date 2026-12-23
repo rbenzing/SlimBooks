@@ -2,6 +2,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { DollarSign, Users, FileText, TrendingUp, Calendar, AlertCircle } from 'lucide-react';
 import DashboardChart from './DashboardChart';
+import { BackupWarning } from './BackupStatus';
 import { DateRangeFilter } from './ui/DateRangeFilter';
 import { authenticatedFetch } from '@/utils/api';
 import { themeClasses, getIconColorClasses, getStatusColor } from '@/utils/themeUtils.util';
@@ -130,6 +131,8 @@ export const DashboardOverview = () => {
             className="max-w-xs"
           />
         </div>
+
+        <BackupWarning />
 
         {/* Stats Grid */}
         <StatCardGrid className={themeClasses.statsGrid}>

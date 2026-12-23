@@ -227,10 +227,10 @@ both present.
 
 | Variable | Default | Read by | Notes |
 |---|---|---|---|
-| `BACKUP_ENABLED` | `false` | legacy | Switches on the scheduled backup job. |
+| `BACKUP_ENABLED` | `true` | legacy | `false`, `off`, `no` or `0` switches the scheduled backup job off. |
 | `BACKUP_SCHEDULE` | `0 2 * * *` | legacy | **Quote it.** `scripts/deploy.sh` sources `.env`, and unquoted the shell reads the spaces as a command. Only the daily form `M H * * *` is honoured — see below. |
 | `BACKUP_RETENTION` | `30` | legacy | Days. `0` keeps everything. |
-| `BACKUP_DIR` | `./data/backups` | legacy | Created if absent. Files are written `0600`. |
+| `BACKUP_DIR` | `DATA_DIR/backups` | legacy | Created if absent. Files are written `0600`. |
 | `AUDIT_RETENTION_DAYS` | `365` | legacy | Days to keep audit records. `0` keeps everything. |
 | `LOG_LEVEL` | `debug` in development, `info` otherwise | legacy | |
 

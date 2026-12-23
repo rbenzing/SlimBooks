@@ -25,17 +25,25 @@ reissuing them.
 
 ## Scheduled backups
 
-Set `BACKUP_ENABLED=true`. The scheduler then writes a dump to `BACKUP_DIR`
-(default `./data/backups`) once a day, keeps `BACKUP_RETENTION` days of them,
+On unless `BACKUP_ENABLED=false`. The scheduler writes a dump to `BACKUP_DIR`
+(default `backups/` inside `DATA_DIR`) once a day, keeps `BACKUP_RETENTION` days of them,
 and deletes older ones **only after a new one has been written successfully** —
 a failing run cannot eat the last good copy.
 
 | Variable | Default | What it does |
 |---|---|---|
-| `BACKUP_ENABLED` | `false` | Switches the job on |
+| `BACKUP_ENABLED` | `true` | `false` switches the job off |
 | `BACKUP_SCHEDULE` | `0 2 * * *` | Daily time. Only `M H * * *` is honoured; see below |
 | `BACKUP_RETENTION` | `30` | Days to keep. `0` keeps everything |
-| `BACKUP_DIR` | `./data/backups` | Created if absent |
+| `BACKUP_DIR` | `DATA_DIR/backups` | Created if absent |
+
+**Copy the folder off the machine.** The default sits beside the database, so a
+failed disk or a redeploy of an ephemeral filesystem takes both.
+
+Admins see a warning on the dashboard when backups are off, when the last
+attempt failed, or when the newest is more than two days old. **Settings →
+Backup & Restore** shows the folder and the date of the last one. Backups need
+the in-process scheduler: with `FEATURE_SCHEDULER=off` they never run.
 
 The artifact is the dialect-neutral JSON dump described under *Moving between
 backends* below — the same thing `npm run db:export` writes — so **scheduled
@@ -63,7 +71,7 @@ honoured and anything more elaborate falls back to 02:00 rather than being
 silently reinterpreted. The backup runs on the first tick after the scheduled
 time — hourly ticks by default — not exactly at it.
 
-**Test a restore.** Nothing here verifies that a backup is restorable, and a
+**Test a restore** (see *From a scheduled backup* below). Nothing here verifies that a backup is restorable, and a
 backup nobody has restored is a hypothesis. Periodically import one into a
 throwaway database and log in against it.
 
@@ -140,7 +148,30 @@ Five things to know:
 
 ## Restoring
 
-### SQLite
+### From a scheduled backup
+
+Import needs an empty database, so move the old one aside instead of deleting
+it.
+
+1. Stop the application.
+2. SQLite: rename the database file (`DATA_DIR` + `DB_PATH`) and its `-wal` and
+   `-shm` files. MySQL: point the settings at a new, empty database.
+3. With the application's usual environment, from its directory:
+
+   ```bash
+   npm run db:import -- data/backups/slimbooks-backup-<timestamp>.json
+   ```
+
+   The `receipts/` folder must be beside the file.
+4. Start the application and sign in with an account from the backup.
+
+In Docker, stop the service and run the import in a one-off container:
+`docker compose run --rm slimbooks npm run db:import -- data/backups/<file>.json`.
+
+Logos are in the dump only under `STORAGE_DRIVER=database`; otherwise restore
+`UPLOAD_DIR` too.
+
+### SQLite, from a database file
 
 1. Stop the application.
 2. Put the file at the path `DATA_DIR` + `DB_PATH` resolves to.

@@ -15,6 +15,7 @@ import settingsRoutes from './settingsRoutes.js';
 import projectSettingsRoutes from './projectSettingsRoutes.js';
 import counterRoutes from './counterRoutes.js';
 import reportRoutes from './reportRoutes.js';
+import { createBackupRoutes } from './backupRoutes.js';
 import { createPdfRoutes } from './pdfRoutes.js';
 import cronRoutes from './cronRoutes.js';
 import templateRoutes from './templateRoutes.js';
@@ -53,6 +54,8 @@ export const createRoutes = (runtime: Runtime): Router => {
   router.use('/api/project-settings', projectSettingsRoutes);
   router.use('/api/counters', counterRoutes);
   router.use('/api/reports', reportRoutes);
+  // Apart from /api/db: the warning matters even where database administration is off.
+  router.use('/api/backups', createBackupRoutes(runtime));
   // ADR-0003: a feature switched off has no routes, not guarded ones.
   if (!runtime.switchedOff.has('pdf')) router.use('/api/pdf', createPdfRoutes(runtime));
 

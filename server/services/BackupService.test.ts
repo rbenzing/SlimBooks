@@ -165,6 +165,20 @@ describe('BackupService.prune', () => {
   });
 });
 
+describe('BackupService.lastError', () => {
+  it('keeps why the last attempt failed until one succeeds', async () => {
+    // A file where the folder should be, so nothing can be written there.
+    const blocked = join(dataDir, 'blocked');
+    writeFileSync(blocked, '');
+
+    await expect(backupService.run(activeDatabase(), settings({ directory: blocked }))).rejects.toThrow();
+    expect(backupService.lastError).toMatch(/EEXIST|ENOTDIR/);
+
+    await backupService.run(activeDatabase(), settings());
+    expect(backupService.lastError).toBeNull();
+  });
+});
+
 describe('BackupService.isDue', () => {
   it('is due when the scheduled time has passed and nothing has been taken', async () => {
     const at = new Date();

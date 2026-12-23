@@ -36,6 +36,11 @@ an administrator session, so set it now even if you are not upgrading yet.
 
 Self-registration is closed unless `FEATURE_SIGNUP=on`.
 
+**Scheduled backups are now on** unless `BACKUP_ENABLED=false`. Older copies of
+`.env.example` set it to `false`, so check yours. A daily dump goes to
+`DATA_DIR/backups` and is kept 30 days: allow the disk space. The older example
+also set `BACKUP_DIR=./data/backups`; remove it if `DATA_DIR` is elsewhere.
+
 **Run your reports again.** 3.x counted draft and cancelled invoices and rejected
 expenses, and its cash basis ignored payments. Revenue is now the invoice total
 less sales tax, including shipping.

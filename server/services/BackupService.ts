@@ -18,6 +18,25 @@ import { join } from 'node:path';
 import { exportDatabase } from '../database/transfer.util.js';
 import type { IDatabase } from '../types/database.types.js';
 
+export type BackupProblem = 'off' | 'failed' | 'stale' | null;
+
+const HOUR_MS = 60 * 60 * 1000;
+
+/** What, if anything, an admin should be told. Backups are daily. */
+export const backupProblem = ({ enabled, lastBackupAt, lastError, uptimeMs, now }: {
+  enabled: boolean;
+  lastBackupAt: number | null;
+  lastError: string | null;
+  uptimeMs: number;
+  now: number;
+}): BackupProblem => {
+  if (!enabled) return 'off';
+  if (lastError !== null) return 'failed';
+  // A new install has none until the first scheduled time comes round.
+  const overdue = lastBackupAt === null ? uptimeMs > 26 * HOUR_MS : now - lastBackupAt > 48 * HOUR_MS;
+  return overdue ? 'stale' : null;
+};
+
 /** `slimbooks-backup-2026-09-16T02-00-00-000Z.json` */
 const FILE_PREFIX = 'slimbooks-backup-';
 const FILE_SUFFIX = '.json';
@@ -72,10 +91,24 @@ const isBackupFile = (name: string): boolean =>
   name.startsWith(FILE_PREFIX) && name.endsWith(FILE_SUFFIX);
 
 export class BackupService {
+  /** Why the last attempt by this process failed; null once one succeeds. */
+  lastError: string | null = null;
+
   /**
    * Write one backup now, then drop anything past the retention window.
    */
   async run(db: IDatabase, settings: BackupSettings, at: Date = new Date()): Promise<BackupResult> {
+    try {
+      const result = await this.write(db, settings, at);
+      this.lastError = null;
+      return result;
+    } catch (error) {
+      this.lastError = error instanceof Error ? error.message : String(error);
+      throw error;
+    }
+  }
+
+  private async write(db: IDatabase, settings: BackupSettings, at: Date): Promise<BackupResult> {
     await mkdir(settings.directory, { recursive: true });
 
     // Receipt files sit beside the dumps and are shared by all of them; pruning

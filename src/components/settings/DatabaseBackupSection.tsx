@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Download, Upload, Database, AlertCircle, CheckCircle, BarChart3 } from 'lucide-react';
 import { toast } from 'sonner';
+import { BackupSummary } from '@/components/BackupStatus';
 
 interface DatabaseStats {
   clients: number;
@@ -231,6 +232,8 @@ export const DatabaseBackupSection = () => {
             </div>
           </div>
         </div>
+
+        <BackupSummary />
 
         {/* Export Section */}
         <div className="border border-border rounded-lg p-4">

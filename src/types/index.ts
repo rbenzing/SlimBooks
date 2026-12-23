@@ -14,6 +14,7 @@ export * from './shared/theme.types';
 // === Domain-Specific Types ===
 // Business logic and feature-specific types
 export * from './domain/auth.types';
+export * from './domain/backup.types';
 export * from './domain/client.types';
 export * from './domain/invoice.types';
 export * from './domain/expense.types';

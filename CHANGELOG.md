@@ -16,6 +16,8 @@ Upgrade instructions live in
 
 - `JWT_REFRESH_SECRET` is now required. The server refuses to start without it.
   Generate one with `scripts/generate-secrets.sh`.
+- Scheduled backups are now on unless `BACKUP_ENABLED=false`. An `.env` copied
+  from an earlier example sets it to `false`.
 - Self-registration is now closed by default. If people should be able to
   create their own accounts, set `FEATURE_SIGNUP=on`. Existing accounts are not
   affected; check the Users screen for any you do not recognise.
@@ -46,6 +48,7 @@ Upgrade instructions live in
 
 ### Added
 
+- Admins are warned on the dashboard when backups are off, failing or stale.
 - Tax year summary report: income and expenses by Schedule C line, the expenses
   and receipts behind each line, and every transaction as CSV.
 - Issue date on the invoice editor and the public invoice and its PDF.

@@ -32,7 +32,7 @@ A sidebar down the left, one screen per area:
 | **Invoices** | Invoices and their design templates — [guide](invoices.md) |
 | **Expenses** | What you spend — [guide](expenses.md) |
 | **Payments** | What you have been paid — [guide](payments.md) |
-| **Reports** | Profit & loss and three others — [guide](reports.md) |
+| **Reports** | Profit & loss, a tax year summary and three others — [guide](reports.md) |
 | **Users** | Accounts and roles, administrators only — [guide](users.md) |
 | **Settings** | Company details, tax, email, appearance — [guide](settings.md) |
 

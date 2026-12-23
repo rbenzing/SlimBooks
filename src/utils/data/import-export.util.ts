@@ -3,7 +3,8 @@ import {
   type ExpenseImportData,
   type PaymentImportData,
   type ImportRowResult,
-  type CSVRecord
+  type CSVRecord,
+  type TaxTransaction
 } from '@/types';
 import { type PaymentMethod, type PaymentStatus } from '@/types';
 import { validateClientData, validateExpenseData, validatePaymentData } from './validation.util';
@@ -17,7 +18,7 @@ export const exportToCSV = (data: CSVRecord[], filename: string) => {
     ...data.map(row =>
       headers.map(header => {
         const value = row[header];
-        if (typeof value === 'string' && (value.includes(',') || value.includes('"'))) {
+        if (typeof value === 'string' && /[",\r\n]/.test(value)) {
           return `"${value.replace(/"/g, '""')}"`;
         }
         return value || '';
@@ -35,6 +36,26 @@ export const exportToCSV = (data: CSVRecord[], filename: string) => {
   link.click();
   document.body.removeChild(link);
 };
+
+// A spreadsheet runs a cell that starts like this, so typed text is marked as text.
+const asText = (value: string): string => /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+
+/** The tax report's transactions as CSV rows. `Counted` adds up to the report's totals. */
+export const taxTransactionRows = (transactions: TaxTransaction[]): CSVRecord[] =>
+  transactions.map(t => ({
+    Date: t.date,
+    Type: t.kind,
+    Party: asText(t.party),
+    Category: asText(t.category),
+    'Schedule C line': t.line ?? '',
+    Description: asText(t.description),
+    Reference: asText(t.reference),
+    Amount: t.amount.toFixed(2),
+    Counted: t.counted.toFixed(2),
+    'Sales tax': t.salesTax.toFixed(2),
+    Status: t.status,
+    Receipts: String(t.receipts)
+  }));
 
 const parseCSVLine = (line: string): string[] => {
   const result = [];

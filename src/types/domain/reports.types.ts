@@ -47,6 +47,54 @@ export interface ExpenseReportProps extends BaseReportProps {
   onSave: (reportData: ExpenseReportData, reportType: ReportType, dateRange: ReportDateRange) => void;
 }
 
+// Tax Year Report Types
+/** One dated amount of income or spending in a tax year. */
+export interface TaxTransaction {
+  date: string;
+  kind: 'income' | 'refund' | 'expense';
+  /** Client or vendor. */
+  party: string;
+  category: string;
+  /** Schedule C line, when there is one. */
+  line: string | null;
+  /** The group of an expense that counts: a line, 'not-deductible' or 'undecided'. */
+  group: string | null;
+  description: string;
+  reference: string;
+  /** The money that moved. */
+  amount: number;
+  /** The part of it in the report's totals. */
+  counted: number;
+  salesTax: number;
+  status: string;
+  expense_id: number | null;
+  receipts: number;
+}
+
+/** Expenses that share a Schedule C line, or a reason for having none. */
+export interface TaxGroup {
+  key: string;
+  line: string | null;
+  label: string;
+  amount: number;
+  deductible: number;
+  count: number;
+  withoutReceipt: number;
+  categories: Array<{ category: string; amount: number; deductible: number }>;
+}
+
+export interface TaxYearReportData {
+  year: number;
+  accountingMethod: 'cash' | 'accrual';
+  income: { grossReceipts: number; returns: number; net: number; salesTax: number };
+  lines: TaxGroup[];
+  notDeductible: TaxGroup;
+  undecided: TaxGroup;
+  totalDeductible: number;
+  incomeLessExpenses: number;
+  transactions: TaxTransaction[];
+}
+
 // Client Report Types
 export interface ClientReportData {
   clients: (Client & {

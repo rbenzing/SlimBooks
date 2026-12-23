@@ -187,6 +187,8 @@ describe('BackupService.isDue', () => {
     at.setHours(23, 0, 0, 0);
 
     // The scheduler ticks hourly; without this it would back up every tick.
-    expect(await backupService.isDue(settings({ hour: 2, minute: 0 }), at)).toBe(false);
+    // Scheduled at midnight, so the backup just taken is after today's slot whatever
+    // time the suite runs.
+    expect(await backupService.isDue(settings({ hour: 0, minute: 0 }), at)).toBe(false);
   });
 });

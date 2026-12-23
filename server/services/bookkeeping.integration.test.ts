@@ -14,6 +14,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
+import type { TaxYearReportData } from '../types/api.types.js';
 
 vi.mock('../middleware/auth.js', () => {
   const pass = (_req: unknown, _res: unknown, next: () => void) => next();
@@ -52,6 +53,7 @@ const { default: expenseRoutes } = await import('../routes/expenseRoutes.js');
 const { default: clientRoutes } = await import('../routes/clientRoutes.js');
 const { default: invoiceRoutes } = await import('../routes/invoiceRoutes.js');
 const { default: paymentRoutes } = await import('../routes/paymentRoutes.js');
+const { default: reportRoutes } = await import('../routes/reportRoutes.js');
 const { errorHandler } = await import('../middleware/index.js');
 const { auditService } = await import('./AuditService.js');
 const { activeDatabase } = await import('../database/index.js');
@@ -161,6 +163,7 @@ describe.each(backends)('bookkeeping on %s', backend => {
     app.use('/api/clients', clientRoutes);
     app.use('/api/invoices', invoiceRoutes);
     app.use('/api/payments', paymentRoutes);
+    app.use('/api/reports', reportRoutes);
     app.use(errorHandler);
     await new Promise<void>(resolve => { server = app.listen(0, '127.0.0.1', resolve); });
     origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -584,6 +587,74 @@ describe.each(backends)('bookkeeping on %s', backend => {
       }
       expect((await reportService.generateInvoiceData('2026-01-01', '2026-12-31')).totalAmount).toBe(115);
       expect((await reportService.generateClientData('2026-01-01', '2026-12-31')).totalRevenue).toBe(115);
+    });
+  });
+
+  describe('tax year', () => {
+    const summary = async (accountingMethod: 'cash' | 'accrual', year = 2026) => {
+      const reply = await call('POST', '/api/reports/generate/tax-year', { year, accountingMethod });
+      expect(reply.status).toBe(200);
+      return reply.body.data as TaxYearReportData;
+    };
+
+    const books = async () => {
+      const client = await aClient();
+      const invoice = await invoiceService.createInvoice({
+        client_id: client, amount: 100, tax_amount: 10, total_amount: 110,
+        status: 'sent', issue_date: '2026-03-01'
+      } as never);
+      const payment = await money(invoice, 110, { reference: 'chk 9' });
+      await expenseService.createExpense({ amount: 40, date: '2026-02-01', category: 'Meals', vendor: 'Cafe' } as never);
+      await expenseService.createExpense({ amount: 7, date: '2025-12-31', category: 'Meals' } as never);
+      return { invoice, payment };
+    };
+
+    it('reports the money received, with the invoice and reference behind it', async () => {
+      await books();
+
+      const report = await summary('cash');
+
+      expect(report.income).toEqual({ grossReceipts: 100, returns: 0, net: 100, salesTax: 10 });
+      expect(report.lines).toMatchObject([{ line: '24b', amount: 40, deductible: 20, withoutReceipt: 1 }]);
+      expect(report.incomeLessExpenses).toBe(80);
+      expect(report.transactions).toMatchObject([
+        { date: '2026-02-01', party: 'Cafe', receipts: 0 },
+        { date: '2026-03-10', party: 'Acme Ltd', amount: 110, counted: 100 }
+      ]);
+      expect(report.transactions[1]!.reference).toMatch(/^\S+ chk 9$/);
+    });
+
+    it('counts a refund as a return in the year the money went back', async () => {
+      const { payment } = await books();
+      await paymentService.updatePayment(payment, { status: 'refunded', refunded_date: '2027-01-05' });
+
+      expect((await summary('cash')).income).toMatchObject({ grossReceipts: 100, returns: 0 });
+      expect((await summary('cash', 2027)).income).toMatchObject({ grossReceipts: 0, returns: 100, net: -100 });
+    });
+
+    it('reports what was billed on the accrual method', async () => {
+      await books();
+
+      const report = await summary('accrual');
+
+      expect(report.income).toEqual({ grossReceipts: 100, returns: 0, net: 100, salesTax: 10 });
+      expect(report.transactions[1]).toMatchObject({ date: '2026-03-01', party: 'Acme Ltd' });
+    });
+
+    it('agrees with the profit and loss report on income', async () => {
+      await books();
+
+      const pl = await reportService.generateProfitLossData('2026-01-01', '2026-12-31', 1, 'cash');
+
+      expect((await summary('cash')).income.net).toBe(pl.revenue.total);
+    });
+
+    it.each([
+      ['no year', { accountingMethod: 'cash' }],
+      ['a year that is not one', { year: 26, accountingMethod: 'cash' }],
+      ['no accounting method', { year: 2026 }]
+    ])('refuses %s', async (_name, body) => {
+      expect((await call('POST', '/api/reports/generate/tax-year', body)).status).toBe(400);
     });
   });
 

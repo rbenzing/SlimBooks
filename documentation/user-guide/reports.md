@@ -1,7 +1,7 @@
 # Reports
 
-Four reports, each over a date range you choose. Any of them can be saved and
-reopened later.
+Five reports. Four cover a date range you choose and can be saved and reopened
+later; the tax year summary covers one calendar year.
 
 | Report | Answers |
 |---|---|
@@ -9,6 +9,7 @@ reopened later.
 | **Invoice** | What did I bill, and what is outstanding? |
 | **Expense** | Where did the money go? |
 | **Client** | Which clients are worth having? |
+| **Tax year summary** | What goes on my Schedule C? |
 
 ## Date ranges
 
@@ -85,6 +86,35 @@ profit & loss, at more detail.
 
 Revenue by client. Which clients account for what share of your income, and
 which have amounts outstanding.
+
+## Tax year summary
+
+For a sole proprietor or single-member LLC filing Schedule C. Pick a calendar
+year and your accounting method. It shows:
+
+- gross receipts (line 1) and returns and allowances (line 2), without sales tax;
+- expenses totalled by [Schedule C line](expenses.md), with meals at 50%.
+  Open a line to see its expenses and download their receipts;
+- what is not deductible, and what still needs a decision, both outside the
+  total;
+- how many expenses on each line have no receipt.
+
+**Download CSV** gives one row per income, refund and expense. The `Counted`
+column is what went into the totals, so it adds up to the report; `Amount` is
+the money itself. Rejected expenses are listed with nothing counted.
+
+| Method | Income counts | A refund |
+|---|---|---|
+| Cash | when received | on the day it was paid back |
+| Accrual | on the invoice's issue date; payments without an invoice are left out | is not deducted — cancel or correct the invoice |
+
+On both, an expense counts on its date.
+
+**It does not cover** depreciation and section 179 (line 13), the home office
+deduction (line 30), cost of goods sold, the standard mileage rate,
+self-employment or estimated tax, the self-employed health insurance deduction,
+1099 forms, state and local returns, or partnerships and corporations. It is a
+summary of your records, not tax advice or a completed return.
 
 ## Saving a report
 

@@ -332,6 +332,7 @@ All require authentication.
 | POST | `/api/reports/generate/expense` | Generate expense report |
 | POST | `/api/reports/generate/invoice` | Generate invoice report |
 | POST | `/api/reports/generate/client` | Generate client report |
+| POST | `/api/reports/generate/tax-year` | Schedule C summary; body `{ year, accountingMethod: "cash" \| "accrual" }`, both required |
 
 Date ranges are **calendar days** (`YYYY-MM-DD`) and both ends are inclusive.
 The server converts them to instant bounds; it does not bind them directly

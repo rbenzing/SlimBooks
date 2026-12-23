@@ -19,6 +19,7 @@ import { ExpensesList } from './expenses/ExpensesList';
 import { ExpenseImportExport } from './expenses/ExpenseImportExport';
 import { ExpenseViewModal } from './expenses/ExpenseViewModal';
 import { PaginationControls } from './ui/PaginationControls';
+import { EXPENSE_CATEGORIES } from '@shared/scheduleC.util';
 import { DateRangeFilter } from './ui/DateRangeFilter';
 import { authenticatedFetch, apiPost, apiPut, apiDelete } from '@/utils/api';
 import { usePagination } from '@/hooks/usePagination';
@@ -117,6 +118,12 @@ export const ExpenseManagement: React.FC = () => {
 
     return matchesSearch && matchesCategory && matchesStatus;
   });
+
+  // Every category on offer, then any other the books already use.
+  const filterCategories = Array.from(new Set<string>([
+    ...EXPENSE_CATEGORIES,
+    ...expenses.map(expense => expense.category ?? '').filter(Boolean)
+  ]));
 
   // Apply date filtering
   const dateFilteredExpenses = (() => {
@@ -426,12 +433,9 @@ export const ExpenseManagement: React.FC = () => {
                 onChange={(e) => updateFilters({ categoryFilter: e.target.value })}
               >
                 <option value="all">All Categories</option>
-                <option value="Office Supplies">Office Supplies</option>
-                <option value="Meals & Entertainment">Meals & Entertainment</option>
-                <option value="Travel">Travel</option>
-                <option value="Software">Software</option>
-                <option value="Marketing">Marketing</option>
-                <option value="Other">Other</option>
+                {filterCategories.map(category => (
+                  <option key={category} value={category}>{category}</option>
+                ))}
               </select>
               <select
                 className="px-4 py-2 bg-background border border-input rounded-lg text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring focus:border-transparent"
@@ -490,7 +494,7 @@ export const ExpenseManagement: React.FC = () => {
               onBulkDelete={handleBulkDelete}
               onBulkCategorize={handleBulkCategorize}
               onBulkChangeVendor={handleBulkChangeVendor}
-              categories={Array.from(new Set(expenses.map(e => e.category).filter(Boolean)))}
+              categories={EXPENSE_CATEGORIES}
             />
           )}
         </div>

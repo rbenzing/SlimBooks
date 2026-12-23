@@ -37,22 +37,8 @@ export type ExpenseStatus = typeof ExpenseStatus[keyof typeof ExpenseStatus];
 
 export const EXPENSE_STATUSES: ExpenseStatus[] = Object.values(ExpenseStatus);
 
-// Expense categories
-export const EXPENSE_CATEGORIES = [
-  'Office Supplies',
-  'Travel',
-  'Meals & Entertainment',
-  'Marketing',
-  'Software & Subscriptions',
-  'Equipment',
-  'Professional Services',
-  'Utilities',
-  'Rent',
-  'Insurance',
-  'Other'
-] as const;
-
-export type ExpenseCategory = typeof EXPENSE_CATEGORIES[number];
+// Expense categories, defined beside the tax line each one belongs to
+export { EXPENSE_CATEGORIES, type ExpenseCategory } from '@shared/scheduleC.util';
 
 // Invoice related enums
 export const InvoiceStatus = {

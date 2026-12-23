@@ -5,6 +5,7 @@ import { useFormNavigation } from '@/hooks/useFormNavigation';
 import { themeClasses, getButtonClasses } from '@/utils/themeUtils.util';
 import { useCurrency } from '@/hooks/useCurrency.hook';
 import { toCalendarDay } from '@/utils/data';
+import { describeTaxTreatment } from '@shared/scheduleC.util';
 import { toast } from 'sonner';
 import { ReceiptList } from './ReceiptList';
 import { EXPENSE_CATEGORIES, EXPENSE_STATUSES, type ExpenseStatus, type ExpenseFormProps } from '@/types';
@@ -24,6 +25,10 @@ const buildFormData = (expense: ExpenseFormProps['expense']) => ({
 export const ExpenseForm: React.FC<ExpenseFormProps> = ({ expense, onSave, onCancel }) => {
   const [formData, setFormData] = useState(() => buildFormData(expense));
   const { symbol } = useCurrency();
+  // An older or imported category stays on offer, so editing never changes it unasked.
+  const categories: string[] = expense?.category && !(EXPENSE_CATEGORIES as string[]).includes(expense.category)
+    ? [...EXPENSE_CATEGORIES, expense.category]
+    : EXPENSE_CATEGORIES;
 
   const [receipts, setReceipts] = useState<File[]>([]);
   const [originalFormData, setOriginalFormData] = useState(() => buildFormData(expense));
@@ -165,10 +170,11 @@ export const ExpenseForm: React.FC<ExpenseFormProps> = ({ expense, onSave, onCan
                 value={formData.category}
                 onChange={(e) => setFormData({ ...formData, category: e.target.value })}
               >
-                {EXPENSE_CATEGORIES.map(category => (
+                {categories.map(category => (
                   <option key={category} value={category}>{category}</option>
                 ))}
               </select>
+              <p className="mt-1 text-sm text-muted-foreground">{describeTaxTreatment(formData.category)}</p>
             </div>
 
             <div>

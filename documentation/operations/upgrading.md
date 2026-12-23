@@ -60,6 +60,10 @@ request bodies of at least 11 MB (`client_max_body_size` in nginx, which
 defaults to 1 MB). On MariaDB or MySQL, `max_allowed_packet` must be at least
 16 MB.
 
+"Meals & Entertainment" is now two categories, Meals and Entertainment, because
+only meals are deductible. Existing expenses keep the old name until you change
+them; filter the expense list by it.
+
 Sent invoices past their due date turn overdue shortly after the first boot.
 Issued invoices now keep the client details they had when the client is next
 edited. A client you renamed or moved before upgrading already shows the new

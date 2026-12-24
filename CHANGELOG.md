@@ -109,11 +109,11 @@ Upgrade instructions live in
 - Link tokens and SQL parameters are no longer written to the log.
 - Sent email is audited and rate limited, and a look-alike accented address is
   not taken for a known one.
-- `npm run user:unlock -- <email>` clears a lockout from the server.
-- Creating the first administrator needs the setup code from the server log.
-- Guessing a password locks that account only for the address guessing.
-- A reset link stops working once the password or email address changes.
-- Company details need a signed-in user, and error responses carry detail only
+- `npm run user:unlock -- <email>` clears a lockout from the server.
+- Creating the first administrator needs the setup code from the server log.
+- Guessing a password locks that account only for the address guessing.
+- A reset link stops working once the password or email address changes.
+- Company details need a signed-in user, and error responses carry detail only
   when `NODE_ENV` is `development`.
 - Only an admin can change company details, the logo, appearance and the PDF
   format, or restart the PDF renderer.
@@ -135,8 +135,8 @@ Upgrade instructions live in
 - Accrual reports deduct a refund in the year it was paid back, unless it only
   handed back an overpayment or the money arrived again.
 - A draft dated in a closed year is refused before it is emailed.
-- The payments screen says why the server refused a change.
-- A busy or restarting server no longer signs you out, and failed sign-ins no
+- The payments screen says why the server refused a change.
+- A busy or restarting server no longer signs you out, and failed sign-ins no
   longer block a signed-in browser from renewing its session.
 - Bulk deletes and bulk edits of expenses now keep each row as it was in the
   audit trail, and a bulk edit is recorded as an update.

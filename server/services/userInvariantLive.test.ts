@@ -112,7 +112,7 @@ describe('last-administrator guard on SQLite', () => {
   const db = new Database(':memory:');
 
   beforeAll(() => {
-    db.exec(SQLITE_DDL);
+    db.exec(SQLITE_DDL);
     db.exec(`CREATE TABLE ${ATTEMPTS_TABLE} (email TEXT, locked_until INTEGER) STRICT`);
   });
 
@@ -244,8 +244,8 @@ live('last-administrator guard on a real MySQL-family server', () => {
   beforeAll(async () => {
     await db.connect({ driver: 'mysql', settings: settingsFrom(url as string) });
     await db.executeQuery(`DROP TABLE IF EXISTS ${PROBE_TABLE}`);
-    await db.executeQuery(MYSQL_DDL);
-    await db.executeQuery(`DROP TABLE IF EXISTS ${ATTEMPTS_TABLE}`);
+    await db.executeQuery(MYSQL_DDL);
+    await db.executeQuery(`DROP TABLE IF EXISTS ${ATTEMPTS_TABLE}`);
     await db.executeQuery(`CREATE TABLE ${ATTEMPTS_TABLE} (email VARCHAR(255), locked_until BIGINT NULL)`);
   }, DDL_TIMEOUT_MS);
 

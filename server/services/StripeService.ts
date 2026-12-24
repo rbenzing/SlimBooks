@@ -18,7 +18,8 @@ import { settingsService, type StripeCredentials } from './SettingsService.js';
 import { paymentService } from './PaymentService.js';
 import { balanceOwed } from './invoiceSettlement.util.js';
 import { MONEY_TOLERANCE } from '../utils/invoiceRules.util.js';
-import { type Invoice } from '../types/index.js';
+import { toCents } from '../utils/taxYear.util.js';
+import { type Invoice, type Payment } from '../types/index.js';
 
 /**
  * Raised when Stripe is asked to do something before it has been configured.
@@ -112,6 +113,10 @@ const todayAsCalendarDay = (): string => {
   const day = String(now.getDate()).padStart(2, '0');
   return `${now.getFullYear()}-${month}-${day}`;
 };
+
+/** The id of a field Stripe sends either as an id or as the whole object. */
+const idOf = (value: string | { id: string } | null | undefined): string | null =>
+  typeof value === 'string' ? value : value?.id ?? null;
 
 /** Recurring invoices store no client name of their own, so it is joined. */
 const INVOICE_WITH_CLIENT = `SELECT i.*, COALESCE(c.name, i.client_name) as client_name
@@ -230,6 +235,9 @@ export class StripeService {
     }
     if (invoice.status === 'paid') {
       throw new Error('Invoice is already paid');
+    }
+    if (invoice.status === 'cancelled') {
+      throw new Error('This invoice is cancelled, so there is no payment to collect');
     }
 
     if (invoice.stripe_payment_link_id && invoice.stripe_payment_link_url) {
@@ -386,6 +394,31 @@ export class StripeService {
         case 'payment_intent.succeeded':
           return this.reconcilePaymentIntent(event.data.object, event.type);
 
+        case 'charge.refunded': {
+          const charge = event.data.object;
+          const intent = idOf(charge.payment_intent);
+          return this.takeBack(event.type, {
+            intent,
+            // The charge reports everything refunded so far, not this refund.
+            total: fromStripeAmount(charge.amount_refunded, charge.currency),
+            reference: `refund:${intent}`,
+            description: 'Stripe refund'
+          });
+        }
+
+        case 'charge.dispute.funds_withdrawn': {
+          const dispute = event.data.object;
+          return this.takeBack(event.type, {
+            intent: idOf(dispute.payment_intent),
+            total: fromStripeAmount(dispute.amount, dispute.currency),
+            reference: `dispute:${dispute.id}`,
+            description: 'Stripe dispute'
+          });
+        }
+
+        case 'charge.dispute.funds_reinstated':
+          return this.putBack(event.type, event.data.object);
+
         default:
           // Acknowledged and ignored. Returning an error for an event we do not
           // care about would make Stripe retry it for days.
@@ -399,6 +432,114 @@ export class StripeService {
     }
 
     return outcome;
+  }
+
+  /** What has been booked as taken back under one reference, and from where. */
+  private async takenBack(reference: string): Promise<{ total: number; row: Payment | null }> {
+    const rows = await databaseService.getMany<Payment>(
+      `SELECT * FROM payments WHERE reference = ? AND status = 'refunded' AND deleted_at IS NULL`,
+      [reference]
+    );
+    return { total: toCents(rows.reduce((sum, row) => sum + Number(row.amount), 0)), row: rows[0] ?? null };
+  }
+
+  /**
+   * Record money Stripe has returned to the client.
+   *
+   * The receipt stays on the day it arrived and the refund counts on the day it
+   * left. A partial one splits the payment, so both amounts stay in the books.
+   */
+  private async takeBack(
+    eventType: string,
+    { intent, total, reference, description }: {
+      intent: string | null;
+      /** Everything that should be booked under this reference. */
+      total: number;
+      reference: string;
+      description: string;
+    }
+  ): Promise<StripeWebhookOutcome> {
+    const ignored = { received: true, type: eventType, handled: false } as const;
+    if (!intent) return ignored;
+
+    const receipts = await databaseService.getMany<Payment>(
+      `SELECT * FROM payments
+       WHERE method = 'stripe' AND status = 'received' AND deleted_at IS NULL
+       AND (stripe_payment_id = ? OR reference = ?)
+       ORDER BY id`,
+      [intent, intent]
+    );
+
+    let owed = toCents(total - (await this.takenBack(reference)).total);
+    let invoiceId: number | undefined;
+    let booked = false;
+    const today = todayAsCalendarDay();
+    // The webhook retires the link itself, outside its transaction.
+    const quietly = { retireLinks: false };
+
+    for (const receipt of receipts) {
+      if (owed <= MONEY_TOLERANCE) break;
+      const amount = Number(receipt.amount);
+      const taken = Math.min(amount, owed);
+
+      if (taken >= amount - MONEY_TOLERANCE) {
+        await paymentService.updatePayment(
+          receipt.id,
+          { status: 'refunded', refunded_date: today, reference, description },
+          quietly
+        );
+      } else {
+        await paymentService.updatePayment(receipt.id, { amount: toCents(amount - taken) }, quietly);
+        await paymentService.createPayment({
+          date: receipt.date,
+          client_name: receipt.client_name,
+          ...(receipt.invoice_id && { invoice_id: receipt.invoice_id }),
+          amount: taken,
+          method: 'stripe',
+          status: 'refunded',
+          refunded_date: today,
+          reference,
+          description
+        }, quietly);
+      }
+
+      owed = toCents(owed - taken);
+      invoiceId = receipt.invoice_id ?? invoiceId;
+      booked = true;
+    }
+
+    if (!booked) {
+      console.warn(`Stripe ${eventType} for ${intent}: no received payment to take it from`);
+      return ignored;
+    }
+    return { received: true, type: eventType, handled: true, ...(invoiceId && { invoice_id: invoiceId }) };
+  }
+
+  /** A dispute decided for us: the money arrives again, on the day it returns. */
+  private async putBack(eventType: string, dispute: Stripe.Dispute): Promise<StripeWebhookOutcome> {
+    const ignored = { received: true, type: eventType, handled: false } as const;
+    const intent = idOf(dispute.payment_intent);
+    const { total, row } = await this.takenBack(`dispute:${dispute.id}`);
+    if (!intent || !row || !await this.claim(`reinstated:${dispute.id}`, 'payment')) return ignored;
+
+    const paymentId = await paymentService.createPayment({
+      date: todayAsCalendarDay(),
+      client_name: row.client_name,
+      ...(row.invoice_id && { invoice_id: row.invoice_id }),
+      amount: total,
+      method: 'stripe',
+      status: 'received',
+      reference: intent,
+      description: 'Stripe dispute won'
+    }, { retireLinks: false });
+
+    return {
+      received: true,
+      type: eventType,
+      handled: true,
+      payment_id: paymentId,
+      ...(row.invoice_id && { invoice_id: row.invoice_id })
+    };
   }
 
   /** Take an idempotency key; false if it was already taken. */

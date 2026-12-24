@@ -488,7 +488,7 @@ describe.each(backends)('bookkeeping on %s', backend => {
     it('records who changed what, and what it said before', async () => {
       const id = await bill();
 
-      await call('PUT', `/api/invoices/${id}`, { invoiceData: { amount: 90, total_amount: 99 } });
+      await call('PUT', `/api/invoices/${id}`, { invoiceData: { amount: 90, tax_amount: 9, total_amount: 99 } });
       await call('POST', '/api/payments', {
         paymentData: { date: '2026-03-10', client_name: 'Acme Ltd', invoice_id: id, amount: 9, method: 'check' }
       });
@@ -1097,7 +1097,7 @@ describe.each(backends)('bookkeeping on %s', backend => {
       const id = await linked();
       stripeApi.paymentLinks.update.mockRejectedValue(new Error('offline'));
 
-      await invoiceService.updateInvoice(id, { total_amount: 250 });
+      await invoiceService.updateInvoice(id, { amount: 250 });
 
       expect((await invoiceRow(id))!.total_amount).toBe(250);
       expect((await invoiceRow(id))!.stripe_payment_link_id).toBeNull();
@@ -1200,6 +1200,185 @@ describe.each(backends)('bookkeeping on %s', backend => {
       await clientService.deleteClient(first);
 
       await expect(clientService.createClient({ name: 'New', email: 'a@example.com' })).resolves.not.toBe(first);
+    });
+  });
+
+  describe('invoice numbers already in use', () => {
+    const takeNext = async () => {
+      const number = await invoiceNumberService.getNextInvoiceNumber();
+      await invoiceService.createInvoice({
+        client_id: await aClient('Typed'), amount: 1, invoice_number: number
+      });
+      return number;
+    };
+
+    it('are stepped over, so recurring billing carries on', async () => {
+      const taken = await takeNext();
+      const id = await aTemplate(await aClient());
+
+      const result = await processor.processSingleTemplate(id);
+
+      expect(result).toMatchObject({ success: true });
+      expect((await invoiceRow(result.invoiceId!))!.invoice_number).not.toBe(taken);
+    });
+
+    it('are never previewed', async () => {
+      const taken = await takeNext();
+
+      expect(await invoiceNumberService.getNextInvoiceNumber()).not.toBe(taken);
+    });
+
+    it('a template that cannot be billed is named in the log', async () => {
+      const id = await aTemplate(await aClient(), { next_invoice_date: '2026-01-01' });
+      const failing = vi.spyOn(invoiceNumberService, 'generateInvoiceNumber')
+        .mockRejectedValue(new Error('counter unavailable'));
+
+      await processor.processAllDueTemplates();
+      failing.mockRestore();
+
+      expect(console.error).toHaveBeenCalledWith(expect.stringContaining(`Template ID ${id}: counter unavailable`));
+    });
+  });
+
+  describe('invoice totals', () => {
+    const figures = async (id: number) => {
+      const row = (await invoiceRow(id))!;
+      return [row.amount, row.tax_amount, row.shipping_amount, row.total_amount].map(Number);
+    };
+
+    it('includes tax and shipping when no total is sent', async () => {
+      const id = await invoiceService.createInvoice({
+        client_id: await aClient(), amount: 100, tax_amount: 8, shipping_amount: 5
+      });
+
+      expect(await figures(id)).toEqual([100, 8, 5, 113]);
+    });
+
+    it('are stored to the cent', async () => {
+      const id = await invoiceService.createInvoice({
+        client_id: await aClient(), amount: 33.333333, tax_amount: 2.6666666, total_amount: 35.9999996
+      });
+
+      expect(await figures(id)).toEqual([33.33, 2.67, 0, 36]);
+    });
+
+    it('are refused when they do not add up', async () => {
+      const client = await aClient();
+
+      await expect(invoiceService.createInvoice({
+        client_id: client, amount: 100, tax_amount: 8, total_amount: 100
+      })).rejects.toThrow(/total/i);
+
+      const id = await anInvoice(client);
+      await expect(invoiceService.updateInvoice(id, { total_amount: 500 })).rejects.toThrow(/total/i);
+      expect(await figures(id)).toEqual([100, 0, 0, 100]);
+    });
+
+    it('are refused when the line items do not add up to the subtotal', async () => {
+      await expect(invoiceService.createInvoice({
+        client_id: await aClient(), amount: 100,
+        line_items: JSON.stringify([{ description: 'a', quantity: 1, unit_price: 40, total: 40 }])
+      })).rejects.toThrow(/line items/i);
+    });
+
+    it('follow a changed subtotal', async () => {
+      const id = await invoiceService.createInvoice({
+        client_id: await aClient(), amount: 100, tax_amount: 8
+      });
+
+      await invoiceService.updateInvoice(id, { amount: 200 });
+
+      expect(await figures(id)).toEqual([200, 8, 0, 208]);
+    });
+
+    it('cannot be negative', async () => {
+      await expect(invoiceService.createInvoice({
+        client_id: await aClient(), amount: 100, tax_amount: -8, total_amount: 92
+      })).rejects.toThrow(/negative|valid/i);
+    });
+  });
+
+  describe('money taken back by Stripe', () => {
+    const paidByStripe = async () => {
+      const invoice = await anInvoice(await aClient());
+      await deliver('payment_intent.succeeded', intentObject(invoice, 'pi_1'), 'evt_paid');
+      return invoice;
+    };
+    const rows = async (invoiceId: number) =>
+      (await paymentService.getPaymentsByInvoiceId(invoiceId))
+        .map(payment => `${payment.status}:${Number(payment.amount)}`)
+        .sort();
+    const refund = (cents: number, eventId: string) =>
+      deliver('charge.refunded', {
+        id: 'ch_1', payment_intent: 'pi_1', amount_refunded: cents, currency: 'usd'
+      }, eventId);
+    const dispute = (type: string, eventId: string) =>
+      deliver(type, { id: 'dp_1', payment_intent: 'pi_1', amount: 10000, currency: 'usd' }, eventId);
+
+    it('reopens the invoice after a full refund', async () => {
+      const invoice = await paidByStripe();
+
+      await refund(10000, 'evt_refund');
+
+      expect(await rows(invoice)).toEqual(['refunded:100']);
+      expect(await invoiceRow(invoice)).toMatchObject({ status: 'sent', paid_date: null });
+      const [payment] = await paymentService.getPaymentsByInvoiceId(invoice);
+      expect(payment!.refunded_date).toBeTruthy();
+    });
+
+    it('splits off each partial refund, once', async () => {
+      const invoice = await paidByStripe();
+
+      await refund(3000, 'evt_r1');
+      await refund(3000, 'evt_r1_again');
+      expect(await rows(invoice)).toEqual(['received:70', 'refunded:30']);
+
+      await refund(5000, 'evt_r2');
+      expect(await rows(invoice)).toEqual(['received:50', 'refunded:20', 'refunded:30']);
+      expect((await invoiceRow(invoice))!.status).toBe('sent');
+    });
+
+    it('does not book a refunded charge again when its payment event is replayed', async () => {
+      const invoice = await paidByStripe();
+      await refund(10000, 'evt_refund');
+
+      await deliver('payment_intent.succeeded', intentObject(invoice, 'pi_1'), 'evt_replay');
+
+      expect(await rows(invoice)).toEqual(['refunded:100']);
+    });
+
+    it('takes a disputed payment out, and puts it back if the dispute is won', async () => {
+      const invoice = await paidByStripe();
+
+      await dispute('charge.dispute.funds_withdrawn', 'evt_d1');
+      expect(await rows(invoice)).toEqual(['refunded:100']);
+      expect((await invoiceRow(invoice))!.status).toBe('sent');
+
+      await dispute('charge.dispute.funds_reinstated', 'evt_d2');
+      expect(await rows(invoice)).toEqual(['received:100', 'refunded:100']);
+      expect((await invoiceRow(invoice))!.status).toBe('paid');
+    });
+
+    it('ignores a refund for a charge it never booked', async () => {
+      await expect(refund(10000, 'evt_unknown')).resolves.toMatchObject({ handled: false });
+      expect(await count('payments')).toBe(0);
+    });
+  });
+
+  describe('what may not be collected or recorded', () => {
+    it('makes no payment link for a cancelled invoice', async () => {
+      const invoice = await anInvoice(await aClient());
+      await invoiceService.updateInvoiceStatus(invoice, 'cancelled');
+
+      await expect(stripeService.createPaymentLinkForInvoice(invoice)).rejects.toThrow(/cancelled/i);
+      expect(stripeApi.paymentLinks.create).not.toHaveBeenCalled();
+    });
+
+    it('refuses a payment with a status or method that does not exist', async () => {
+      const invoice = await anInvoice(await aClient());
+
+      await expect(money(invoice, 10, { status: 'unpaid' })).rejects.toThrow(/status/i);
+      await expect(money(invoice, 10, { method: 'bitcoin' })).rejects.toThrow(/method/i);
     });
   });
 

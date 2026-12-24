@@ -7,6 +7,21 @@ import { utcCalendarDay, utcDayStart, utcNow } from '../utils/utcTime.util.js';
 import { settleInvoice } from './invoiceSettlement.util.js';
 import { stripeService } from './StripeService.js';
 
+const PAYMENT_STATUSES: readonly PaymentStatus[] = ['received', 'pending', 'failed', 'refunded'];
+const PAYMENT_METHODS: readonly PaymentMethod[] = [
+  'cash', 'check', 'bank_transfer', 'credit_card', 'paypal', 'stripe', 'other'
+];
+
+/** An import or an API call must not store a value no screen or report reads. */
+const assertKnown = (status: PaymentStatus | undefined, method: PaymentMethod | undefined): void => {
+  if (status && !PAYMENT_STATUSES.includes(status)) {
+    throw new Error(`Invalid status. Must be one of: ${PAYMENT_STATUSES.join(', ')}`);
+  }
+  if (method && !PAYMENT_METHODS.includes(method)) {
+    throw new Error(`Invalid payment method. Must be one of: ${PAYMENT_METHODS.join(', ')}`);
+  }
+};
+
 /**
  * Payment Service
  * Manages payment-related operations with proper validation and security
@@ -110,7 +125,7 @@ export class PaymentService {
     status?: PaymentStatus;
     stripe_payment_id?: string;
     refunded_date?: string;
-  }): Promise<number> {
+  }, { retireLinks = !paymentData?.stripe_payment_id }: { retireLinks?: boolean } = {}): Promise<number> {
     if (!paymentData || !paymentData.date || !paymentData.client_name || !paymentData.amount || !paymentData.method) {
       throw new Error('Invalid payment data - date, client_name, amount, and method are required');
     }
@@ -132,6 +147,8 @@ export class PaymentService {
     if (!this.isValidDate(paymentData.date)) {
       throw new Error('Invalid date format');
     }
+
+    assertKnown(paymentData.status, paymentData.method);
 
     const refundedDate = paymentData.status === 'refunded' ? paymentData.refunded_date ?? null : null;
     this.assertRefundDate(refundedDate, paymentData.date);
@@ -185,7 +202,7 @@ export class PaymentService {
       invoiceIds: paymentRecord.status === 'received' ? [paymentRecord.invoice_id] : []
     };
     // The Stripe webhook retires the link itself, outside its transaction.
-    }, !paymentData.stripe_payment_id);
+    }, retireLinks);
 
     return paymentId;
   }
@@ -225,7 +242,7 @@ export class PaymentService {
     description: string;
     status: PaymentStatus;
     refunded_date: string;
-  }>): Promise<number> {
+  }>, { retireLinks = true }: { retireLinks?: boolean } = {}): Promise<number> {
     if (!id || typeof id !== 'number') {
       throw new Error('Valid payment ID is required');
     }
@@ -255,6 +272,8 @@ export class PaymentService {
     if (paymentData.invoice_id && !(await databaseService.exists('invoices', 'id', paymentData.invoice_id))) {
       throw new Error('Specified invoice does not exist');
     }
+
+    assertKnown(paymentData.status, paymentData.method);
 
     // Filter allowed fields
     const allowedFields = [
@@ -302,7 +321,7 @@ export class PaymentService {
         result: success ? 1 : 0,
         invoiceIds: moneyMoved ? [existingPayment.invoice_id, invoiceId] : []
       };
-    });
+    }, retireLinks);
   }
 
   /**
@@ -653,8 +672,7 @@ export class PaymentService {
    * Update payment status
    */
   async updatePaymentStatus(id: number, status: PaymentStatus): Promise<number> {
-    const validStatuses: PaymentStatus[] = ['received', 'pending', 'failed', 'refunded'];
-    if (!status || !validStatuses.includes(status)) {
+    if (!status || !PAYMENT_STATUSES.includes(status)) {
       throw new Error('Invalid status. Must be received, pending, failed, or refunded');
     }
 

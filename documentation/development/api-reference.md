@@ -479,8 +479,13 @@ deliveries are safe.
 It is mounted in `app.ts` **ahead of the body parsers**, because signature
 verification needs the raw request body.
 
-Subscribe the endpoint to `checkout.session.completed` and
-`payment_intent.succeeded`.
+Subscribe the endpoint to `checkout.session.completed`,
+`payment_intent.succeeded`, `charge.refunded`,
+`charge.dispute.funds_withdrawn` and `charge.dispute.funds_reinstated`.
+
+A refund, or money withdrawn for a dispute, marks the payment refunded on the day
+it happens; a partial one splits the payment in two. A dispute won books the money
+as received again on the day it returns.
 
 ## Database — `/api/db`
 

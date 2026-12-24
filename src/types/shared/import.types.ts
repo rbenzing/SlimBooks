@@ -96,7 +96,8 @@ export const PAYMENT_FIELDS: ImportField[] = [
   { key: 'method', label: 'Payment Method', required: true },
   { key: 'reference', label: 'Reference/Transaction ID', required: false },
   { key: 'description', label: 'Description/Notes', required: false },
-  { key: 'status', label: 'Status', required: false }
+  { key: 'status', label: 'Status', required: false },
+  { key: 'refunded_date', label: 'Refund Date', required: false }
 ];
 
 export const CLIENT_FIELDS: ImportField[] = [

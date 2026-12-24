@@ -5,6 +5,7 @@ import { databaseService } from '../core/DatabaseService.js';
 import { recurringInvoiceTemplateService } from './RecurringInvoiceTemplateService.js';
 import { invoiceNumberService } from './InvoiceNumberService.js';
 import { utcCalendarDay } from '../utils/utcTime.util.js';
+import { toCents } from '../utils/taxYear.util.js';
 
 /**
  * Invoice creation data interface
@@ -65,10 +66,13 @@ export class RecurringInvoiceProcessorService {
           }
 
           results.errors.push(`Template ID ${template.id}: ${message}`);
+          // Nobody is watching this run, and its callers report only a count.
+          console.error(`Recurring invoices: Template ID ${template.id}: ${message}`);
         }
       }
     } catch (error) {
       results.errors.push(`Failed to fetch due templates: ${(error as Error).message}`);
+      console.error(`Recurring invoices: failed to fetch due templates: ${(error as Error).message}`);
     }
 
     return results;
@@ -211,9 +215,10 @@ export class RecurringInvoiceProcessorService {
     // 1,200, silently, every cycle, from 2.2.0 until now. The two spellings of
     // "amount" are the whole bug, so the conversion between them belongs here,
     // named, rather than being assumed at either end.
-    const taxAmount = template.tax_amount ?? 0;
-    const shippingAmount = template.shipping_amount ?? 0;
-    const subtotal = template.amount - taxAmount - shippingAmount;
+    const taxAmount = toCents(template.tax_amount ?? 0);
+    const shippingAmount = toCents(template.shipping_amount ?? 0);
+    const total = toCents(template.amount);
+    const subtotal = toCents(total - taxAmount - shippingAmount);
 
     return {
       id: await databaseService.getNextSequence('invoices'),
@@ -223,7 +228,7 @@ export class RecurringInvoiceProcessorService {
       recurring_period_date: periodDate,
       amount: subtotal,
       tax_amount: taxAmount,
-      total_amount: template.amount,
+      total_amount: total,
       status: 'draft',
       due_date: dueDate,
       issue_date: issueDate,

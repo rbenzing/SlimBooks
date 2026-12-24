@@ -20,6 +20,11 @@ Upgrade instructions live in
 - `/api/health/detailed` now needs an administrator.
 - Scheduled backups are now on unless `BACKUP_ENABLED=false`. An `.env` copied
   from an earlier example sets it to `false`.
+- Stripe: add `charge.refunded`, `charge.dispute.funds_withdrawn` and
+  `charge.dispute.funds_reinstated` to your webhook endpoint, or refunds and
+  disputes still go unrecorded. Past ones are not picked up; record them by hand.
+- The API now refuses an invoice whose total is not its subtotal plus tax and
+  shipping, or whose line items do not add up to the subtotal.
 - Self-registration is now closed by default. If people should be able to
   create their own accounts, set `FEATURE_SIGNUP=on`. Existing accounts are not
   affected; check the Users screen for any you do not recognise.
@@ -86,6 +91,15 @@ Upgrade instructions live in
 
 ### Fixed
 
+- An invoice number already in use is skipped. Before, it stopped all recurring
+  billing. A template that fails to bill is now named in the log.
+- Invoice amounts are stored to the cent. A total that was not sent includes tax
+  and shipping.
+- Payment CSV import no longer books "unpaid", "incomplete" or negative amounts
+  as money received, reports every row it leaves out, and keeps refund dates.
+- Stripe refunds and disputes are recorded.
+- A cancelled invoice can no longer be given a payment link.
+- A payment with an unknown status or method is refused.
 - A settings screen that fails to load says so and will not save, instead of
   showing defaults that replaced the stored values.
 - A refused save is reported as a failure, not as "saved".

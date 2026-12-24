@@ -470,7 +470,10 @@ export const StripeSettingsTab = ({ ref }: StripeSettingsTabProps) => {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
               {[
                 'checkout.session.completed',
-                'payment_intent.succeeded'
+                'payment_intent.succeeded',
+                'charge.refunded',
+                'charge.dispute.funds_withdrawn',
+                'charge.dispute.funds_reinstated'
               ].map((event) => (
                 <div key={event} className="flex items-center p-2 bg-muted/30 rounded">
                   <CheckCircle className="h-4 w-4 text-green-600 mr-2" />

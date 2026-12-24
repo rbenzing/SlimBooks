@@ -372,35 +372,40 @@ export class PaymentService {
   async refundPayment(
     id: number,
     refund: { amount: number; date: string; reference?: string; description?: string },
-    { retireLinks = true }: { retireLinks?: boolean } = {}
+    { retireLinks = true, fromStripe = false }: { retireLinks?: boolean; fromStripe?: boolean } = {}
   ): Promise<number> {
-    const payment = await this.getPaymentById(id);
-    if (!payment) {
-      throw new Error('Payment not found');
-    }
-    if (payment.status !== 'received') {
-      throw new Error('Only a received payment can be refunded');
-    }
-
-    const held = Number(payment.amount);
-    const amount = typeof refund.amount === 'number' ? toCents(refund.amount) : 0;
-    if (amount <= 0 || amount > held + MONEY_TOLERANCE) {
-      throw new Error(`Refund an amount between 0.01 and ${held.toFixed(2)}`);
-    }
-    if (typeof refund.date !== 'string') {
-      throw new Error('A refund date is required');
-    }
-    this.assertRefundDate(refund.date, payment.date);
-
-    const marked = {
-      status: 'refunded' as const,
-      refunded_date: refund.date,
-      ...(refund.reference && { reference: refund.reference }),
-      ...(refund.description && { description: refund.description })
-    };
-    const kept = toCents(held - amount);
-
     return this.settling(async () => {
+      // Held before it is read, so two refunds cannot both take the same money.
+      await databaseService.executeQuery('UPDATE payments SET updated_at = updated_at WHERE id = ?', [id]);
+      const payment = await this.getPaymentById(id);
+      if (!payment) {
+        throw new Error('Payment not found');
+      }
+      if (payment.status !== 'received') {
+        throw new Error('Only a received payment can be refunded');
+      }
+      // Stripe reports its own refunds, so one entered here would count twice.
+      if (payment.stripe_payment_id && !fromStripe) {
+        throw new Error('Stripe took this payment. Refund it in Stripe, and the refund is recorded here');
+      }
+
+      const held = Number(payment.amount);
+      const amount = typeof refund.amount === 'number' ? toCents(refund.amount) : 0;
+      if (amount <= 0 || amount > held + MONEY_TOLERANCE) {
+        throw new Error(`Refund an amount between 0.01 and ${held.toFixed(2)}`);
+      }
+      if (typeof refund.date !== 'string') {
+        throw new Error('A refund date is required');
+      }
+      this.assertRefundDate(refund.date, payment.date);
+
+      const marked = {
+        status: 'refunded' as const,
+        refunded_date: refund.date,
+        ...(refund.reference && { reference: refund.reference }),
+        ...(refund.description && { description: refund.description })
+      };
+      const kept = toCents(held - amount);
       await assertOpen(paymentFigures(payment), [
         ...(kept > MONEY_TOLERANCE ? paymentFigures({ ...payment, amount: kept }) : []),
         ...paymentFigures({ ...payment, ...marked, amount: held - Math.max(kept, 0) })

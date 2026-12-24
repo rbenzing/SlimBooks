@@ -312,7 +312,7 @@ All require authentication.
 | POST | `/api/payments` | Record a payment |
 | PUT | `/api/payments/:id` | Update |
 | DELETE | `/api/payments/:id` | Delete |
-| POST | `/api/payments/:id/refund` | Refund all or part: `{ amount, date }` |
+| POST | `/api/payments/:id/refund` | Refund all or part: `{ amount, date }`. Refused for a payment Stripe took |
 | POST | `/api/payments/bulk-delete` | Delete several |
 | POST | `/api/payments/bulk-import` | CSV import |
 

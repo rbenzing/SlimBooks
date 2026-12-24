@@ -73,6 +73,45 @@ describe('importing expenses', () => {
   });
 });
 
+describe('importing a bank export that has deposits in it', () => {
+  const open = () => render(<ExpenseImportExport onClose={vi.fn()} onImportComplete={vi.fn()} />);
+  const columns = ['date', 'vendor', 'amount', 'category', 'description'];
+  const lines = [
+    'date,vendor,description,amount,category',
+    '2026-03-10,Acme,Paper,-50,Supplies',
+    '2026-03-11,Acme,Ink,-20,Supplies',
+    '2026-03-12,Client,Deposit,1000,Supplies'
+  ];
+
+  it('takes the sign most rows carry as money spent', async () => {
+    const { container } = open();
+
+    await upload(container, 'Import Expenses', columns, lines);
+
+    await waitFor(() => expect(authenticatedFetch).toHaveBeenCalled());
+    expect(sent('expenses').map(expense => expense.amount)).toEqual([50, 20]);
+  });
+
+  it('lets the person say which sign is money spent', async () => {
+    const { container } = open();
+    fireEvent.click(screen.getByText('Import Expenses'));
+    fireEvent.change(container.ownerDocument.querySelector('input[type="file"]')!, {
+      target: { files: [new File([lines.join('\n')], 'f.csv', { type: 'text/csv' })] }
+    });
+    await screen.findByText('Map CSV Fields');
+    screen.getAllByRole('combobox').slice(0, columns.length).forEach((select, index) => {
+      fireEvent.change(select, { target: { value: columns[index] } });
+    });
+
+    fireEvent.change(screen.getByLabelText('Money spent is written as'), { target: { value: 'positive' } });
+    fireEvent.click(screen.getByText('Generate Preview'));
+    fireEvent.click(screen.getByRole('button', { name: 'Import Expenses' }));
+
+    await waitFor(() => expect(authenticatedFetch).toHaveBeenCalled());
+    expect(sent('expenses').map(expense => expense.amount)).toEqual([1000]);
+  });
+});
+
 describe('importing clients', () => {
   it('names the rows it did not send', async () => {
     const { container } = render(<ClientImportExport onClose={vi.fn()} onImportComplete={vi.fn()} />);

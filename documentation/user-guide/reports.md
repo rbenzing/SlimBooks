@@ -106,7 +106,7 @@ the money itself. Rejected expenses are listed with nothing counted.
 | Method | Income counts | A refund |
 |---|---|---|
 | Cash | when received | on the day it was paid back |
-| Accrual | on the invoice's issue date; payments without an invoice are left out | on the day it was paid back, unless the invoice was cancelled, which removes the sale from the year it was issued |
+| Accrual | on the invoice's issue date; payments without an invoice are left out | on the day it was paid back, when it leaves the invoice short of its total. Money received again counts again. Cancelling the invoice instead removes the sale from the year it was issued |
 
 On both, an expense counts on its date.
 
@@ -122,7 +122,8 @@ After you file, set **Settings > Company > Books closed through** to the last da
 of that year. From then on nothing that would change a figure dated on or before
 it can be added, edited or deleted: expenses, payments, and invoices counted as
 sales. Notes and receipts can still be added, and money received then can still
-be refunded today. Clear the date to reopen.
+be refunded today. A draft dated in a closed year cannot be sent; give it a later
+issue date. Clear the date to reopen.
 
 ## Saving a report
 

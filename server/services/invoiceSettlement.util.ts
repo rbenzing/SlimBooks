@@ -17,12 +17,17 @@ export const amountReceived = async (invoiceId: number): Promise<number> => {
 export const balanceOwed = async (invoice: { id: number; amount: number; total_amount?: number }): Promise<number> =>
   Number(invoice.total_amount || invoice.amount) - await amountReceived(invoice.id);
 
+/** Hold the invoice's row until the transaction ends. */
+export const lockInvoice = async (invoiceId: number): Promise<void> => {
+  await databaseService.executeQuery('UPDATE invoices SET updated_at = updated_at WHERE id = ?', [invoiceId]);
+};
+
 /**
  * Refuse money an invoice cannot take. Call it first inside the transaction
  * that records it: the write holds the row, so two receipts cannot both fit.
  */
 export const assertPayable = async (invoiceId: number, amount: number, excludingPaymentId = 0): Promise<void> => {
-  await databaseService.executeQuery('UPDATE invoices SET updated_at = updated_at WHERE id = ?', [invoiceId]);
+  await lockInvoice(invoiceId);
   const invoice = await databaseService.getOne<{ status: InvoiceStatus; amount: number; total_amount: number }>(
     'SELECT status, amount, total_amount FROM invoices WHERE id = ?', [invoiceId]
   );

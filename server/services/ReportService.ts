@@ -8,6 +8,7 @@ import { utcDayEnd, utcDayStart, utcNow } from '../utils/utcTime.util.js';
 import { buildTaxYear, toCents, type IncomeEntry, type TaxExpense } from '../utils/taxYear.util.js';
 import { isProfitCost } from '../shared/scheduleC.util.js';
 import { asListed } from './billedClient.util.js';
+import { saleAdjustments, type SettledPayment } from './refundDeductions.util.js';
 import {
   type Client,
   type Expense,
@@ -136,23 +137,36 @@ const paidBack = (row: PaymentRow): IncomeEntry => {
 };
 
 /**
- * Sales by the day they were billed, less what was paid back on them since. A
+ * Sales by the day they were billed, less what refunds took back out of them. A
  * refund on an invoice later cancelled is left out: the sale is already gone.
  */
 const accrualEntries = async (startDate: string, endDate: string): Promise<IncomeEntry[]> => {
-  const [sales, refunds] = await Promise.all([
+  const [sales, payments] = await Promise.all([
     billedInvoices(startDate, endDate),
-    databaseService.getMany<PaymentRow>(`
-      ${PAYMENT_ROWS}, p.refunded_date as date ${FROM_PAYMENTS}
-      WHERE p.status = 'refunded' AND p.deleted_at IS NULL
-      AND p.refunded_date >= ? AND p.refunded_date <= ?
+    databaseService.getMany<PaymentRow & SettledPayment>(`
+      ${PAYMENT_ROWS}, COALESCE(NULLIF(i.total_amount, 0), i.amount) as total,
+      p.invoice_id, p.status, p.date as date, p.refunded_date ${FROM_PAYMENTS}
+      WHERE p.deleted_at IS NULL AND i.deleted_at IS NULL
       AND i.status IN (${BILLABLE_STATUSES.map(() => '?').join(', ')})
-    `, [startDate, endDate, ...BILLABLE_STATUSES])
+      AND (p.status = 'received' OR (p.status = 'refunded' AND p.refunded_date IS NOT NULL))
+      AND EXISTS (
+        SELECT 1 FROM payments r WHERE r.invoice_id = p.invoice_id AND r.status = 'refunded'
+        AND r.refunded_date <= ? AND r.deleted_at IS NULL
+      )
+      ORDER BY p.id
+    `, [...BILLABLE_STATUSES, endDate])
   ]);
+
+  const adjustments = saleAdjustments(payments)
+    .filter(({ day }) => day >= startDate && day <= endDate)
+    .map(({ payment: { invoice_id: _id, total: _total, status: _status, refunded_date: _day, ...row }, day, amount }) => {
+      const entry = { ...row, date: day, amount: Math.abs(amount) };
+      return amount < 0 ? paidBack(entry) : earned(entry);
+    });
 
   return [
     ...sales.map(invoice => billedEntry(invoice, invoice.issue_date)),
-    ...refunds.map(paidBack)
+    ...adjustments
   ];
 };
 

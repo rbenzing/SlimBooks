@@ -966,6 +966,84 @@ describe.each(backends)('bookkeeping on %s', backend => {
     });
   });
 
+  describe('refunds that are not a smaller sale', () => {
+    const accrual = async (year: number) =>
+      (await reportService.generateProfitLossData(`${year}-01-01`, `${year}-12-31`, 1, 'accrual')).revenue.total;
+    const sale = async () => bill({ amount: 100, tax_amount: 0, total_amount: 100, issue_date: '2025-03-01' });
+    const only = async (id: number) => (await paymentService.getPaymentsByInvoiceId(id))[0]!.id;
+    const back = (payment: number, amount: number, date: string) =>
+      paymentService.refundPayment(payment, { amount, date });
+
+    it('keeps the sale when the money arrives again, as after a dispute that was won', async () => {
+      const id = await sale();
+      await money(id, 100, { date: '2025-03-05' });
+      await back(await only(id), 100, '2025-04-01');
+      await money(id, 100, { date: '2026-01-10' });
+
+      expect(await accrual(2025)).toBe(0);
+      expect(await accrual(2026)).toBe(100);
+    });
+
+    it('does not deduct money that was paid twice and handed back', async () => {
+      const id = await sale();
+      await money(id, 100, { date: '2025-03-05' });
+      await paymentService.createPayment(
+        { date: '2025-03-06', client_name: 'Acme Ltd', invoice_id: id, amount: 100, method: 'stripe' } as never,
+        { alreadyTaken: true }
+      );
+      await back(await only(id), 100, '2025-04-01');
+
+      expect(await accrual(2025)).toBe(100);
+    });
+
+    it('will not let a closed accrual year change by deleting a same-day receipt and refund', async () => {
+      const id = await sale();
+      await money(id, 100, { date: '2025-06-01' });
+      const payment = await only(id);
+      await back(payment, 100, '2025-06-01');
+      await settingsService.saveSetting('company_settings', { booksClosedThrough: '2025-12-31' }, 'company');
+
+      await expect(paymentService.deletePayment(payment)).rejects.toThrow(/books are closed/);
+    });
+
+    it('cannot refund the same money twice at once', async () => {
+      const id = await sale();
+      await money(id, 100, { date: '2025-03-05' });
+      const payment = await only(id);
+
+      await Promise.allSettled([back(payment, 60, '2025-04-01'), back(payment, 60, '2025-04-01')]);
+
+      const rows = await paymentService.getPaymentsByInvoiceId(id);
+      expect(rows.reduce((sum, row) => sum + Number(row.amount), 0)).toBe(100);
+    });
+
+    it('leaves a Stripe receipt to be refunded in Stripe, so it is not booked twice', async () => {
+      const id = await sale();
+      await deliver('checkout.session.completed', session(id, 'pi_manual'), 'evt_manual');
+
+      const reply = await call('POST', `/api/payments/${await only(id)}/refund`, { amount: 40, date: '2099-01-01' });
+
+      expect(reply.status).toBe(400);
+      expect(await paid(id)).toBe(100);
+    });
+
+    it('books a receipt and "mark paid" arriving together only up to what is owed', async () => {
+      const id = await sale();
+
+      await Promise.allSettled([money(id, 40), invoiceService.updateInvoiceStatus(id, 'paid', '2026-03-10')]);
+
+      expect(await paid(id)).toBe(100);
+    });
+
+    it('dates money marked paid from the edit form by the day the browser sends', async () => {
+      const id = await sale();
+
+      await invoiceService.updateInvoice(id, { status: 'paid', paid_date: '2025-12-31' });
+
+      expect((await paymentService.getPaymentsByInvoiceId(id))[0]!.date).toBe('2025-12-31');
+    });
+  });
+
   describe('tax year', () => {
     const summary = async (accountingMethod: 'cash' | 'accrual', year = 2026) => {
       const reply = await call('POST', '/api/reports/generate/tax-year', { year, accountingMethod });

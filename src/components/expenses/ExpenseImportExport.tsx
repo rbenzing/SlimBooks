@@ -45,6 +45,8 @@ export const ExpenseImportExport: React.FC<ImportExportProps> = ({
   const [isProcessing, setIsProcessing] = useState(false);
   const [importOutcome, setImportOutcome] = useState<ImportOutcome | null>(null);
   const [hiddenCount, setHiddenCount] = useState(0);
+  /** The sign that means money spent, once the person has said. */
+  const [moneyOut, setMoneyOut] = useState<'positive' | 'negative' | null>(null);
 
   const { fiscalYearStartMonth } = useFiscalSettings();
 
@@ -111,6 +113,7 @@ export const ExpenseImportExport: React.FC<ImportExportProps> = ({
         }
 
         setCsvData(parsedData);
+        setMoneyOut(null);
         setCsvHeaders(Object.keys(parsedData[0]));
         
         // Initialize field mappings
@@ -180,23 +183,22 @@ export const ExpenseImportExport: React.FC<ImportExportProps> = ({
     return mappedRow;
   };
 
-  /**
-   * A bank export writes money going out as negative throughout, so such a file
-   * is read as spending. A negative among positives is money coming back.
-   */
-  const readExpenses = () => {
-    const mapped = csvData.map(mapRowToExpense);
-    const allSpending = mapped.every(expense => Number(expense.amount) <= 0);
+  // A bank export writes money going out as negative, a list of expenses as
+  // positive. Whichever most rows carry is the guess; the person can overrule it.
+  const signs = csvData.map(row => Math.sign(Number(mapRowToExpense(row).amount)));
+  const negatives = signs.filter(sign => sign < 0).length;
+  const positives = signs.filter(sign => sign > 0).length;
+  const spentAs = moneyOut ?? (negatives > positives ? 'negative' : 'positive');
 
-    return readRows(mapped, expense => {
-      const amount = Number(expense.amount);
-      const row = { ...expense, amount: allSpending ? Math.abs(amount) : amount };
-      const errors = !allSpending && amount < 0
-        ? ['A negative amount among positive ones is a credit or refund, so it was not imported.']
-        : validateExpenseData(row).errors;
-      return { row, errors };
-    });
-  };
+  const readExpenses = () => readRows(csvData.map(mapRowToExpense), expense => {
+    const amount = Number(expense.amount);
+    const spent = spentAs === 'negative' && amount !== 0 ? -amount : amount;
+    const row = { ...expense, amount: spent };
+    const errors = spent < 0
+      ? ['Money coming in, such as a deposit, credit or refund, was not imported as an expense.']
+      : validateExpenseData(row).errors;
+    return { row, errors };
+  });
 
   const generatePreview = () => {
     if (csvData.length === 0) return;
@@ -354,6 +356,23 @@ export const ExpenseImportExport: React.FC<ImportExportProps> = ({
                 </div>
               ))}
             </div>
+            {negatives > 0 && positives > 0 && (
+              <div className="mt-4">
+                <label htmlFor="moneyOut" className={themeClasses.label}>Money spent is written as</label>
+                <select
+                  id="moneyOut"
+                  value={spentAs}
+                  onChange={(e) => {
+                    setMoneyOut(e.target.value === 'negative' ? 'negative' : 'positive');
+                    setPreviewData([]);
+                  }}
+                  className={themeClasses.select}
+                >
+                  <option value="positive">Positive amounts</option>
+                  <option value="negative">Negative amounts</option>
+                </select>
+              </div>
+            )}
             <button
               onClick={generatePreview}
               className={`${getButtonClasses('primary')} mt-4`}

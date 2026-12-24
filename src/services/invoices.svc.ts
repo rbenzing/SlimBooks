@@ -52,6 +52,19 @@ export class InvoiceService {
       // Get company settings
       const companySettings = await this.getCompanySettings();
       
+      // Sending a draft makes it a sale, which a closed year refuses. Say so
+      // before the client has the email.
+      const closed = companySettings.booksClosedThrough;
+      if (closed) {
+        const stored = (await (await authenticatedFetch(`/api/invoices/${invoice.id}`)).json()).data;
+        if (stored?.status === 'draft' && stored.issue_date && stored.issue_date <= closed) {
+          return {
+            success: false,
+            message: `The books are closed through ${closed}, so this draft cannot become a sale. Change its issue date before sending it`
+          };
+        }
+      }
+
       // Create email content
       const subject = `Invoice ${invoice.invoice_number} from ${companySettings.companyName}`;
       const amount = await formatCurrency(invoice.amount);

@@ -47,6 +47,13 @@ payment stays in the year it arrived, the refund counts in the year you paid it,
 and the invoice shows the balance owed again. Refunding part of a payment splits
 it in two.
 
+Refund a card payment taken through Stripe in Stripe itself. It is recorded here
+for you, so there is nothing to enter.
+
+On the accrual basis, a refund reduces the sale only when it leaves the invoice
+short of its total. Handing back money paid twice reduces nothing, and if the
+client pays again, the sale counts again on that day.
+
 ## What is refused
 
 - More than an invoice still owes. Record any extra as a separate payment.

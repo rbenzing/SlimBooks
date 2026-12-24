@@ -34,7 +34,12 @@ export const paymentFigures = (payment: {
   if (status === 'refunded' && payment.refunded_date) {
     return [
       { day: payment.date, key, amount },
-      { day: payment.refunded_date, key, amount: -amount }
+      { day: payment.refunded_date, key, amount: -amount },
+      // Accrual reports see only the refund, so a receipt on the same day must
+      // not cancel it out.
+      ...(payment.invoice_id
+        ? [{ day: payment.refunded_date, key: `refund|${payment.invoice_id}`, amount }]
+        : [])
     ];
   }
   return [];

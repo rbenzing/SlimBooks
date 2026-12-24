@@ -98,6 +98,11 @@ notion of a day used everywhere else: both ends inclusive.
 - Check the currency and date columns before importing a large file.
 - **Import into a test install first if you can.**
 
+A bank export writes money going out as negative, a list of expenses as
+positive. When a file has both, **Money spent is written as** chooses which rows
+are expenses; it starts on whichever sign most rows carry. The other rows are
+listed as not imported.
+
 ### After importing
 
 The import shows a result panel rather than closing silently — including

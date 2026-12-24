@@ -8,7 +8,7 @@ import { type ServiceOptions, type InvoiceWithClient, type InvoiceStatus } from 
 import { type PublicInvoiceDisplay, type PublicInvoiceTokenPayload } from '../types/invoice.types.js';
 import { invoiceNumberService } from './InvoiceNumberService.js';
 import { stripeService } from './StripeService.js';
-import { amountReceived, balanceOwed } from './invoiceSettlement.util.js';
+import { amountReceived, balanceOwed, lockInvoice } from './invoiceSettlement.util.js';
 import { assertOpen, paymentFigures, saleFigures } from './closedBooks.util.js';
 import { paymentService } from './PaymentService.js';
 import { asDocument, asListed } from './billedClient.util.js';
@@ -436,6 +436,8 @@ export class InvoiceService {
     status: InvoiceStatus;
     due_date: string;
     issue_date: string;
+    /** The day the balance arrived, when this change marks the invoice paid. */
+    paid_date: string;
     description: string;
     items: string;
     notes: string;
@@ -534,7 +536,7 @@ export class InvoiceService {
     });
 
     if (Object.keys(updateData).length === 0) {
-      if (becomesPaid) return this.updateInvoiceStatus(id, 'paid');
+      if (becomesPaid) return this.updateInvoiceStatus(id, 'paid', invoiceData.paid_date);
       throw new Error('No valid fields to update');
     }
 
@@ -568,7 +570,7 @@ export class InvoiceService {
       await stripeService.retirePaymentLink(id);
     }
 
-    if (becomesPaid) await this.updateInvoiceStatus(id, 'paid');
+    if (becomesPaid) await this.updateInvoiceStatus(id, 'paid', invoiceData.paid_date);
 
     return success ? 1 : 0;
   }
@@ -711,6 +713,9 @@ export class InvoiceService {
    */
   private async payBalance(invoice: InvoiceWithClient, day: string): Promise<number> {
     return databaseService.withTransaction(async () => {
+      // Before any read, so a receipt landing at the same moment is waited for
+      // and then counted.
+      await lockInvoice(invoice.id);
       if (invoice.status !== 'paid') {
         const owing = await balanceOwed(invoice);
         await assertOpen([], paymentFigures({ date: day, amount: owing, invoice_id: invoice.id }));

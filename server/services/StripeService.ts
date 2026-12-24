@@ -475,7 +475,7 @@ export class StripeService {
     let booked = false;
     const today = todayAsCalendarDay();
     // The webhook retires the link itself, outside its transaction.
-    const quietly = { retireLinks: false };
+    const quietly = { retireLinks: false, fromStripe: true };
 
     for (const receipt of receipts) {
       if (owed <= MONEY_TOLERANCE) break;

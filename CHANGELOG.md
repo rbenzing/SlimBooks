@@ -118,9 +118,12 @@ Upgrade instructions live in
 - A payment can no longer exceed what an invoice owes, or be recorded on a
   cancelled one. Marking a cancelled invoice sent no longer revives it.
 - "Mark as Paid" and refunds are dated by your own day, not the UTC day.
-- Expense and client imports list every row they skip. A credit in a file of
-  expenses is no longer imported as a cost.
-- Accrual reports deduct a refund in the year it was paid back.
+- Expense and client imports list every row they skip. A credit or deposit in a
+  file of expenses is no longer imported as a cost, and you can say which sign
+  means money spent.
+- Accrual reports deduct a refund in the year it was paid back, unless it only
+  handed back an overpayment or the money arrived again.
+- A draft dated in a closed year is refused before it is emailed.
 - The payments screen says why the server refused a change.
 - Bulk deletes and bulk edits of expenses now keep each row as it was in the
   audit trail, and a bulk edit is recorded as an update.

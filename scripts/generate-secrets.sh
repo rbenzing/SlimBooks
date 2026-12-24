@@ -100,6 +100,14 @@ set_env_value "JWT_SECRET" "$JWT_SECRET"
 set_env_value "JWT_REFRESH_SECRET" "$JWT_REFRESH_SECRET"
 set_env_value "SESSION_SECRET" "$SESSION_SECRET"
 
+# Under Docker the app runs as these, so the books it writes belong to you.
+# Only Linux enforces this on mounted folders. Not as root either: run with sudo,
+# it keeps the unprivileged default.
+if [ "$(uname -s)" = "Linux" ] && [ "$(id -u)" -ne 0 ]; then
+    set_env_value "DOCKER_UID" "$(id -u)"
+    set_env_value "DOCKER_GID" "$(id -g)"
+fi
+
 print_status ".env file created with secure secrets"
 
 chmod 600 "$ENV_FILE"

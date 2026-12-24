@@ -1,7 +1,9 @@
 // Database controller - handles database backup and restore operations
 import { type NextFunction, type Request, type RequestHandler, type Response } from 'express';
-import { createReadStream, existsSync, unlinkSync, statSync } from 'fs';
-import { copyFile } from 'fs/promises';
+import { chmodSync, createReadStream, existsSync, unlinkSync, statSync } from 'fs';
+import { copyFile, rm } from 'fs/promises';
+import { pipeline } from 'node:stream';
+import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import multer from 'multer';
 import Database from 'better-sqlite3';
@@ -52,8 +54,8 @@ const stageUpload = (req: Request, res: Response, next: NextFunction): void => {
 
 // Export database
 /**
- * Both endpoints below move the SQLite file itself — copying it, checkpointing
- * its WAL, replacing it wholesale. None of that has a MySQL counterpart, and a
+ * Both endpoints below move the SQLite file itself — snapshotting it,
+ * replacing it wholesale. None of that has a MySQL counterpart, and a
  * handler that half-works is worse than one that says so: an operator who
  * downloads a "backup" that is not a backup finds out at restore time.
  *
@@ -87,17 +89,6 @@ export const exportDatabase = async (req: Request, res: Response): Promise<void>
       return;
     }
 
-    // Checkpoint WAL to ensure all data is written to the main database file
-    // This is crucial in WAL mode to include all recent transactions
-    try {
-      // sqlite-only: refuseUnlessSqlite() returned already on any other driver.
-      console.log('Checkpointing WAL before export...');
-      databaseService.executeQuery('PRAGMA wal_checkpoint(FULL)');
-      console.log('WAL checkpoint completed');
-    } catch (checkpointError) {
-      console.warn('WAL checkpoint failed, continuing with export:', checkpointError);
-    }
-
     // Recorded before the stream rather than after: a download that fails
     // halfway still means the file left the building, and this is the single
     // most sensitive read in the application — it carries every hash and
@@ -110,27 +101,29 @@ export const exportDatabase = async (req: Request, res: Response): Promise<void>
       ipAddress: actorIp(req)
     });
 
-    // Set headers for file download
-    res.setHeader('Content-Type', 'application/octet-stream');
-    res.setHeader('Content-Disposition', 'attachment; filename=slimbooks-export.db');
-    res.setHeader('Content-Length', statSync(dbPath).size);
-
-    // Stream the database file to the response
-    const fileStream = createReadStream(dbPath);
-    fileStream.pipe(res);
-
-    fileStream.on('error', (error: Error) => {
-      console.error('Database export stream error:', error);
-      if (!res.headersSent) {
-        res.status(500).json({
-          success: false,
-          error: 'Failed to export database'
-        });
-      }
+    // A copy taken in one step. The live file changes under a slow download, and
+    // the copy then mixes pages from before and after.
+    const snapshot = join(runtime.paths.dataDir, `export-${randomUUID()}.db`);
+    await databaseService.executeQuery('VACUUM INTO ?', [snapshot]);
+    const discard = () => rm(snapshot, { force: true }).catch((error: Error) => {
+      console.error(`Could not remove the export copy ${snapshot}:`, error);
     });
 
-    fileStream.on('end', () => {
-      console.log('Database export completed successfully');
+    try {
+      chmodSync(snapshot, 0o600);
+      res.setHeader('Content-Type', 'application/octet-stream');
+      res.setHeader('Content-Disposition', 'attachment; filename=slimbooks-export.db');
+      res.setHeader('Content-Length', statSync(snapshot).size);
+    } catch (error) {
+      await discard();
+      throw error;
+    }
+
+    // Also closes the file when the client gives up part-way.
+    pipeline(createReadStream(snapshot), res, error => {
+      if (error) console.error('Database export stream error:', error);
+      else console.log('Database export completed successfully');
+      void discard();
     });
 
   } catch (error) {

@@ -294,3 +294,55 @@ describe('an import that fails partway', () => {
     await expect(importDatabase(target, dump)).resolves.toBeGreaterThan(0);
   });
 });
+
+describe('an export taken while the books are being written to', () => {
+  const clientWithInvoice = async (db: IDatabase, name: string, id: number) => {
+    await db.executeQuery('INSERT INTO clients (id, name) VALUES (?, ?)', [id, name]);
+    await db.executeQuery(
+      'INSERT INTO invoices (invoice_number, client_id, amount, total_amount) VALUES (?, ?, 1, 1)',
+      [name, id]
+    );
+  };
+  const names = (dump: Awaited<ReturnType<typeof exportDatabase>>, table: string, column: string) =>
+    dump.tables.find(t => t.name === table)!.rows.map(row => row[column]);
+
+  it('shows one moment, not some tables before a write and others after it', async () => {
+    await seed();
+    const other = await open('source.db');
+    const read = source.getMany.bind(source);
+    vi.spyOn(source, 'getMany').mockImplementation(async (sql: string, params?: never) => {
+      const rows = await read(sql, params);
+      if (sql === 'SELECT * FROM clients') await clientWithInvoice(other, 'Late', 99);
+      return rows as never;
+    });
+
+    const dump = await exportDatabase(source, AT);
+    await other.disconnect();
+
+    expect(names(dump, 'clients', 'name')).not.toContain('Late');
+    expect(names(dump, 'invoices', 'invoice_number')).not.toContain('Late');
+  });
+
+  it('writes receipt files outside the read, so no one else\'s write joins it', async () => {
+    await seed();
+    await source.executeQuery(
+      "INSERT INTO expenses (id, date, amount, category, description) VALUES (1, '2026-01-01', 1, 'x', 'd')"
+    );
+    await source.executeQuery(
+      'INSERT INTO expense_receipts (expense_id, filename, content_type, size, sha256, data) VALUES (1, ?, ?, 1, ?, ?)',
+      ['r.png', 'image/png', 'a'.repeat(64), Buffer.from('x')]
+    );
+
+    const dumping = exportDatabase(source, AT, join(dir, 'receipts'));
+    // Arrives while the export is busy with the disk.
+    const late = new Promise<void>((resolve, reject) => {
+      setImmediate(() => source.executeQuery(
+        "INSERT INTO settings (`key`, value, category) VALUES ('late', '1', 'general')"
+      ).then(() => resolve(), reject));
+    });
+    const [dump] = await Promise.all([dumping, late]);
+
+    expect(names(dump, 'settings', 'key')).not.toContain('late');
+    expect(dump.tables.find(t => t.name === 'expense_receipts')!.rows).toHaveLength(1);
+  });
+});

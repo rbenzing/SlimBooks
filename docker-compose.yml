@@ -44,7 +44,26 @@
 # MariaDB is opened with DB_DRIVER=mysql — one driver serves both.
 
 services:
+  # Docker creates a missing ./data or ./uploads owned by root, and the app does
+  # not run as root. This hands both to the user it does run as, then exits.
+  permissions:
+    image: node:24-alpine
+    user: "0:0"
+    network_mode: none
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+    command: chown -R ${DOCKER_UID:-1001}:${DOCKER_GID:-1001} /data /uploads
+    volumes:
+      - ./data:/data
+      - ./uploads:/uploads
+
   slimbooks:
+    depends_on:
+      permissions:
+        condition: service_completed_successfully
     build:
       context: .
       dockerfile: Dockerfile
@@ -52,7 +71,10 @@ services:
     restart: unless-stopped
 
     # Security settings
-    user: "1001:1001"
+    #
+    # generate-secrets.sh puts your own ids in .env, so the books on disk belong
+    # to you and your backup tools can open them.
+    user: "${DOCKER_UID:-1001}:${DOCKER_GID:-1001}"
     read_only: true
     tmpfs:
       - /tmp
@@ -103,6 +125,9 @@ services:
       # DB_HOST/DB_PORT from .env. Under DB_DRIVER=sqlite both are ignored.
       - DB_HOST=${DOCKER_DB_HOST:-host.docker.internal}
       - DB_PORT=${DOCKER_DB_PORT:-3306}
+      # The root filesystem is read-only, and Chromium (for PDF) and npm both
+      # need somewhere to write.
+      - HOME=/tmp
 
     # Lets DB_HOST=host.docker.internal reach a database published on the host.
     # Docker Desktop provides this name already; this line is what makes the
@@ -115,10 +140,24 @@ services:
     # Under mysql with STORAGE_DRIVER=database neither holds anything and the
     # container keeps no state of its own — but they stay mounted so that
     # changing driver does not silently start writing to an ephemeral layer.
+    #
+    # The certificate pair is mounted file by file. certs/ stays closed to
+    # other accounts on the host while the files stay readable to the container.
     volumes:
-      - slimbooks_data:/app/data
-      - slimbooks_uploads:/app/uploads
-      - ./certs:/app/certs:ro
+      - ./data:/app/data
+      - ./uploads:/app/uploads
+      - type: bind
+        source: ./certs/server.key
+        target: /app/certs/server.key
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./certs/server.crt
+        target: /app/certs/server.crt
+        read_only: true
+        bind:
+          create_host_path: false
 
     # Resource limits
     deploy:
@@ -154,18 +193,3 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
-
-# Named volumes for data persistence
-volumes:
-  slimbooks_data:
-    driver: local
-    driver_opts:
-      type: none
-      o: bind
-      device: ./data
-  slimbooks_uploads:
-    driver: local
-    driver_opts:
-      type: none
-      o: bind
-      device: ./uploads

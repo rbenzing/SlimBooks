@@ -121,6 +121,9 @@ data/
 # Upload directory (will be mounted as volume)
 uploads/
 
+# The TLS key is mounted at run time and must never reach a layer
+certs/
+
 # Temporary files
 tmp/
 temp/

@@ -27,7 +27,11 @@ describe('a backup that fails partway', () => {
   it('leaves nothing that counts as a backup', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'slimbooks-atomic-'));
     const settings = { directory, retentionDays: 30, hour: 0, minute: 0 };
-    const db = { tableExists: async () => false, dialect: { name: 'sqlite' } } as unknown as IDatabase;
+    const db = {
+      tableExists: async () => false,
+      transaction: async (read: () => Promise<unknown>) => read(),
+      dialect: { name: 'sqlite' }
+    } as unknown as IDatabase;
 
     try {
       await expect(backupService.run(db, settings)).rejects.toThrow('ENOSPC');

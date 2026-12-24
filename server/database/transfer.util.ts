@@ -107,28 +107,37 @@ interface FileValue {
 const isFileMarker = (value: unknown): value is FileValue =>
   typeof value === 'object' && value !== null && typeof (value as FileValue).$file === 'string';
 
+/** Everything about each receipt but the file, which is written after the snapshot. */
+const receiptRows = (db: IDatabase) => db.getMany<{ id: number; sha256: string }>(
+  `SELECT id, expense_id, filename, content_type, size, sha256, created_at FROM ${RECEIPTS}`
+);
+
 const exportReceipts = async (
   db: IDatabase,
+  rows: Array<Record<string, unknown>>,
   filesDir: string | undefined
 ): Promise<Array<Record<string, unknown>>> => {
-  const rows = await db.getMany<{ id: number; sha256: string }>(
-    `SELECT id, expense_id, filename, content_type, size, sha256, created_at FROM ${RECEIPTS}`
-  );
   if (rows.length === 0) return [];
   if (filesDir === undefined) throw new Error('A directory is needed to export receipt files');
 
   await mkdir(filesDir, { recursive: true });
-  for (const { id, sha256 } of rows) {
+  const written: Array<Record<string, unknown>> = [];
+  for (const row of rows) {
+    const { id, sha256 } = row as { id: number; sha256: string };
     const path = join(filesDir, sha256);
-    if (existsSync(path)) continue;
 
-    // One at a time: together they need not fit in memory.
-    const stored = await db.getOne<{ data: Buffer }>(`SELECT data FROM ${RECEIPTS} WHERE id = ?`, [id]);
-    await writeFile(`${path}.tmp`, Buffer.from(stored!.data), { mode: 0o600 });
-    await rename(`${path}.tmp`, path);
+    if (!existsSync(path)) {
+      // One at a time: together they need not fit in memory.
+      const stored = await db.getOne<{ data: Buffer }>(`SELECT data FROM ${RECEIPTS} WHERE id = ?`, [id]);
+      // Deleted since the snapshot was read.
+      if (!stored) continue;
+      await writeFile(`${path}.tmp`, Buffer.from(stored.data), { mode: 0o600 });
+      await rename(`${path}.tmp`, path);
+    }
+    written.push({ ...row, data: { $file: sha256 } });
   }
 
-  return rows.map(row => ({ ...row, data: { $file: row.sha256 } }));
+  return written;
 };
 
 const readReceipt = async (name: string, filesDir: string | undefined): Promise<Buffer> => {
@@ -147,22 +156,30 @@ export const exportDatabase = async (
   now: string,
   filesDir?: string
 ): Promise<TransferDump> => {
-  const tables: TransferTable[] = [];
+  // Read as one snapshot. Nothing in here may wait on the disk: SQLite has one
+  // connection, so a write made meanwhile would join this transaction.
+  const tables = await db.transaction(async () => {
+    const read: TransferTable[] = [];
 
-  for (const name of transferTables()) {
-    if (EXCLUDED.has(name)) continue;
-    if (!(await db.tableExists(name))) continue;
+    for (const name of transferTables()) {
+      if (EXCLUDED.has(name)) continue;
+      if (!(await db.tableExists(name))) continue;
 
-    const rows = name === RECEIPTS
-      ? await exportReceipts(db, filesDir)
-      : await db.getMany<Record<string, unknown>>(`SELECT * FROM ${name}`);
+      const rows = name === RECEIPTS
+        ? await receiptRows(db)
+        : await db.getMany<Record<string, unknown>>(`SELECT * FROM ${name}`);
 
-    tables.push({
-      name,
-      rows: rows.map(row =>
-        Object.fromEntries(Object.entries(row).map(([key, value]) => [key, encodeValue(value)]))
-      )
-    });
+      read.push({ name, rows });
+    }
+
+    return read;
+  });
+
+  for (const table of tables) {
+    if (table.name === RECEIPTS) table.rows = await exportReceipts(db, table.rows, filesDir);
+    table.rows = table.rows.map(row =>
+      Object.fromEntries(Object.entries(row).map(([key, value]) => [key, encodeValue(value)]))
+    );
   }
 
   return { version: TRANSFER_VERSION, exportedAt: now, driver: db.dialect.name, tables };

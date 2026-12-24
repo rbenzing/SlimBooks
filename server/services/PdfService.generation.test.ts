@@ -382,3 +382,26 @@ describe('starting the browser', () => {
     expect(launch).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('rendering where this process terminates TLS', () => {
+  it('reaches itself on its own port while keeping the public address', async () => {
+    await pdfService.close();
+    pdfService.renderLocally('https://books.example.com:8080', 3002);
+    await withPage(makePage());
+
+    const options = launch.mock.calls[0]![0] as { args: string[]; acceptInsecureCerts?: boolean };
+    expect(options.args).toContain('--host-resolver-rules=MAP books.example.com:8080 127.0.0.1:3002');
+    expect(options.acceptInsecureCerts).toBe(true);
+    await pdfService.close();
+    pdfService.renderLocally(null);
+  });
+
+  it('is not done otherwise, so certificates are checked', async () => {
+    await pdfService.close();
+    await withPage(makePage());
+
+    const options = launch.mock.calls[0]![0] as { args: string[]; acceptInsecureCerts?: boolean };
+    expect(options.args.join()).not.toContain('host-resolver-rules');
+    expect(options.acceptInsecureCerts).toBeUndefined();
+  });
+});

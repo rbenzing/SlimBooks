@@ -20,4 +20,5 @@ export interface PublicInvoiceDisplay extends Pick<InvoiceWithClient,
   companySettings?: Record<string, unknown> | null;
   invoiceTemplate?: string;
   currencySettings?: Record<string, unknown> | null;
+  dateTimeSettings?: Record<string, unknown> | null;
 }

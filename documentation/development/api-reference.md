@@ -96,6 +96,7 @@ anywhere, so it cannot know its host's capabilities until it asks.
 | POST | `/api/auth/register` | — | Create an account. **Mounted only when `FEATURE_SIGNUP=on`.** |
 | POST | `/api/auth/forgot-password` | — | Email a password reset link |
 | POST | `/api/auth/reset-password` | — | Complete a password reset |
+| POST | `/api/auth/resend-verification` | — | Email a new verification link |
 | POST | `/api/auth/verify-email` | — | Complete email verification |
 | POST | `/api/auth/refresh-token` | — | Body `{ token: <refreshToken> }`. Returns a new access token. |
 | GET | `/api/auth/profile` | Auth | The signed-in user |

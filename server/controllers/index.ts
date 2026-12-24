@@ -91,6 +91,7 @@ export {
   requestPasswordReset,
   resetPassword,
   verifyEmail,
+  resendVerification,
   refreshToken,
   getProfile,
   updateProfile,

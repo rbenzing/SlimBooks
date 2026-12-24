@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useSearchParams, Link, useNavigate } from 'react-router-dom';
 import { CheckCircle, AlertCircle, Mail, ArrowLeft } from 'lucide-react';
+import { AuthService } from '@/services/auth.svc';
 
 export const VerifyEmailPage: React.FC = () => {
   const [searchParams] = useSearchParams();
@@ -65,26 +66,8 @@ export const VerifyEmailPage: React.FC = () => {
       return;
     }
 
-    try {
-      const response = await fetch('/api/auth/resend-verification', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ email }),
-      });
-
-      const result = await response.json();
-      
-      if (result.success) {
-        setMessage('Verification email sent! Please check your inbox.');
-      } else {
-        setMessage(result.message || 'Failed to send verification email.');
-      }
-    } catch (error) {
-      console.error('Resend verification error:', error);
-      setMessage('An error occurred while sending verification email.');
-    }
+    const result = await AuthService.getInstance().resendVerification(email);
+    setMessage(result.message);
   };
 
   const getStatusIcon = () => {

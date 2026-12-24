@@ -60,7 +60,7 @@ export class AuthService {
       if (!response.ok) {
         return {
           success: false,
-          message: result.message || 'Registration failed. Please try again.'
+          message: result.message || result.error || 'Registration failed. Please try again.'
         };
       }
 
@@ -95,9 +95,11 @@ export class AuthService {
       const result = await response.json();
 
       if (!response.ok) {
+        // Errors arrive as `error`; the verification refusal also explains itself.
         return {
           success: false,
-          message: result.message || 'Login failed. Please try again.'
+          message: result.message || result.error || 'Login failed. Please try again.',
+          requires_email_verification: result.requires_email_verification
         };
       }
 
@@ -123,6 +125,24 @@ export class AuthService {
     } catch (error) {
       console.error('Login error:', error);
       return { success: false, message: 'Login failed. Please try again.' };
+    }
+  }
+
+  async resendVerification(email: string): Promise<{ success: boolean; message: string }> {
+    const failed = 'Failed to send the verification email.';
+    try {
+      const response = await fetch(`${API_BASE}/auth/resend-verification`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ email })
+      });
+      const result = await response.json();
+      return { success: result.success === true, message: result.message || result.error || failed };
+    } catch (error) {
+      console.error('Resend verification error:', error);
+      return { success: false, message: failed };
     }
   }
 

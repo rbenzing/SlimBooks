@@ -866,10 +866,11 @@ describe.each(backends)('bookkeeping on %s', backend => {
   });
 
   describe('public invoice', () => {
-    it('carries the saved company details and template', async () => {
+    it('carries the saved company details, formats and template', async () => {
       await settingsService.saveMultipleSettings({
         company_settings: { value: { companyName: 'Mine' }, category: 'company' },
         currency_format_settings: { value: { currency: 'EUR' }, category: 'general' },
+        date_time_settings: { value: { dateFormat: 'DD/MM/YYYY', timeFormat: '24-hour' }, category: 'general' },
         invoice_template: { value: 'classic-white', category: 'appearance' }
       });
       const id = await anInvoice(await aClient());
@@ -880,6 +881,7 @@ describe.each(backends)('bookkeeping on %s', backend => {
       expect(shown.companySettings).toEqual({ companyName: 'Mine' });
       expect(shown.invoiceTemplate).toBe('classic-white');
       expect(shown.currencySettings).toEqual({ currency: 'EUR' });
+      expect(shown.dateTimeSettings).toEqual({ dateFormat: 'DD/MM/YYYY', timeFormat: '24-hour' });
     });
   });
 

@@ -1,7 +1,7 @@
 
 // Authentication context for React application
 
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { type User, type AuthResponse } from '@/types';
 import { AuthService } from '@/services/auth.svc';
@@ -40,29 +40,14 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const authService = useMemo(() => AuthService.getInstance(), []);
   const tokenManager = useMemo(() => TokenManagerService.getInstance(), []);
 
-  // The outstanding expiry-warning toast, held in a ref rather than state: as
-  // state it was a dependency of the monitoring effect below *and* written from
-  // inside that effect's own warning callback, so raising a warning re-ran the
-  // effect, whose cleanup stopped monitoring and dismissed the toast it had
-  // just raised.
-  const warningToastRef = useRef<string | number | null>(null);
-
-  const dismissWarningToast = useCallback(() => {
-    if (warningToastRef.current !== null) {
-      toast.dismiss(warningToastRef.current);
-      warningToastRef.current = null;
-    }
-  }, []);
-
   /** Tears the session down locally. Shared by manual and automatic logout. */
   const clearSession = useCallback(() => {
     setUser(null);
     authService.logout();
     tokenManager.stopMonitoring();
-    dismissWarningToast();
     // Clear tokens from both storages
     clearAuthTokens();
-  }, [authService, tokenManager, dismissWarningToast]);
+  }, [authService, tokenManager]);
 
   const handleAutoLogout = useCallback(() => {
     clearSession();
@@ -113,42 +98,23 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     initializeAuth();
   }, [authService]);
 
-  // Activity-aware token expiry monitoring. Depends only on `user`, so the
-  // monitor is armed once per session rather than restarted on every warning.
+  // Activity-aware token expiry monitoring, armed once per session.
   useEffect(() => {
     if (!user) {
       tokenManager.stopMonitoring();
-      dismissWarningToast();
       return;
     }
 
-    tokenManager.startMonitoring(
-      () => {
-        // Handle token expiration - redirect to login
-        toast.error('Your session has expired. Please log in again.');
-        handleAutoLogout();
-      },
-      (minutesLeft) => {
-        // Handle token warning - track it so activity can dismiss it
-        warningToastRef.current = toast.warning(
-          `Your session will expire in ${minutesLeft} minutes.`,
-          { duration: 10000 }
-        );
-      },
-      () => {
-        // Handle warning dismissal when user becomes active
-        if (warningToastRef.current !== null) {
-          dismissWarningToast();
-          toast.success('Session extended due to activity', { duration: 3000 });
-        }
-      }
-    );
+    tokenManager.startMonitoring(() => {
+      // The session could not be renewed - redirect to login
+      toast.error('Your session has expired. Please log in again.');
+      handleAutoLogout();
+    });
 
     return () => {
       tokenManager.stopMonitoring();
-      dismissWarningToast();
     };
-  }, [user, tokenManager, handleAutoLogout, dismissWarningToast]);
+  }, [user, tokenManager, handleAutoLogout]);
 
   const login = async (email: string, password: string, rememberMe: boolean = false): Promise<AuthResponse> => {
     try {

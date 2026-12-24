@@ -7,7 +7,9 @@ import {
   DATE_FORMAT_OPTIONS,
   TIME_FORMAT_OPTIONS,
   getDateFormatPreview,
-  getTimeFormatPreview
+  getTimeFormatPreview,
+  applyDateTimeSettings,
+  applyCurrencySettings
 } from '@/utils/formatting';
 import {
   getInvoiceNumberPreview,
@@ -129,6 +131,9 @@ export const GeneralSettingsTab = ({ ref }: GeneralSettingsTabProps) => {
       if (!result.success) {
         throw new Error(result.error || 'Failed to save general settings');
       }
+
+      applyDateTimeSettings(dateTimeSettings);
+      applyCurrencySettings(currencySettings);
 
       toast.success('General settings saved successfully');
     } catch (error) {

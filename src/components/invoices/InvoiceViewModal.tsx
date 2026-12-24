@@ -1,7 +1,8 @@
 
 import { toast } from 'sonner';
 import React, { useState } from 'react';
-import { Upload, Download, DollarSign } from 'lucide-react';
+import { Download, DollarSign } from 'lucide-react';
+import { formatLocality } from '@/utils/formatting';
 import Modal from '@/components/ui/modal.cpt';
 import { getStatusColor } from '@/utils/themeUtils.util';
 import { formatDateSync } from '@/components/ui/FormattedDate';
@@ -9,6 +10,8 @@ import { FormattedCurrency } from '@/components/ui/FormattedCurrency';
 import { pdfService } from '@/services/pdf.svc';
 import { useCompanySettings } from '@/hooks/useSettings.hook';
 import { useRuntimeConfig } from '@/hooks/useRuntimeConfig.hook';
+import { useInvoiceTemplate } from '@/hooks/useInvoiceTemplate.hook';
+import { getTemplateStyles } from '@/utils/business/invoiceTemplate.util';
 import { getInvoiceTotal, parseLineItems } from '@/utils/business/invoice.util';
 import type { Invoice, InvoiceItem } from '@/types';
 
@@ -64,74 +67,7 @@ export const InvoiceViewModal: React.FC<InvoiceViewModalProps> = ({ invoice, isO
     subtotal = invoice.amount;
   }
 
-  // Get template from localStorage or default to modern-blue
-  const template = localStorage.getItem('invoiceTemplate') || 'modern-blue';
-
-  const getTemplateStyles = () => {
-    const baseStyles = {
-      invoiceHeader: '',
-      companySection: '',
-      title: 'text-foreground',
-      accent: 'text-muted-foreground',
-      tableHeader: 'bg-muted/30 border-border',
-      totalSection: 'bg-card',
-      contentText: 'text-foreground',
-      clientSection: 'bg-muted/20 border border-border',
-      clientText: 'text-foreground',
-      tableText: 'text-foreground',
-      tableBorder: 'border-border',
-    };
-
-    switch (template) {
-      case 'classic-white':
-        return {
-          ...baseStyles,
-          invoiceHeader: 'bg-gray-100 dark:bg-gray-700 border-b-2 border-gray-400 dark:border-gray-500 rounded-t-lg',
-          companySection: 'bg-white dark:bg-gray-800',
-          title: 'text-gray-900 dark:text-gray-100',
-          accent: 'text-gray-700 dark:text-gray-300',
-          tableHeader: 'bg-gray-200 dark:bg-gray-700 border-gray-400 dark:border-gray-500',
-          totalSection: 'bg-gray-50 dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600',
-          contentText: 'text-gray-900 dark:text-gray-100',
-          clientSection: 'bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600',
-          clientText: 'text-gray-900 dark:text-gray-100',
-          tableText: 'text-gray-900 dark:text-gray-100',
-          tableBorder: 'border-gray-300 dark:border-gray-600',
-        };
-      case 'professional-gray':
-        return {
-          ...baseStyles,
-          invoiceHeader: 'bg-linear-to-r from-slate-700 to-slate-800 dark:from-slate-600 dark:to-slate-700 text-white border-b-2 border-slate-600 dark:border-slate-500 rounded-t-lg',
-          companySection: 'bg-white dark:bg-gray-800',
-          title: 'text-white',
-          accent: 'text-slate-200 dark:text-slate-300',
-          tableHeader: 'bg-slate-200 dark:bg-slate-700 border-slate-400 dark:border-slate-500',
-          totalSection: 'bg-slate-100 dark:bg-slate-700 rounded-lg border border-slate-400 dark:border-slate-600',
-          contentText: 'text-slate-900 dark:text-slate-100',
-          clientSection: 'bg-slate-50 dark:bg-slate-700 border border-slate-300 dark:border-slate-600',
-          clientText: 'text-slate-900 dark:text-slate-100',
-          tableText: 'text-slate-900 dark:text-slate-100',
-          tableBorder: 'border-slate-300 dark:border-slate-600',
-        };
-      default: // modern-blue
-        return {
-          ...baseStyles,
-          invoiceHeader: 'bg-linear-to-r from-blue-600 to-blue-700 dark:from-blue-700 dark:to-blue-800 text-white border-b-2 border-blue-500 dark:border-blue-600 rounded-t-lg',
-          companySection: 'bg-white dark:bg-gray-800',
-          title: 'text-white',
-          accent: 'text-blue-100 dark:text-blue-200',
-          tableHeader: 'bg-blue-100 dark:bg-blue-900/30 border-blue-300 dark:border-blue-600',
-          totalSection: 'bg-blue-50 dark:bg-blue-900/20 rounded-lg border border-blue-300 dark:border-blue-600',
-          contentText: 'text-blue-900 dark:text-blue-100',
-          clientSection: 'bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-600',
-          clientText: 'text-blue-900 dark:text-blue-100',
-          tableText: 'text-blue-900 dark:text-blue-100',
-          tableBorder: 'border-blue-200 dark:border-blue-600',
-        };
-    }
-  };
-
-  const styles = getTemplateStyles();
+  const styles = getTemplateStyles(useInvoiceTemplate(isOpen));
 
   const handleDownloadPDF = async () => {
     if (!invoice) return;
@@ -201,19 +137,15 @@ export const InvoiceViewModal: React.FC<InvoiceViewModalProps> = ({ invoice, isO
           <div className={`p-6 mb-6 ${styles.invoiceHeader}`}>
             <div className="flex justify-between items-start">
               <div className="flex items-center space-x-4">
-                <div className="w-16 h-16 bg-white/20 rounded-lg flex items-center justify-center border-2 border-white/30 overflow-hidden">
-                  {companySettings.brandingImage ? (
+                {companySettings.brandingImage && (
+                  <div className="w-16 h-16 bg-white/20 rounded-lg border-2 border-white/30 overflow-hidden">
                     <img src={companySettings.brandingImage} alt="Company Logo" className="w-full h-full object-cover" />
-                  ) : (
-                    <Upload className="h-6 w-6 text-white/70" />
-                  )}
-                </div>
+                  </div>
+                )}
                 <div>
                   <h1 className={`text-2xl font-bold ${styles.title}`}>{companySettings.companyName}</h1>
                   <p className={`${styles.accent} text-sm`}>{companySettings.address}</p>
-                  <p className={`${styles.accent} text-sm`}>
-                    {companySettings.city}, {companySettings.state} {companySettings.zipCode}
-                  </p>
+                  <p className={`${styles.accent} text-sm`}>{formatLocality(companySettings)}</p>
                 </div>
               </div>
               <div className="text-right">

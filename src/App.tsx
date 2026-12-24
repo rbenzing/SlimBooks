@@ -5,6 +5,7 @@ import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-d
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useAuth, ProtectedRoute } from './contexts/AuthContext';
 import { useSetupStatus } from './hooks/useSetupStatus.hook';
+import { useFormattingSettings } from './hooks/useFormattingSettings.hook';
 import { ResponsiveLayout } from './components/ResponsiveLayout';
 import { Toaster } from './components/ui/sonner';
 import { useConnectionMonitor } from './hooks/useConnectionMonitor';
@@ -56,6 +57,8 @@ const AppContent = () => {
   // Initialize theme system
   useTheme();
 
+  const formattingReady = useFormattingSettings(isAuthenticated);
+
   // Connection monitoring - only start when authenticated
   const {
     isConnected,
@@ -82,7 +85,7 @@ const AppContent = () => {
   }, [isAuthenticated, startConnectionMonitoring, stopConnectionMonitoring]);
 
   // Show loading screen while auth or setup status is still resolving
-  if (loading || setupStatusLoading) {
+  if (loading || setupStatusLoading || !formattingReady) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
         <div className="text-muted-foreground">Loading...</div>

@@ -124,6 +124,48 @@ describe('POST /forgot-password', () => {
   });
 });
 
+describe('POST /resend-verification', () => {
+  const unverified = { ...ada, email_verified: 0 };
+
+  it('emails a fresh link to an unverified account', async () => {
+    authService.getUserByEmail.mockResolvedValue(unverified);
+
+    const response = await post('/resend-verification', { email: ada.email });
+
+    expect(response.status).toBe(200);
+    expect(response.text).not.toContain('verify-token');
+    await vi.waitFor(() => expect(emailService.sendEmail).toHaveBeenCalled());
+    expect(emailService.sendEmail.mock.calls[0]![0].text)
+      .toContain('https://books.example.com/verify-email?token=verify-token');
+  });
+
+  it.each([
+    ['an unknown address', null],
+    ['a verified account', { ...ada, email_verified: 1 }]
+  ])('answers %s the same way and sends nothing', async (_case, account) => {
+    authService.getUserByEmail.mockResolvedValue(unverified);
+    const sent = await post('/resend-verification', { email: ada.email });
+    await vi.waitFor(() => expect(emailService.sendEmail).toHaveBeenCalled());
+    vi.clearAllMocks();
+    authService.getUserByEmail.mockResolvedValue(account);
+
+    const other = await post('/resend-verification', { email: ada.email });
+
+    expect(other).toEqual(sent);
+    await vi.waitFor(() => expect(authService.getUserByEmail).toHaveBeenCalled());
+    expect(emailService.sendEmail).not.toHaveBeenCalled();
+  });
+
+  it('says so when this install cannot send email', async () => {
+    emailService.getStatus.mockResolvedValueOnce({ canSendEmails: false });
+
+    const response = await post('/resend-verification', { email: ada.email });
+
+    expect(response.status).toBe(400);
+    expect(response.text).toContain('administrator');
+  });
+});
+
 describe('POST /register', () => {
   const account = { name: 'Ada', email: 'ada@example.com', password: 'Correct-Horse-Battery-9!' };
 

@@ -12,15 +12,18 @@ import { type InvoiceReportData, type InvoiceReportProps, type ReportDateRange }
 import { useGeneratedReport } from '@/hooks/useGeneratedReport.hook';
 import { LoadError } from '@/components/ui/LoadError.cpt';
 
-export const InvoiceReport: React.FC<InvoiceReportProps> = ({ onBack, onSave }) => {
+export const InvoiceReport: React.FC<InvoiceReportProps> = ({ onBack, onSave, saved }) => {
   const { fiscalYearStartMonth } = useFiscalSettings();
   const [dateRange, setDateRange] = useState<ReportDateRange>(() => {
+    if (saved) {
+      return { start: saved.date_range_start, end: saved.date_range_end, preset: 'custom' };
+    }
     const range = getDateRangeForPeriod('this_month', fiscalYearStartMonth, new Date());
     return { start: toCalendarDay(range.start), end: toCalendarDay(range.end), preset: 'this_month' };
   });
 
 
-  const { reportData, loading, failed } = useGeneratedReport<InvoiceReportData>('invoice', { startDate: dateRange.start, endDate: dateRange.end });
+  const { reportData, loading, failed } = useGeneratedReport<InvoiceReportData>('invoice', { startDate: dateRange.start, endDate: dateRange.end }, saved?.data as InvoiceReportData | undefined);
 
   const handleDatePresetChange = (preset: DateRangePeriod): void => {
     if (preset === 'custom') {
@@ -76,17 +79,19 @@ export const InvoiceReport: React.FC<InvoiceReportProps> = ({ onBack, onSave }) 
             </button>
             <div>
               <h1 className={themeClasses.pageTitle}>Invoice Report</h1>
-              <p className={themeClasses.pageSubtitle}>{getFormattedDateRange()}</p>
+              <p className={themeClasses.pageSubtitle}>{getFormattedDateRange()}{saved && ` · saved ${formatDateSync(saved.created_at)}`}</p>
             </div>
           </div>
           <div className="flex space-x-3 print:hidden">
-            <button
-              onClick={handleSave}
-              className={getButtonClasses('primary')}
-            >
-              <Save className={themeClasses.iconButton} />
-              Save Report
-            </button>
+            {!saved && (
+              <button
+                onClick={handleSave}
+                className={getButtonClasses('primary')}
+              >
+                <Save className={themeClasses.iconButton} />
+                Save Report
+              </button>
+            )}
             <button onClick={() => window.print()} className={getButtonClasses('secondary')}>
               <Download className={themeClasses.iconButton} />
               Export PDF
@@ -95,50 +100,52 @@ export const InvoiceReport: React.FC<InvoiceReportProps> = ({ onBack, onSave }) 
         </div>
 
         {/* Date Range Selector */}
-        <div className={`${themeClasses.card} print:hidden`}>
-          <h3 className={`${themeClasses.cardTitle} mb-4 flex items-center`}>
-            <Calendar className={`${themeClasses.iconSmall} mr-2`} />
-            Report Date Range
-          </h3>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <label className={`block text-sm font-medium ${themeClasses.bodyText} mb-2`}>
-                Quick Select
-              </label>
-              <select
-                className={`w-full ${themeClasses.select}`}
-                value={dateRange.preset}
-                onChange={(e) => handleDatePresetChange(e.target.value as DateRangePeriod)}
-              >
-                {dateRangeFilterOptions.map(option => (
-                  <option key={option.value} value={option.value}>{formatDateRangeLabel(option.value, fiscalYearStartMonth, new Date())}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className={`block text-sm font-medium ${themeClasses.bodyText} mb-2`}>
-                Start Date
-              </label>
-              <input
-                type="date"
-                className={themeClasses.dateInput}
-                value={dateRange.start}
-                onChange={(e) => setDateRange({ ...dateRange, start: e.target.value, preset: 'custom' })}
-              />
-            </div>
-            <div>
-              <label className={`block text-sm font-medium ${themeClasses.bodyText} mb-2`}>
-                End Date
-              </label>
-              <input
-                type="date"
-                className={themeClasses.dateInput}
-                value={dateRange.end}
-                onChange={(e) => setDateRange({ ...dateRange, end: e.target.value, preset: 'custom' })}
-              />
+        {!saved && (
+          <div className={`${themeClasses.card} print:hidden`}>
+            <h3 className={`${themeClasses.cardTitle} mb-4 flex items-center`}>
+              <Calendar className={`${themeClasses.iconSmall} mr-2`} />
+              Report Date Range
+            </h3>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div>
+                <label className={`block text-sm font-medium ${themeClasses.bodyText} mb-2`}>
+                  Quick Select
+                </label>
+                <select
+                  className={`w-full ${themeClasses.select}`}
+                  value={dateRange.preset}
+                  onChange={(e) => handleDatePresetChange(e.target.value as DateRangePeriod)}
+                >
+                  {dateRangeFilterOptions.map(option => (
+                    <option key={option.value} value={option.value}>{formatDateRangeLabel(option.value, fiscalYearStartMonth, new Date())}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className={`block text-sm font-medium ${themeClasses.bodyText} mb-2`}>
+                  Start Date
+                </label>
+                <input
+                  type="date"
+                  className={themeClasses.dateInput}
+                  value={dateRange.start}
+                  onChange={(e) => setDateRange({ ...dateRange, start: e.target.value, preset: 'custom' })}
+                />
+              </div>
+              <div>
+                <label className={`block text-sm font-medium ${themeClasses.bodyText} mb-2`}>
+                  End Date
+                </label>
+                <input
+                  type="date"
+                  className={themeClasses.dateInput}
+                  value={dateRange.end}
+                  onChange={(e) => setDateRange({ ...dateRange, end: e.target.value, preset: 'custom' })}
+                />
+              </div>
             </div>
           </div>
-        </div>
+        )}
 
         {failed && <LoadError title="Invoice Report" what="this report" />}
         {reportData && (

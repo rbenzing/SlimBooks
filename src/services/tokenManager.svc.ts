@@ -1,4 +1,4 @@
-// Activity-aware token expiry monitoring service with smart session management
+// Activity-aware token expiry monitoring service
 import { log, warn } from '@/utils/logger.util';
 import {
   getRefreshToken,
@@ -12,18 +12,14 @@ export class TokenManagerService {
   private static instance: TokenManagerService;
   private checkInterval: NodeJS.Timeout | null = null;
   private readonly CHECK_INTERVAL_MS = 60000; // Check every minute (less frequent)
-  private readonly WARNING_THRESHOLD_MS = 5 * 60 * 1000; // Warn 5 minutes before expiry
+  private readonly RENEWAL_THRESHOLD_MS = 5 * 60 * 1000; // Renew an active session this long before expiry
   private readonly ACTIVITY_THRESHOLD_MS = 2 * 60 * 1000; // Consider user active if activity within 2 minutes
   private onTokenExpired?: () => void;
-  private onTokenWarning?: (minutesLeft: number) => void;
-  private onWarningDismissed?: () => void;
   
   // Activity tracking
   private lastActivityTime: number = Date.now();
   private activityListeners: (() => void)[] = [];
   private isTrackingActivity: boolean = false;
-  private hasShownWarning: boolean = false;
-  private warningTimeoutId: NodeJS.Timeout | null = null;
 
   static getInstance(): TokenManagerService {
     if (!TokenManagerService.instance) {
@@ -33,13 +29,13 @@ export class TokenManagerService {
   }
 
   /**
-   * Start monitoring token expiration with activity awareness
+   * Start monitoring token expiration. An active user's token is renewed before
+   * it runs out, an idle one's when it has; `onExpired` is only for a session
+   * that cannot be renewed.
    */
-  startMonitoring(onExpired: () => void, onWarning?: (minutesLeft: number) => void, onWarningDismissed?: () => void) {
+  startMonitoring(onExpired: () => void) {
     this.onTokenExpired = onExpired;
-    this.onTokenWarning = onWarning;
-    this.onWarningDismissed = onWarningDismissed;
-    
+
     // Clear any existing interval
     if (this.checkInterval) {
       clearInterval(this.checkInterval);
@@ -65,20 +61,11 @@ export class TokenManagerService {
       clearInterval(this.checkInterval);
       this.checkInterval = null;
     }
-    
+
     // Stop activity tracking
     this.stopActivityTracking();
-    
-    // Clear any pending warning timeout
-    if (this.warningTimeoutId) {
-      clearTimeout(this.warningTimeoutId);
-      this.warningTimeoutId = null;
-    }
-    
+
     this.onTokenExpired = undefined;
-    this.onTokenWarning = undefined;
-    this.onWarningDismissed = undefined;
-    this.hasShownWarning = false;
   }
 
   /**
@@ -102,67 +89,27 @@ export class TokenManagerService {
     const timeUntilExpiry = (payload.exp - now) * 1000; // Convert to milliseconds
 
     if (timeUntilExpiry <= 0) {
-      // Token has expired - redirect to login
-      log('Token expired, redirecting to login');
       this.handleTokenExpiration();
-    } else if (timeUntilExpiry <= this.WARNING_THRESHOLD_MS) {
-      // Token will expire soon - check if user is active
-      const timeSinceActivity = Date.now() - this.lastActivityTime;
-      
-      if (timeSinceActivity <= this.ACTIVITY_THRESHOLD_MS) {
-        // User is active, silently refresh token
-        log('User is active during warning period, refreshing token silently');
-        this.handleActivityBasedRefresh();
-      } else if (this.onTokenWarning && !this.hasShownWarning) {
-        // User is not active, show warning
-        const minutesLeft = Math.ceil(timeUntilExpiry / (60 * 1000));
-        this.handleTokenWarning(minutesLeft);
-      }
-    } else {
-      // Token is not in warning period, reset warning state
-      if (this.hasShownWarning) {
-        this.hasShownWarning = false;
-        if (this.warningTimeoutId) {
-          clearTimeout(this.warningTimeoutId);
-          this.warningTimeoutId = null;
-        }
-      }
+    } else if (timeUntilExpiry <= this.RENEWAL_THRESHOLD_MS && this.isUserActive()) {
+      this.refreshToken();
     }
   }
 
   /**
-   * Handle token expiration - simple redirect
+   * An expired token is renewed if it can be; otherwise the session is over.
    */
   private handleTokenExpiration() {
-    if (this.onTokenExpired) {
-      this.onTokenExpired();
+    if (!getRefreshToken()) {
+      this.onTokenExpired?.();
+      return;
     }
-  }
 
-  /**
-   * Handle token warning (close to expiration)
-   */
-  private handleTokenWarning(minutesLeft: number) {
-    log(`Token will expire in ${minutesLeft} minutes`);
-    this.hasShownWarning = true;
-    
-    if (this.onTokenWarning) {
-      this.onTokenWarning(minutesLeft);
-    }
-    
-    // Set up a timeout to check for activity during warning period
-    if (this.warningTimeoutId) {
-      clearTimeout(this.warningTimeoutId);
-    }
-    
-    this.warningTimeoutId = setTimeout(() => {
-      // Check if user became active during warning period
-      const timeSinceActivity = Date.now() - this.lastActivityTime;
-      if (timeSinceActivity <= this.ACTIVITY_THRESHOLD_MS) {
-        log('User became active during warning period, refreshing token');
-        this.handleActivityBasedRefresh();
+    this.refreshToken().then(renewed => {
+      if (!renewed) {
+        log('Token expired and could not be renewed');
+        this.onTokenExpired?.();
       }
-    }, 10000); // Check every 10 seconds during warning period
+    });
   }
 
   /**
@@ -252,42 +199,6 @@ export class TokenManagerService {
    */
   registerActivity() {
     this.lastActivityTime = Date.now();
-    
-    // If we're in warning period and user becomes active, handle refresh
-    if (this.hasShownWarning) {
-      log('Activity detected during warning period');
-      // Small delay to avoid rapid refreshes
-      setTimeout(() => {
-        if (this.hasShownWarning && Date.now() - this.lastActivityTime < 1000) {
-          this.handleActivityBasedRefresh();
-        }
-      }, 500);
-    }
-  }
-
-  /**
-   * Handle activity-based token refresh
-   */
-  private async handleActivityBasedRefresh() {
-    try {
-      const success = await this.refreshToken();
-      if (success) {
-        log('Token refreshed due to user activity');
-        this.hasShownWarning = false;
-        
-        if (this.warningTimeoutId) {
-          clearTimeout(this.warningTimeoutId);
-          this.warningTimeoutId = null;
-        }
-        
-        // Notify that warning should be dismissed
-        if (this.onWarningDismissed) {
-          this.onWarningDismissed();
-        }
-      }
-    } catch (error) {
-      console.error('Failed to refresh token on activity:', error);
-    }
   }
 
   /**

@@ -6,6 +6,10 @@ interface AddressFields {
   country?: string | null;
 }
 
+/** "Leeds, LS1" or "Austin, TX 78701", leaving out whatever is missing. */
+export const formatLocality = ({ city, state, zipCode }: AddressFields): string =>
+  [city, [state, zipCode].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+
 export const formatClientAddress = (fields: AddressFields): string => {
   if (!fields) return '';
 

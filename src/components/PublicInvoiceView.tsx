@@ -8,7 +8,8 @@ import { pdfService } from '@/services/pdf.svc';
 import { API_BASE } from '@/utils/api';
 import { useRuntimeConfig } from '@/hooks/useRuntimeConfig.hook';
 import { type InvoiceItem, type PublicInvoiceData } from '@/types';
-import { formatClientAddress } from '@/utils/formatting';
+import { applyDateTimeSettings, formatClientAddress } from '@/utils/formatting';
+import { getTemplateStyles } from '@/utils/business/invoiceTemplate.util';
 
 export const PublicInvoiceView: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -50,6 +51,11 @@ export const PublicInvoiceView: React.FC = () => {
         }
 
         const invoiceRecord = result.data;
+
+        // The visitor has no settings of their own: dates read as the sender wrote them.
+        if (invoiceRecord.dateTimeSettings) {
+          applyDateTimeSettings(invoiceRecord.dateTimeSettings);
+        }
 
         setInvoice(invoiceRecord);
 
@@ -154,6 +160,8 @@ export const PublicInvoiceView: React.FC = () => {
     return null;
   }
 
+  const styles = getTemplateStyles(invoice.invoiceTemplate);
+
   return (
     <div className="min-h-screen bg-background">
       {/* Header with actions */}
@@ -184,25 +192,27 @@ export const PublicInvoiceView: React.FC = () => {
       <div className="max-w-4xl mx-auto p-6">
         <div className="bg-card rounded-lg shadow-lg p-8 border">
           {/* Company Header */}
-          <div className="flex justify-between items-start mb-8">
-            <CompanyHeader companyLogo={companyLogo} companySettings={invoice.companySettings} />
+          <div className={`flex justify-between items-start p-6 mb-8 ${styles.invoiceHeader}`}>
+            <div className="rounded-lg bg-card p-3">
+              <CompanyHeader companyLogo={companyLogo} companySettings={invoice.companySettings} />
+            </div>
             <div className="text-right">
-              <h2 className="text-3xl font-bold text-card-foreground mb-2">INVOICE</h2>
+              <h2 className={`text-3xl font-bold mb-2 ${styles.title}`}>INVOICE</h2>
               <div className="space-y-1">
                 <div>
-                  <span className="text-sm text-muted-foreground">Invoice # </span>
-                  <span className="font-medium text-card-foreground">{invoice.invoice_number}</span>
+                  <span className={`text-sm ${styles.accent}`}>Invoice # </span>
+                  <span className={`font-medium ${styles.title}`}>{invoice.invoice_number}</span>
                 </div>
                 <div>
-                  <span className="text-sm text-muted-foreground">Issue Date: </span>
-                  <span className="font-medium text-card-foreground">{formatDateSync(invoice.issue_date)}</span>
+                  <span className={`text-sm ${styles.accent}`}>Issue Date: </span>
+                  <span className={`font-medium ${styles.title}`}>{formatDateSync(invoice.issue_date)}</span>
                 </div>
                 <div>
-                  <span className="text-sm text-muted-foreground">Due Date: </span>
-                  <span className="font-medium text-card-foreground">{formatDateSync(invoice.due_date)}</span>
+                  <span className={`text-sm ${styles.accent}`}>Due Date: </span>
+                  <span className={`font-medium ${styles.title}`}>{formatDateSync(invoice.due_date)}</span>
                 </div>
                 <div>
-                  <span className="text-sm text-muted-foreground">Status: </span>
+                  <span className={`text-sm ${styles.accent}`}>Status: </span>
                   <span className={`inline-flex px-2 py-1 rounded-full text-xs font-medium ${
                     invoice.status === 'paid' ? 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200' :
                     invoice.status === 'sent' ? 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200' :
@@ -242,7 +252,7 @@ export const PublicInvoiceView: React.FC = () => {
           <div className="mb-8">
             <table className="w-full">
               <thead>
-                <tr className="border-b-2 border-border">
+                <tr className={`border-b-2 ${styles.tableHeader}`}>
                   <th className="text-left py-3 font-semibold text-card-foreground">Description</th>
                   <th className="text-center py-3 font-semibold w-20 text-card-foreground">Qty</th>
                   <th className="text-right py-3 font-semibold w-24 text-card-foreground">Rate</th>

@@ -7,6 +7,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useProjectSettings } from '@/hooks/useProjectSettings';
 import { useRuntimeConfig } from '@/hooks/useRuntimeConfig.hook';
 import { AuthUtils } from '@/utils/api';
+import { AuthService } from '@/services/auth.svc';
 
 export const LoginPage: React.FC = () => {
   const [formData, setFormData] = useState({
@@ -17,6 +18,8 @@ export const LoginPage: React.FC = () => {
   const [rememberMe, setRememberMe] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [unverified, setUnverified] = useState(false);
+  const [notice, setNotice] = useState('');
 
   const { login, isAuthenticated, loading: authLoading } = useAuth();
   const { settings: projectSettings } = useProjectSettings();
@@ -41,6 +44,13 @@ export const LoginPage: React.FC = () => {
       [name]: value
     }));
     setError(''); // Clear error when user types
+    setUnverified(false);
+    setNotice('');
+  };
+
+  const handleResendVerification = async () => {
+    const result = await AuthService.getInstance().resendVerification(formData.email);
+    setNotice(result.message);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -62,6 +72,7 @@ export const LoginPage: React.FC = () => {
       }
 
       const response = await login(formData.email, formData.password, rememberMe);
+      setUnverified(response.requires_email_verification === true);
 
       if (response.success) {
         if (response.requires_email_verification) {
@@ -109,6 +120,15 @@ export const LoginPage: React.FC = () => {
               <div className="flex items-center space-x-2 text-destructive bg-destructive/10 p-3 rounded-lg">
                 <AlertCircle className="h-4 w-4" />
                 <span className="text-sm">{error}</span>
+              </div>
+            )}
+
+            {unverified && (
+              <div className="text-sm">
+                <button type="button" onClick={handleResendVerification} className="text-primary hover:text-primary/80 font-medium">
+                  Resend verification email
+                </button>
+                {notice && <p className="mt-1 text-muted-foreground">{notice}</p>}
               </div>
             )}
 

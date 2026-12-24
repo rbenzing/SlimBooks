@@ -3,7 +3,7 @@
 import { type Invoice } from './invoice.types';
 import { type Expense } from './expense.types';
 import { type Client } from './client.types';
-import { type ReportType } from '../shared/common.types';
+import { type Report, type ReportType } from '../shared/common.types';
 import { type DateRangePeriod } from '@/utils/data/period.util';
 
 // Date range for reports (extends the common DateRange with preset functionality)
@@ -16,6 +16,8 @@ export interface ReportDateRange {
 // Base report props interface
 export interface BaseReportProps {
   onBack: () => void;
+  /** A stored report to show as it was saved, in place of generating one. */
+  saved?: Report;
 }
 
 // Invoice Report Types

@@ -7,7 +7,8 @@ import type {
   InvoiceTemplateFormData,
   Client,
   CompanySettings,
-  CurrencySettings
+  CurrencySettings,
+  DateTimeSettings
 } from '@/types';
 
 /**
@@ -34,6 +35,7 @@ export interface PublicInvoiceData extends Pick<InvoiceWithClient,
   companySettings?: CompanySettings | null;
   invoiceTemplate?: string;
   currencySettings?: CurrencySettings | null;
+  dateTimeSettings?: DateTimeSettings | null;
 }
 
 /**

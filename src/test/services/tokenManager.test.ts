@@ -1,7 +1,7 @@
 /**
  * TokenManagerService tests.
  *
- * This decides when a user is silently kept signed in, when they are warned,
+ * This decides when a user is silently kept signed in
  * and when they are thrown out. Two failures matter: throwing out someone who
  * is actively typing, and leaving a session alive after the token has expired.
  * The activity listeners must also be removed on stop — a monitor that keeps
@@ -54,6 +54,9 @@ afterEach(() => {
 });
 
 describe('startMonitoring', () => {
+  // With nothing to renew it, an expired token is reported at once.
+  beforeEach(() => { getRefreshToken.mockReturnValue(null); });
+
   it('checks immediately rather than waiting a full interval', () => {
     tokenExpiringIn(-1000);
     const onExpired = vi.fn();
@@ -111,7 +114,30 @@ describe('startMonitoring', () => {
 });
 
 describe('expiry handling', () => {
-  it('signs the user out once the token has expired', () => {
+  it('renews an expired token for an idle session instead of signing out', async () => {
+    tokenExpiringIn(-1);
+    const onExpired = vi.fn();
+
+    manager.startMonitoring(onExpired);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(refreshAccessToken).toHaveBeenCalled();
+    expect(onExpired).not.toHaveBeenCalled();
+  });
+
+  it('signs the user out when the renewal is refused', async () => {
+    tokenExpiringIn(-1);
+    refreshAccessToken.mockResolvedValue(false);
+    const onExpired = vi.fn();
+
+    manager.startMonitoring(onExpired);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(onExpired).toHaveBeenCalledTimes(1);
+  });
+
+  it('signs the user out once the token has expired with nothing to renew it', () => {
+    getRefreshToken.mockReturnValue(null);
     tokenExpiringIn(-1);
     const onExpired = vi.fn();
 
@@ -120,105 +146,24 @@ describe('expiry handling', () => {
     expect(onExpired).toHaveBeenCalledTimes(1);
   });
 
+  it('renews an active session shortly before it expires', () => {
+    tokenExpiringIn(3 * MINUTE);
+
+    manager.startMonitoring(vi.fn());
+
+    expect(refreshAccessToken).toHaveBeenCalled();
+  });
+
   it('leaves a healthy session alone', () => {
     tokenExpiringIn(60 * MINUTE);
     const onExpired = vi.fn();
-    const onWarning = vi.fn();
 
-    manager.startMonitoring(onExpired, onWarning);
+    manager.startMonitoring(onExpired);
 
     expect(onExpired).not.toHaveBeenCalled();
-    expect(onWarning).not.toHaveBeenCalled();
+    expect(refreshAccessToken).not.toHaveBeenCalled();
   });
 
-  /**
-   * Starts monitoring on a healthy token, then lets the user go idle. Monitoring
-   * resets the activity clock on start, so idleness can only accrue afterwards.
-   */
-  const monitorThenIdle = (onWarning: () => void, onDismissed?: () => void) => {
-    tokenExpiringIn(60 * MINUTE);
-    manager.startMonitoring(vi.fn(), onWarning, onDismissed);
-    vi.advanceTimersByTime(3 * MINUTE);
-  };
-
-  it('warns an idle user before the token expires', () => {
-    const onWarning = vi.fn();
-    monitorThenIdle(onWarning);
-
-    // Expires four minutes from now; the check runs a minute later, so the
-    // warning should quote the three minutes that are actually left.
-    tokenExpiringIn(4 * MINUTE);
-    vi.advanceTimersByTime(MINUTE);
-
-    expect(onWarning).toHaveBeenCalledWith(3);
-  });
-
-  it('warns only once while the token stays in the warning window', () => {
-    const onWarning = vi.fn();
-    monitorThenIdle(onWarning);
-
-    tokenExpiringIn(4 * MINUTE);
-    vi.advanceTimersByTime(MINUTE);
-    tokenExpiringIn(3 * MINUTE);
-    vi.advanceTimersByTime(MINUTE);
-
-    expect(onWarning).toHaveBeenCalledTimes(1);
-  });
-
-  it('treats a freshly started session as active, so it never warns on load', () => {
-    // startMonitoring resets the activity clock; warning someone the instant
-    // they open the app would be wrong.
-    const onWarning = vi.fn();
-    tokenExpiringIn(3 * MINUTE);
-
-    manager.startMonitoring(vi.fn(), onWarning);
-
-    expect(onWarning).not.toHaveBeenCalled();
-    expect(refreshAccessToken).toHaveBeenCalled();
-  });
-
-  it('refreshes silently instead of warning an active user', () => {
-    // Interrupting someone mid-edit with a session dialog is the failure here.
-    tokenExpiringIn(3 * MINUTE);
-    const onWarning = vi.fn();
-
-    manager.registerActivity();
-    manager.startMonitoring(vi.fn(), onWarning);
-
-    expect(onWarning).not.toHaveBeenCalled();
-    expect(refreshAccessToken).toHaveBeenCalled();
-  });
-
-  it('can warn again after the token leaves and re-enters the warning window', () => {
-    // Otherwise a renewed session that later expires would go out silently.
-    const onWarning = vi.fn();
-    monitorThenIdle(onWarning);
-
-    tokenExpiringIn(3 * MINUTE);
-    vi.advanceTimersByTime(MINUTE);
-    expect(onWarning).toHaveBeenCalledTimes(1);
-
-    tokenExpiringIn(60 * MINUTE);
-    vi.advanceTimersByTime(MINUTE);
-
-    tokenExpiringIn(3 * MINUTE);
-    vi.advanceTimersByTime(MINUTE);
-
-    expect(onWarning).toHaveBeenCalledTimes(2);
-  });
-
-  it('dismisses the warning after an activity-driven refresh', async () => {
-    const onDismissed = vi.fn();
-    monitorThenIdle(vi.fn(), onDismissed);
-
-    tokenExpiringIn(3 * MINUTE);
-    vi.advanceTimersByTime(MINUTE);
-
-    manager.registerActivity();
-    await vi.advanceTimersByTimeAsync(1000);
-
-    expect(onDismissed).toHaveBeenCalled();
-  });
 });
 
 describe('stopMonitoring', () => {

@@ -3,7 +3,7 @@ import React, { useState } from 'react';
 import { ArrowLeft, Download, TrendingUp, TrendingDown, Save, Calendar } from 'lucide-react';
 import { themeClasses, getButtonClasses } from '@/utils/themeUtils.util';
 import { StatCard, StatCardGrid } from '@/components/ui/StatCard';
-import { formatDateRangeSync } from '@/utils/formatting';
+import { formatDateRangeSync, formatDateSync } from '@/utils/formatting';
 import { FormattedCurrency } from '@/components/ui/FormattedCurrency';
 import { useCurrency } from '@/hooks/useCurrency.hook';
 import { useFiscalSettings } from '@/hooks/useFiscalSettings.hook';
@@ -13,7 +13,7 @@ import { type ProfitLossReportProps, type ProfitLossReportData, type ReportDateR
 import { useGeneratedReport } from '@/hooks/useGeneratedReport.hook';
 import { LoadError } from '@/components/ui/LoadError.cpt';
 
-export const ProfitLossReport: React.FC<ProfitLossReportProps> = ({ onBack, onSave }) => {
+export const ProfitLossReport: React.FC<ProfitLossReportProps> = ({ onBack, onSave, saved }) => {
   const { fiscalYearStartMonth, accountingMethod: defaultMethod } = useFiscalSettings();
   const [accountingMethod, setAccountingMethod] = useState<AccountingMethod>(defaultMethod);
   const [prevDefaultMethod, setPrevDefaultMethod] = useState(defaultMethod);
@@ -23,6 +23,9 @@ export const ProfitLossReport: React.FC<ProfitLossReportProps> = ({ onBack, onSa
   }
   const [breakdownPeriod, setBreakdownPeriod] = useState<BreakdownPeriod>('quarterly');
   const [dateRange, setDateRange] = useState<ReportDateRange>(() => {
+    if (saved) {
+      return { start: saved.date_range_start, end: saved.date_range_end, preset: 'custom' };
+    }
     const range = getDateRangeForPeriod('this_month', fiscalYearStartMonth, new Date());
     return {
       start: toCalendarDay(range.start),
@@ -40,7 +43,7 @@ export const ProfitLossReport: React.FC<ProfitLossReportProps> = ({ onBack, onSa
     preset: dateRange.preset,
     breakdownPeriod,
     fiscalYearStartMonth
-  });
+  }, saved?.data as ProfitLossReportData | undefined);
 
   const handleDatePresetChange = (preset: DateRangePeriod): void => {
     if (preset === 'custom') {
@@ -94,17 +97,19 @@ export const ProfitLossReport: React.FC<ProfitLossReportProps> = ({ onBack, onSa
             </button>
             <div>
               <h1 className={themeClasses.pageTitle}>Profit & Loss Report</h1>
-              <p className={themeClasses.pageSubtitle}>{getFormattedDateRange()}</p>
+              <p className={themeClasses.pageSubtitle}>{getFormattedDateRange()}{saved && ` · saved ${formatDateSync(saved.created_at)}`}</p>
             </div>
           </div>
           <div className="flex space-x-3 print:hidden">
-            <button
-              onClick={handleSave}
-              className={getButtonClasses('primary')}
-            >
-              <Save className={themeClasses.iconButton} />
-              Save Report
-            </button>
+            {!saved && (
+              <button
+                onClick={handleSave}
+                className={getButtonClasses('primary')}
+              >
+                <Save className={themeClasses.iconButton} />
+                Save Report
+              </button>
+            )}
             <button onClick={() => window.print()} className={getButtonClasses('secondary')}>
               <Download className={themeClasses.iconButton} />
               Export PDF
@@ -113,84 +118,86 @@ export const ProfitLossReport: React.FC<ProfitLossReportProps> = ({ onBack, onSa
         </div>
 
         {/* Date Range Selector */}
-        <div className={`${themeClasses.card} print:hidden`}>
-          <h3 className={`${themeClasses.cardTitle} mb-4 flex items-center`}>
-            <Calendar className={`${themeClasses.iconSmall} mr-2`} />
-            Report Configuration
-          </h3>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
-            <div>
-              <label className={`block text-sm font-medium ${themeClasses.bodyText} mb-2`}>
-                Quick Select
-              </label>
-              <select
-                className={`w-full ${themeClasses.select}`}
-                value={dateRange.preset}
-                onChange={(e) => handleDatePresetChange(e.target.value as DateRangePeriod)}
-              >
-                {dateRangeFilterOptions.map(option => (
-                  <option key={option.value} value={option.value}>{formatDateRangeLabel(option.value, fiscalYearStartMonth, new Date())}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className={`block text-sm font-medium ${themeClasses.bodyText} mb-2`}>
-                Start Date
-              </label>
-              <input
-                type="date"
-                className={themeClasses.dateInput}
-                value={dateRange.start}
-                onChange={(e) => setDateRange({ ...dateRange, start: e.target.value, preset: 'custom' })}
-              />
-            </div>
-            <div>
-              <label className={`block text-sm font-medium ${themeClasses.bodyText} mb-2`}>
-                End Date
-              </label>
-              <input
-                type="date"
-                className={themeClasses.dateInput}
-                value={dateRange.end}
-                onChange={(e) => setDateRange({ ...dateRange, end: e.target.value, preset: 'custom' })}
-              />
-            </div>
-            <div>
-              <label className={`block text-sm font-medium ${themeClasses.bodyText} mb-2`}>
-                Accounting Method
-              </label>
-              <select
-                className={`w-full ${themeClasses.select}`}
-                value={accountingMethod}
-                onChange={(e) => setAccountingMethod(e.target.value as 'cash' | 'accrual')}
-              >
-                <option value="accrual">Accrual (All Invoices)</option>
-                <option value="cash">Cash (Paid Only)</option>
-              </select>
-              <p className={`text-xs ${themeClasses.mutedText} mt-1`}>
-                {accountingMethod === 'accrual'
-                  ? 'Includes all invoices as revenue'
-                  : 'Only counts paid invoices as revenue'}
-              </p>
-            </div>
-            <div>
-              <label className={`block text-sm font-medium ${themeClasses.bodyText} mb-2`}>
-                Breakdown View
-              </label>
-              <select
-                className={`w-full ${themeClasses.select}`}
-                value={breakdownPeriod}
-                onChange={(e) => setBreakdownPeriod(e.target.value as 'monthly' | 'quarterly')}
-              >
-                <option value="quarterly">Quarterly</option>
-                <option value="monthly">Monthly</option>
-              </select>
-              <p className={`text-xs ${themeClasses.mutedText} mt-1`}>
-                Show breakdown by period for multi-month ranges
-              </p>
+        {!saved && (
+          <div className={`${themeClasses.card} print:hidden`}>
+            <h3 className={`${themeClasses.cardTitle} mb-4 flex items-center`}>
+              <Calendar className={`${themeClasses.iconSmall} mr-2`} />
+              Report Configuration
+            </h3>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+              <div>
+                <label className={`block text-sm font-medium ${themeClasses.bodyText} mb-2`}>
+                  Quick Select
+                </label>
+                <select
+                  className={`w-full ${themeClasses.select}`}
+                  value={dateRange.preset}
+                  onChange={(e) => handleDatePresetChange(e.target.value as DateRangePeriod)}
+                >
+                  {dateRangeFilterOptions.map(option => (
+                    <option key={option.value} value={option.value}>{formatDateRangeLabel(option.value, fiscalYearStartMonth, new Date())}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className={`block text-sm font-medium ${themeClasses.bodyText} mb-2`}>
+                  Start Date
+                </label>
+                <input
+                  type="date"
+                  className={themeClasses.dateInput}
+                  value={dateRange.start}
+                  onChange={(e) => setDateRange({ ...dateRange, start: e.target.value, preset: 'custom' })}
+                />
+              </div>
+              <div>
+                <label className={`block text-sm font-medium ${themeClasses.bodyText} mb-2`}>
+                  End Date
+                </label>
+                <input
+                  type="date"
+                  className={themeClasses.dateInput}
+                  value={dateRange.end}
+                  onChange={(e) => setDateRange({ ...dateRange, end: e.target.value, preset: 'custom' })}
+                />
+              </div>
+              <div>
+                <label className={`block text-sm font-medium ${themeClasses.bodyText} mb-2`}>
+                  Accounting Method
+                </label>
+                <select
+                  className={`w-full ${themeClasses.select}`}
+                  value={accountingMethod}
+                  onChange={(e) => setAccountingMethod(e.target.value as 'cash' | 'accrual')}
+                >
+                  <option value="accrual">Accrual (All Invoices)</option>
+                  <option value="cash">Cash (Paid Only)</option>
+                </select>
+                <p className={`text-xs ${themeClasses.mutedText} mt-1`}>
+                  {accountingMethod === 'accrual'
+                    ? 'Includes all invoices as revenue'
+                    : 'Only counts paid invoices as revenue'}
+                </p>
+              </div>
+              <div>
+                <label className={`block text-sm font-medium ${themeClasses.bodyText} mb-2`}>
+                  Breakdown View
+                </label>
+                <select
+                  className={`w-full ${themeClasses.select}`}
+                  value={breakdownPeriod}
+                  onChange={(e) => setBreakdownPeriod(e.target.value as 'monthly' | 'quarterly')}
+                >
+                  <option value="quarterly">Quarterly</option>
+                  <option value="monthly">Monthly</option>
+                </select>
+                <p className={`text-xs ${themeClasses.mutedText} mt-1`}>
+                  Show breakdown by period for multi-month ranges
+                </p>
+              </div>
             </div>
           </div>
-        </div>
+        )}
 
         {failed && <LoadError title="Profit & Loss Report" what="this report" />}
         {reportData && (

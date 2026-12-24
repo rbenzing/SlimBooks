@@ -34,6 +34,19 @@ year. `pending` is for money promised but not yet in your hands.
 The profit & loss report treats cash and accrual differently, so this
 distinction shows up in your numbers — see [reports](reports.md).
 
+## Refunds
+
+Use **Refund** on a received payment, enter how much went back and the day. The
+payment stays in the year it arrived, the refund counts in the year you paid it,
+and the invoice shows the balance owed again. Refunding part of a payment splits
+it in two.
+
+## What is refused
+
+- More than an invoice still owes. Record any extra as a separate payment.
+- A payment on a cancelled invoice.
+- Anything that would change a figure in [closed books](reports.md#closing-a-year).
+
 ## Bulk actions
 
 - **Import/Export** — CSV, for a bank export

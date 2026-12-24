@@ -482,26 +482,7 @@ export class StripeService {
       const amount = Number(receipt.amount);
       const taken = Math.min(amount, owed);
 
-      if (taken >= amount - MONEY_TOLERANCE) {
-        await paymentService.updatePayment(
-          receipt.id,
-          { status: 'refunded', refunded_date: today, reference, description },
-          quietly
-        );
-      } else {
-        await paymentService.updatePayment(receipt.id, { amount: toCents(amount - taken) }, quietly);
-        await paymentService.createPayment({
-          date: receipt.date,
-          client_name: receipt.client_name,
-          ...(receipt.invoice_id && { invoice_id: receipt.invoice_id }),
-          amount: taken,
-          method: 'stripe',
-          status: 'refunded',
-          refunded_date: today,
-          reference,
-          description
-        }, quietly);
-      }
+      await paymentService.refundPayment(receipt.id, { amount: taken, date: today, reference, description }, quietly);
 
       owed = toCents(owed - taken);
       invoiceId = receipt.invoice_id ?? invoiceId;

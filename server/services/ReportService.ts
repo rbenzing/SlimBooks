@@ -3,7 +3,7 @@
 
 import { databaseService } from '../core/DatabaseService.js';
 import { buildPeriodBuckets, periodKeyFor } from '../utils/reportPeriods.util.js';
-import { isBillable, revenueOf } from '../utils/invoiceRules.util.js';
+import { BILLABLE_STATUSES, isBillable, revenueOf } from '../utils/invoiceRules.util.js';
 import { utcDayEnd, utcDayStart, utcNow } from '../utils/utcTime.util.js';
 import { buildTaxYear, toCents, type IncomeEntry, type TaxExpense } from '../utils/taxYear.util.js';
 import { isProfitCost } from '../shared/scheduleC.util.js';
@@ -125,8 +125,34 @@ const cashEntries = async (startDate: string, endDate: string): Promise<IncomeEn
 
   return [
     ...receipts.map(earned),
-    ...refunds.map(earned).map(entry => ({ ...entry, amount: -entry.amount, received: -entry.received })),
+    ...refunds.map(paidBack),
     ...unrecorded.map(invoice => billedEntry(invoice, invoice.date))
+  ];
+};
+
+const paidBack = (row: PaymentRow): IncomeEntry => {
+  const entry = earned(row);
+  return { ...entry, amount: -entry.amount, received: -entry.received };
+};
+
+/**
+ * Sales by the day they were billed, less what was paid back on them since. A
+ * refund on an invoice later cancelled is left out: the sale is already gone.
+ */
+const accrualEntries = async (startDate: string, endDate: string): Promise<IncomeEntry[]> => {
+  const [sales, refunds] = await Promise.all([
+    billedInvoices(startDate, endDate),
+    databaseService.getMany<PaymentRow>(`
+      ${PAYMENT_ROWS}, p.refunded_date as date ${FROM_PAYMENTS}
+      WHERE p.status = 'refunded' AND p.deleted_at IS NULL
+      AND p.refunded_date >= ? AND p.refunded_date <= ?
+      AND i.status IN (${BILLABLE_STATUSES.map(() => '?').join(', ')})
+    `, [startDate, endDate, ...BILLABLE_STATUSES])
+  ]);
+
+  return [
+    ...sales.map(invoice => billedEntry(invoice, invoice.issue_date)),
+    ...refunds.map(paidBack)
   ];
 };
 
@@ -392,7 +418,7 @@ export class ReportService {
 
     const entries: RevenueEntry[] = accountingMethod === 'cash'
       ? await cashEntries(startDate, endDate)
-      : invoices.map(inv => ({ date: inv.issue_date, amount: revenueOf(inv) }));
+      : await accrualEntries(startDate, endDate);
 
     const recognizedRevenue = toCents(entries.reduce((sum, entry) => sum + entry.amount, 0));
 
@@ -475,7 +501,7 @@ export class ReportService {
 
     const entries = accountingMethod === 'cash'
       ? await cashEntries(startDate, endDate)
-      : (await billedInvoices(startDate, endDate)).map(invoice => billedEntry(invoice, invoice.issue_date));
+      : await accrualEntries(startDate, endDate);
 
     const expenses = await databaseService.getMany<TaxExpense>(`
       SELECT e.*, (SELECT COUNT(*) FROM expense_receipts r WHERE r.expense_id = e.id) as receipt_count

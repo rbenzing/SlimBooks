@@ -85,6 +85,7 @@ export interface PaymentsListProps {
   onEditPayment: (payment: Payment) => void;
   onDeletePayment: (id: number) => void;
   onViewPayment: (payment: Payment) => void;
+  onRefundPayment?: (payment: Payment) => void;
   onBulkDelete?: (ids: number[]) => void;
   onBulkChangeStatus?: (ids: number[], status: string) => void;
   onBulkChangeMethod?: (ids: number[], method: string) => void;

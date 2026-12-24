@@ -28,7 +28,7 @@ const METHOD_NOTES: Record<AccountingMethod, string[]> = {
   ],
   accrual: [
     'Income is every sent, overdue or paid invoice, counted on its issue date. Payments without an invoice are not counted.',
-    'Refunds are not deducted: cancel or correct the invoice if the sale was undone.',
+    'A refund is deducted on the day it was paid back. Cancelling the invoice instead takes the sale out of the year it was issued.',
     'An expense is counted on its date, so date each one the day you owed it.'
   ]
 };

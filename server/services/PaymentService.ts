@@ -6,6 +6,7 @@ import { type Payment, type ServiceOptions, type PaymentStatus, type PaymentMeth
 import { isCalendarDay, utcCalendarDay, utcNow } from '../utils/utcTime.util.js';
 import { assertPayable, settleInvoice } from './invoiceSettlement.util.js';
 import { toCents } from '../utils/taxYear.util.js';
+import { MONEY_TOLERANCE } from '../utils/invoiceRules.util.js';
 import { assertOpen, paymentFigures, unrecordedFigures } from './closedBooks.util.js';
 import { stripeService } from './StripeService.js';
 
@@ -346,6 +347,69 @@ export class PaymentService {
         result: success ? 1 : 0,
         invoiceIds: moneyMoved ? [existingPayment.invoice_id, invoiceId] : []
       };
+    }, retireLinks);
+  }
+
+  /**
+   * Record money returned to the client, all of a payment or part of it.
+   *
+   * The receipt stays on the day it arrived and the refund counts on the day it
+   * left, so a part splits the payment and both amounts stay in the books.
+   */
+  async refundPayment(
+    id: number,
+    refund: { amount: number; date: string; reference?: string; description?: string },
+    { retireLinks = true }: { retireLinks?: boolean } = {}
+  ): Promise<number> {
+    const payment = await this.getPaymentById(id);
+    if (!payment) {
+      throw new Error('Payment not found');
+    }
+    if (payment.status !== 'received') {
+      throw new Error('Only a received payment can be refunded');
+    }
+
+    const held = Number(payment.amount);
+    const amount = typeof refund.amount === 'number' ? toCents(refund.amount) : 0;
+    if (amount <= 0 || amount > held + MONEY_TOLERANCE) {
+      throw new Error(`Refund an amount between 0.01 and ${held.toFixed(2)}`);
+    }
+    if (typeof refund.date !== 'string') {
+      throw new Error('A refund date is required');
+    }
+    this.assertRefundDate(refund.date, payment.date);
+
+    const marked = {
+      status: 'refunded' as const,
+      refunded_date: refund.date,
+      ...(refund.reference && { reference: refund.reference }),
+      ...(refund.description && { description: refund.description })
+    };
+    const kept = toCents(held - amount);
+
+    return this.settling(async () => {
+      await assertOpen(paymentFigures(payment), [
+        ...(kept > MONEY_TOLERANCE ? paymentFigures({ ...payment, amount: kept }) : []),
+        ...paymentFigures({ ...payment, ...marked, amount: held - Math.max(kept, 0) })
+      ]);
+
+      if (kept <= MONEY_TOLERANCE) {
+        await databaseService.updateRecord('payments', id, marked);
+      } else {
+        await databaseService.updateRecord('payments', id, { amount: kept });
+        const now = utcNow();
+        await databaseService.executeQuery(`
+          INSERT INTO payments (
+            id, date, client_name, invoice_id, amount, method, reference,
+            description, status, refunded_date, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `, [
+          await databaseService.getNextSequence('payments'), payment.date, payment.client_name,
+          payment.invoice_id ?? null, amount, payment.method, refund.reference ?? payment.reference ?? null,
+          refund.description ?? payment.description ?? '', 'refunded', refund.date, now, now
+        ]);
+      }
+      return { result: 1, invoiceIds: [payment.invoice_id] };
     }, retireLinks);
   }
 

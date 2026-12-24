@@ -70,6 +70,7 @@ export {
   getAllPayments,
   getPaymentById,
   createPayment,
+  refundPayment,
   updatePayment,
   deletePayment,
   bulkDeletePayments,

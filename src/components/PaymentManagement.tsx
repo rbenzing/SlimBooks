@@ -12,8 +12,10 @@ import {
   Eye, 
   Edit, 
   Trash2,
+  Undo2,
   FileSpreadsheet 
 } from 'lucide-react';
+import { RefundDialog } from './payments/RefundDialog.cpt';
 import { PaymentsList } from './payments/PaymentsList';
 import { PaymentForm } from './payments/PaymentForm';
 import { PaymentViewModal } from './payments/PaymentViewModal';
@@ -158,6 +160,8 @@ export const PaymentManagement: React.FC = () => {
     updateUiState({ isViewModalOpen: true });
   };
 
+  const [refunding, setRefunding] = useState<Payment | null>(null);
+
   const handleSavePayment = async (paymentData: Omit<Payment, 'id' | 'created_at' | 'updated_at'>) => {
     try {
       const url = activeItem.editing ? `/api/payments/${activeItem.editing.id}` : '/api/payments';
@@ -181,8 +185,8 @@ export const PaymentManagement: React.FC = () => {
       } else {
         throw new Error(data.message || 'Failed to save payment');
       }
-    } catch {
-      toast.error('Failed to save payment');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to save payment');
     }
   };
 
@@ -200,8 +204,8 @@ export const PaymentManagement: React.FC = () => {
       } else {
         throw new Error(data.message || 'Failed to delete payment');
       }
-    } catch {
-      toast.error('Failed to delete payment');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to delete payment');
     }
   };
 
@@ -223,8 +227,8 @@ export const PaymentManagement: React.FC = () => {
       } else {
         throw new Error(data.message || 'Failed to delete payments');
       }
-    } catch {
-      toast.error('Failed to delete payments');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to delete payments');
     }
   };
 
@@ -243,8 +247,8 @@ export const PaymentManagement: React.FC = () => {
       await Promise.all(updatePromises);
       toast.success(`${paymentIds.length} payments updated to "${status}"`);
       await loadPayments();
-    } catch {
-      toast.error('Failed to update payment status');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to update payment status');
     }
   };
 
@@ -263,8 +267,8 @@ export const PaymentManagement: React.FC = () => {
       await Promise.all(updatePromises);
       toast.success(`${paymentIds.length} payments updated to "${method}"`);
       await loadPayments();
-    } catch {
-      toast.error('Failed to update payment method');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to update payment method');
     }
   };
 
@@ -297,6 +301,15 @@ export const PaymentManagement: React.FC = () => {
               >
                 <Edit className="h-4 w-4" />
               </button>
+              {payment.status === 'received' && (
+                <button
+                  onClick={() => setRefunding(payment)}
+                  className="p-1 text-muted-foreground hover:text-orange-600"
+                  title="Refund payment"
+                >
+                  <Undo2 className="h-4 w-4" />
+                </button>
+              )}
               <button
                 onClick={() => handleDeletePayment(payment.id)}
                 className="p-1 text-muted-foreground hover:text-red-600"
@@ -510,6 +523,7 @@ export const PaymentManagement: React.FC = () => {
             onEditPayment={handleEditPayment}
             onDeletePayment={handleDeletePayment}
             onViewPayment={handleViewPayment}
+            onRefundPayment={setRefunding}
             onBulkDelete={handleBulkDelete}
             onBulkChangeStatus={handleBulkChangeStatus}
             onBulkChangeMethod={handleBulkChangeMethod}
@@ -550,6 +564,17 @@ export const PaymentManagement: React.FC = () => {
               </p>
             </div>
           </div>
+        )}
+
+        {refunding && (
+          <RefundDialog
+            payment={refunding}
+            onClose={() => setRefunding(null)}
+            onRefunded={() => {
+              setRefunding(null);
+              void loadPayments();
+            }}
+          />
         )}
 
         {/* Payment View Modal */}

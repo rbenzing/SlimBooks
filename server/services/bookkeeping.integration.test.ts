@@ -827,6 +827,83 @@ describe.each(backends)('bookkeeping on %s', backend => {
     });
   });
 
+  describe('refunding part of a payment', () => {
+    const sale = async () => {
+      const id = await bill({ amount: 1000, tax_amount: 0, total_amount: 1000, issue_date: '2025-03-01' });
+      await money(id, 1000, { date: '2025-03-05' });
+      return { id, payment: (await paymentService.getPaymentsByInvoiceId(id))[0]!.id };
+    };
+    const refund = (payment: number, amount: number, date = '2026-02-01') =>
+      call('POST', `/api/payments/${payment}/refund`, { amount, date });
+    const revenue = async (year: number, method: 'cash' | 'accrual') =>
+      (await reportService.generateProfitLossData(`${year}-01-01`, `${year}-12-31`, 1, method)).revenue.total;
+
+    it('leaves the year it arrived in alone, and takes it out of the year it went back', async () => {
+      const { id, payment } = await sale();
+      await settingsService.saveSetting('company_settings', { booksClosedThrough: '2025-12-31' }, 'company');
+
+      expect((await refund(payment, 200)).status).toBe(200);
+
+      expect(await revenue(2025, 'cash')).toBe(1000);
+      expect(await revenue(2026, 'cash')).toBe(-200);
+      expect(await paid(id)).toBe(800);
+      expect((await invoiceService.getInvoiceById(id))!.status).not.toBe('paid');
+    });
+
+    it('is deducted on the accrual basis in the year it was paid back', async () => {
+      const { payment } = await sale();
+
+      await refund(payment, 200);
+
+      expect(await revenue(2025, 'accrual')).toBe(1000);
+      expect(await revenue(2026, 'accrual')).toBe(-200);
+      const tax = (await call('POST', '/api/reports/generate/tax-year', { year: 2026, accountingMethod: 'accrual' }))
+        .body.data as TaxYearReportData;
+      expect(tax.income).toMatchObject({ grossReceipts: 0, returns: 200 });
+    });
+
+    // Cancelling takes the sale itself out, so deducting the refund too would count it twice.
+    it('is not deducted again once the invoice is cancelled', async () => {
+      const { id, payment } = await sale();
+      await refund(payment, 1000);
+
+      await call('PATCH', `/api/invoices/${id}/status`, { status: 'cancelled' });
+
+      expect(await revenue(2025, 'accrual')).toBe(0);
+      expect(await revenue(2026, 'accrual')).toBe(0);
+    });
+
+    it.each([
+      ['more than was received', 1000.01, '2026-02-01'],
+      ['nothing', 0, '2026-02-01'],
+      ['a day before the money arrived', 200, '2025-03-04']
+    ])('refuses %s', async (_name, amount, date) => {
+      const { payment } = await sale();
+
+      expect((await refund(payment, amount, date)).status).toBe(400);
+      expect(await count('payments')).toBe(1);
+    });
+
+    it('refuses a refund dated inside closed books', async () => {
+      const { payment } = await sale();
+      await settingsService.saveSetting('company_settings', { booksClosedThrough: '2025-12-31' }, 'company');
+
+      expect((await refund(payment, 200, '2025-12-01')).status).toBe(400);
+    });
+
+    it('records what the payment said before', async () => {
+      const { payment } = await sale();
+
+      await refund(payment, 200);
+
+      await vi.waitFor(async () => {
+        const [row] = await auditService.list();
+        expect(row!.action).toBe('payment.update');
+        expect(JSON.parse(row!.details!)).toMatchObject({ before: [{ amount: 1000 }] });
+      });
+    });
+  });
+
   describe('tax year', () => {
     const summary = async (accountingMethod: 'cash' | 'accrual', year = 2026) => {
       const reply = await call('POST', '/api/reports/generate/tax-year', { year, accountingMethod });

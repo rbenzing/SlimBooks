@@ -34,6 +34,7 @@ import { createUploadsRoute } from './routes/uploadsRoute.js';
 
 import type { Runtime } from './runtime/types.js';
 import { createRuntimeScheduler } from './runtime/index.js';
+import { LocalDiskStorage } from './runtime/storage.js';
 
 /**
  * Create and configure Express application
@@ -136,6 +137,11 @@ export const startServer = async (runtime: Runtime) => {
 
   console.log(`🚀 Slimbooks listening (${runtime.listener.tls} TLS)`);
 
+  if (runtime.listener.tls === 'self' && runtime.urls.publicUrl.startsWith('https:')) {
+    const { pdfService } = await import('./services/PdfService.js');
+    pdfService.renderLocally(runtime.urls.publicUrl, Number(runtime.listener.target));
+  }
+
   // Two handles on the same database, deliberately. `rawSqliteHandle` gives the
   // better-sqlite3 object shutdown needs for `pragma` and `close` — null under
   // any other driver — while `activeDatabase` gives the IDatabase wrapper the
@@ -193,7 +199,8 @@ export const startServer = async (runtime: Runtime) => {
           directory: config.directory,
           retentionDays: config.retention,
           hour,
-          minute
+          minute,
+          ...(runtime.storage instanceof LocalDiskStorage && { uploadsDir: runtime.paths.uploadsDir })
         };
 
         if (!(await backupService.isDue(settings))) return;

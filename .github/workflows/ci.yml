@@ -164,6 +164,44 @@ jobs:
       - name: Smoke test the image
         run: docker run --rm -v "$PWD/scripts:/smoke:ro" slimbooks:ci node /smoke/smokeImage.cjs
 
+  compose:
+    name: Docker Compose
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      # As the README says to, scripts run directly: they must be executable.
+      - name: Create the secrets and certificate
+        run: |
+          ./scripts/generate-secrets.sh
+          ./scripts/generate-certificates.sh
+
+      # The runner happens to be UID 1001, the container's default. Most people
+      # are not, so run as someone else and give them the certificate.
+      - name: Run as another account
+        run: |
+          sed -i 's/^DOCKER_UID=.*/DOCKER_UID=1000/; s/^DOCKER_GID=.*/DOCKER_GID=1000/' .env
+          grep -q '^DOCKER_UID=1000$' .env
+          sudo chown -R 1000:1000 certs
+
+      # Under compose's own user, read-only filesystem and volumes.
+      - name: Save an invoice and render it to PDF
+        run: >
+          docker compose run --rm --build -v "$PWD/scripts:/smoke:ro"
+          -e NODE_TLS_REJECT_UNAUTHORIZED=0 slimbooks node /smoke/smokeImage.cjs
+
+      - name: Start the service and wait until it is healthy
+        run: docker compose up -d --wait --wait-timeout 180 slimbooks
+
+      - name: Check the books belong to the configured user
+        run: test "$(sudo stat -c %u data/slimbooks.db)" = 1000
+
+      - name: Show the logs
+        if: always()
+        run: docker compose logs
+
   audit:
     name: Dependency advisories
     runs-on: ubuntu-latest

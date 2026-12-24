@@ -97,6 +97,7 @@ committed file names a specific database container.
 | `DOCKER_DB_HOST` | `host.docker.internal` | Use the container name instead if you attach the database to `slimbooks_default` |
 | `DOCKER_DB_PORT` | `3306` | The port as seen from the container — a published host port, or 3306 over a shared network |
 | `DOCKER_CLIENT_URL` | `https://localhost:8080` | Overrides `CLIENT_URL` for the container, which must match the scheme `TLS_MODE` produces |
+| `DOCKER_UID`, `DOCKER_GID` | `1001` | The user the container runs as, which owns `./data` and `./uploads`. Set by `generate-secrets.sh` on Linux |
 
 Ignored entirely under `DB_DRIVER=sqlite`.
 

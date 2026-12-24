@@ -13,7 +13,8 @@
 // is the one already documented (`npm run db:import`), rather than a second one
 // that only applies to automatic backups.
 
-import { mkdir, readdir, writeFile, rename, unlink, stat } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { cp, mkdir, readdir, writeFile, rename, unlink, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { exportDatabase } from '../database/transfer.util.js';
 import type { IDatabase } from '../types/database.types.js';
@@ -48,6 +49,8 @@ export interface BackupSettings {
   /** Local time of day to run at, from BACKUP_SCHEDULE. */
   hour: number;
   minute: number;
+  /** Uploaded files kept on disk. Database storage is already in the dump. */
+  uploadsDir?: string;
 }
 
 export interface BackupResult {
@@ -110,6 +113,11 @@ export class BackupService {
 
   private async write(db: IDatabase, settings: BackupSettings, at: Date): Promise<BackupResult> {
     await mkdir(settings.directory, { recursive: true });
+
+    // Before the dump, so a backup that cannot bring the files is not counted.
+    if (settings.uploadsDir && existsSync(settings.uploadsDir)) {
+      await cp(settings.uploadsDir, join(settings.directory, 'uploads'), { recursive: true });
+    }
 
     // Receipt files sit beside the dumps and are shared by all of them; pruning
     // only removes dumps.

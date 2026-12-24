@@ -176,8 +176,12 @@ database  mysql slimbooks@host.docker.internal:3308/slimbooks
 
 ### Permission denied on data or uploads
 
-The container runs as UID 1001 with a read-only root filesystem. `./data` and
-`./uploads` must be writable by that UID.
+The container runs as `DOCKER_UID` from `.env` (1001 when unset) with a
+read-only root filesystem. The `permissions` service hands `./data` and
+`./uploads` to that user at each start; `docker compose logs permissions` shows
+why if it could not.
+
+For `certs/server.key`, run `chmod 700 certs && chmod 644 certs/server.*`.
 
 ## Authentication
 

@@ -78,6 +78,23 @@ export class PdfService {
 
   private starting: Promise<void> | null = null;
 
+  /** Set where this process serves the public address over its own TLS. */
+  private local: { host: string; port: number } | null = null;
+
+  /**
+   * Have the renderer reach the public address on this process's own port.
+   *
+   * In a container the published port is not one the process listens on, so
+   * loading the public URL from inside it finds nothing. The URL is unchanged,
+   * so the page keeps its origin. Pass null to stop.
+   */
+  renderLocally(publicUrl: string | null, port = 0): void {
+    this.local = publicUrl === null ? null : {
+      host: `${new URL(publicUrl).hostname}:${new URL(publicUrl).port || 443}`,
+      port
+    };
+  }
+
   /**
    * Initialize the PDF service with a browser instance
    */
@@ -101,7 +118,10 @@ export class PdfService {
 
       this.browser = await puppeteer.launch({
         headless: true,
+        // Its own certificate is often self-signed, or names the public host.
+        ...(this.local && { acceptInsecureCerts: true }),
         args: [
+          ...(this.local ? [`--host-resolver-rules=MAP ${this.local.host} 127.0.0.1:${this.local.port}`] : []),
           '--no-sandbox',
           '--disable-setuid-sandbox',
           '--disable-dev-shm-usage',

@@ -91,6 +91,32 @@ admin authentication.
 
 ---
 
+## Installing from a release
+
+Each [release](https://github.com/rbenzing/SlimBooks/releases) carries a built
+tarball. It needs Node.js 24 and no checkout.
+
+```bash
+gh attestation verify slimbooks-X.Y.Z.tar.gz --repo rbenzing/SlimBooks   # optional
+mkdir slimbooks && tar -xzf slimbooks-X.Y.Z.tar.gz -C slimbooks
+cd slimbooks
+npm ci --omit=dev
+cp .env.example .env
+```
+
+In `.env`, set `NODE_ENV=production`, `CLIENT_URL` to the address people use,
+and `JWT_SECRET`, `JWT_REFRESH_SECRET` and `SESSION_SECRET` to three different
+values from `openssl rand -hex 32`. Then:
+
+```bash
+npm start
+```
+
+If `npm ci` fails building `better-sqlite3`, install `python3`, `make` and a C++
+compiler. To upgrade, back up, stop the app, unpack the new tarball over the
+folder, run `npm ci --omit=dev` again and start. `.env`, `data/` and `uploads/`
+are not in the tarball, so they are left alone.
+
 ## Docker
 
 ```bash
@@ -107,10 +133,19 @@ Compose maps `8080:3002`, so the application is reachable on port 8080 of the
 host. `.env` is passed in at run time through `env_file`, never baked into the
 image, so secrets never end up in a layer.
 
-The container runs as UID 1001 with a read-only root filesystem, all
-capabilities dropped except `CHOWN`/`SETGID`/`SETUID`, `no-new-privileges`, and
-memory and CPU limits. `./data` and `./uploads` are bind-mounted; `./certs` is
+The container runs with a read-only root filesystem, all capabilities dropped
+except `CHOWN`/`SETGID`/`SETUID`, `no-new-privileges`, and memory and CPU limits.
+`./data` and `./uploads` are bind-mounted, and the certificate and key are
 mounted read-only.
+
+It runs as `DOCKER_UID`:`DOCKER_GID` from `.env` (1001 when unset). On Linux
+`generate-secrets.sh` sets them to yours, so the books on disk belong to you. A
+one-off `permissions` service hands `./data` and `./uploads` to that user before
+the app starts.
+
+The certificate script closes `certs/` to other accounts and leaves the two files
+readable, so the container can open them whoever it runs as. If you supply your
+own pair, do the same: `chmod 700 certs && chmod 644 certs/server.*`.
 
 ### Using MySQL or MariaDB
 

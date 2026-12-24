@@ -20,6 +20,9 @@ Upgrade instructions live in
 - `/api/health/detailed` now needs an administrator.
 - Scheduled backups are now on unless `BACKUP_ENABLED=false`. An `.env` copied
   from an earlier example sets it to `false`.
+- Docker: run `chmod 700 certs && chmod 644 certs/server.*` once, or the
+  container cannot read your key. To have the books in `./data` belong to you, add
+  `DOCKER_UID` and `DOCKER_GID` (from `id -u` and `id -g`) to `.env`.
 - Stripe: add `charge.refunded`, `charge.dispute.funds_withdrawn` and
   `charge.dispute.funds_reinstated` to your webhook endpoint, or refunds and
   disputes still go unrecorded. Past ones are not picked up; record them by hand.
@@ -91,6 +94,11 @@ Upgrade instructions live in
 
 ### Fixed
 
+- `docker compose up` now works on Linux: folders and certificate are readable
+  by the container, the scripts are executable, and PDFs render.
+- Scheduled backups include uploaded logos.
+- A database download or export is one moment of the books, even while they are
+  being changed.
 - An invoice number already in use is skipped. Before, it stopped all recurring
   billing. A template that fails to bill is now named in the log.
 - Invoice amounts are stored to the cent. A total that was not sent includes tax

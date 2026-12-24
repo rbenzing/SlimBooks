@@ -56,9 +56,9 @@ file each, shared by every dump there. **Copy the folder along with the dump**:
 a dump cannot be restored without it. Retention deletes old dumps, never
 receipt files.
 
-Otherwise a scheduled backup captures the database only. Under
-`STORAGE_DRIVER=disk`, `UPLOAD_DIR` is still yours to back up; under
-`STORAGE_DRIVER=database` the logos are inside the dump already.
+Under `STORAGE_DRIVER=disk` uploaded files are copied to an `uploads/` folder
+inside `BACKUP_DIR` as well; copy that too. Under `STORAGE_DRIVER=database` the
+logos are inside the dump already.
 
 > **These variables did nothing before 3.0.0.** They were documented, and the
 > code that read them had no callers. If you set `BACKUP_ENABLED=true` on an
@@ -168,8 +168,8 @@ it.
 In Docker, stop the service and run the import in a one-off container:
 `docker compose run --rm slimbooks npm run db:import -- data/backups/<file>.json`.
 
-Logos are in the dump only under `STORAGE_DRIVER=database`; otherwise restore
-`UPLOAD_DIR` too.
+Logos are in the dump only under `STORAGE_DRIVER=database`; otherwise copy the
+contents of the backup's `uploads/` folder into `UPLOAD_DIR`.
 
 ### SQLite, from a database file
 

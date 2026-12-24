@@ -8,7 +8,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, rmSync, readFileSync, statSync, writeFileSync, utimesSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, readFileSync, statSync, writeFileSync, utimesSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -101,6 +101,24 @@ describe('BackupService.run', () => {
     await backupService.run(activeDatabase(), settings(), new Date('2026-09-16T02:00:00Z'));
 
     expect((await readdir(backupDir)).length).toBe(2);
+  });
+});
+
+describe('uploaded files', () => {
+  it('are copied beside the dumps, so a restore brings the logo back', async () => {
+    const uploadsDir = join(backupDir, '..', 'uploads');
+    mkdirSync(join(uploadsDir, 'logos'), { recursive: true });
+    writeFileSync(join(uploadsDir, 'logos', 'logo-1.png'), 'image');
+
+    await backupService.run(activeDatabase(), settings({ uploadsDir }));
+
+    expect(readFileSync(join(backupDir, 'uploads', 'logos', 'logo-1.png'), 'utf8')).toBe('image');
+  });
+
+  it('are not required to exist yet', async () => {
+    const uploadsDir = join(backupDir, '..', 'no-uploads');
+
+    await expect(backupService.run(activeDatabase(), settings({ uploadsDir }))).resolves.toBeDefined();
   });
 });
 

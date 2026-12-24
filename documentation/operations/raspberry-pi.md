@@ -151,8 +151,9 @@ sudo netstat -tulpn | grep 8080
 
 Change the host side of the mapping in `docker-compose.yml`.
 
-**Data directory permissions.** The container runs as UID 1001; `./data` and
-`./uploads` must be writable by it.
+**Data directory permissions.** Compose hands `./data` and `./uploads` to the
+user the container runs as. See
+[troubleshooting](troubleshooting.md).
 
 General boot failures and their causes are in
 [troubleshooting](troubleshooting.md).

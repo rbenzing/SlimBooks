@@ -16,4 +16,10 @@ mkdir -p ../certs
 openssl req -x509 -nodes -days 365 -newkey rsa:2048 -config cert.conf \
   -keyout ../certs/server.key -out ../certs/server.crt
 
+# The container runs as UID 1001 and you almost certainly do not, so the files
+# must be readable by others. The directory is what keeps other accounts on
+# this machine away from the key.
+chmod 700 ../certs
+chmod 644 ../certs/server.key ../certs/server.crt
+
 printf 'Wrote certs/server.key and certs/server.crt (self-signed, 365 days).\n'

@@ -6,6 +6,7 @@ import { type Payment, type ServiceOptions, type PaymentStatus, type PaymentMeth
 import { isCalendarDay, utcCalendarDay, utcNow } from '../utils/utcTime.util.js';
 import { assertPayable, settleInvoice } from './invoiceSettlement.util.js';
 import { toCents } from '../utils/taxYear.util.js';
+import { assertOpen, paymentFigures, unrecordedFigures } from './closedBooks.util.js';
 import { stripeService } from './StripeService.js';
 
 const PAYMENT_STATUSES: readonly PaymentStatus[] = ['received', 'pending', 'failed', 'refunded'];
@@ -169,6 +170,11 @@ export class PaymentService {
       await assertPayable(paymentData.invoice_id, amount);
     }
 
+    await assertOpen(
+      await unrecordedFigures(paymentData.invoice_id),
+      paymentFigures({ ...paymentData, amount, refunded_date: refundedDate })
+    );
+
     // Get next payment ID
     const nextId = await databaseService.getNextSequence('payments');
 
@@ -330,6 +336,11 @@ export class PaymentService {
 
     return this.settling(async () => {
       if (invoiceId && addsMoney && !alreadyTaken) await assertPayable(invoiceId, countedAfter, id);
+      const moved = invoiceId === existingPayment.invoice_id ? [] : await unrecordedFigures(invoiceId);
+      await assertOpen(
+        [...paymentFigures(existingPayment), ...moved],
+        paymentFigures({ ...existingPayment, ...updateData })
+      );
       const success = await databaseService.updateRecord('payments', id, updateData);
       return {
         result: success ? 1 : 0,
@@ -353,6 +364,7 @@ export class PaymentService {
     }
 
     return this.settling(async () => {
+      await assertOpen(paymentFigures(existingPayment), []);
       const success = await databaseService.deleteById('payments', id);
       return {
         result: success ? 1 : 0,
@@ -382,8 +394,8 @@ export class PaymentService {
 
     // Validate all payment IDs exist
     const placeholders = paymentIds.map(() => '?').join(',');
-    const existingPayments = await databaseService.getMany<Pick<Payment, 'id' | 'invoice_id' | 'status'>>(
-      `SELECT id, invoice_id, status FROM payments WHERE id IN (${placeholders})`,
+    const existingPayments = await databaseService.getMany<Payment>(
+      `SELECT * FROM payments WHERE id IN (${placeholders})`,
       paymentIds
     );
 
@@ -393,6 +405,7 @@ export class PaymentService {
 
     // Delete all payments
     return this.settling(async () => {
+      await assertOpen(existingPayments.flatMap(paymentFigures), []);
       const result = await databaseService.executeQuery(
         `DELETE FROM payments WHERE id IN (${placeholders})`,
         paymentIds

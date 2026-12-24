@@ -162,6 +162,7 @@ export const generatePublicInvoiceToken = asyncHandler(async (req: Request, res:
     if (errorMessage === 'Invoice not found') {
       throw new NotFoundError('Invoice');
     }
+    if (error instanceof AppError) throw error;
     throw new AppError(errorMessage, 500);
   }
 });

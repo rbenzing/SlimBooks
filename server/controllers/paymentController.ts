@@ -177,6 +177,7 @@ export const deletePayment = asyncHandler(async (req: Request, res: Response): P
     if (errorMessage === 'Payment not found') {
       throw new NotFoundError('Payment');
     }
+    if (error instanceof AppError) throw error;
     throw new AppError(errorMessage, 500);
   }
 });

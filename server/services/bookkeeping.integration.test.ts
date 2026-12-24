@@ -738,6 +738,95 @@ describe.each(backends)('bookkeeping on %s', backend => {
     });
   });
 
+  describe('books closed through a date', () => {
+    const close = () => settingsService.saveSetting('company_settings', { booksClosedThrough: '2025-12-31' }, 'company');
+    const expense = (date = '2025-05-01') =>
+      expenseService.createExpense({ amount: 400, date, category: 'Travel', vendor: 'Rail' } as never);
+    const oldSale = async () => {
+      const id = await bill({ issue_date: '2025-11-01' });
+      await money(id, 110, { date: '2025-11-20' });
+      return { id, payment: (await paymentService.getPaymentsByInvoiceId(id))[0]!.id };
+    };
+    const refused = async (change: Promise<Reply>) => {
+      const reply = await change;
+      expect(reply.status).toBe(400);
+      expect(reply.body.error ?? (reply.body as { message?: string }).message).toMatch(/closed through 2025-12-31/);
+    };
+    const income = async () =>
+      (await reportService.generateProfitLossData('2025-01-01', '2025-12-31', 1, 'cash')).profit.net;
+
+    it('refuses to add, change or remove a closed expense', async () => {
+      const id = await expense();
+      await close();
+
+      await refused(call('POST', '/api/expenses', { expenseData: { amount: 5, date: '2025-06-01', vendor: 'V', category: 'Travel' } }));
+      await refused(call('PUT', `/api/expenses/${id}`, { expenseData: { amount: 4000 } }));
+      await refused(call('PUT', `/api/expenses/${id}`, { expenseData: { date: '2026-01-05' } }));
+      await refused(call('DELETE', `/api/expenses/${id}`));
+      await refused(call('POST', '/api/expenses/bulk-delete', { expenseIds: [id] }));
+      await refused(call('POST', '/api/expenses/bulk-update', { expenseIds: [id], updates: { category: 'Rent' } }));
+      expect(await count('expenses')).toBe(1);
+    });
+
+    it('still allows a change that leaves the figures alone, and the open year', async () => {
+      const id = await expense();
+      await close();
+
+      expect((await call('PUT', `/api/expenses/${id}`, { expenseData: { notes: 'filed', amount: 400 } })).status).toBe(200);
+      await expect(expense('2026-01-01')).resolves.toBeGreaterThan(0);
+    });
+
+    it('refuses to move money into, out of or within a closed year', async () => {
+      const { payment } = await oldSale();
+      await close();
+
+      await refused(call('DELETE', `/api/payments/${payment}`));
+      await refused(call('POST', '/api/payments/bulk-delete', { payment_ids: [payment] }));
+      await refused(call('PUT', `/api/payments/${payment}`, { paymentData: { amount: 10 } }));
+      await refused(call('PUT', `/api/payments/${payment}`, { paymentData: { date: '2026-02-01' } }));
+      await refused(call('POST', '/api/payments', {
+        paymentData: { date: '2025-12-31', client_name: 'A', amount: 5, method: 'cash' }
+      }));
+      expect(await income()).toBe(100);
+    });
+
+    it('lets money from a closed year be refunded in the open one', async () => {
+      const { payment } = await oldSale();
+      await close();
+
+      const reply = await call('PUT', `/api/payments/${payment}`, {
+        paymentData: { status: 'refunded', refunded_date: '2026-02-01' }
+      });
+
+      expect(reply.status).toBe(200);
+      expect(await income()).toBe(100);
+    });
+
+    it('refuses to cancel, re-price, delete into or issue into a closed year', async () => {
+      const issued = await bill({ issue_date: '2025-11-01' });
+      const draft = await bill({ issue_date: '2025-12-01', status: 'draft' });
+      await close();
+
+      await refused(call('PATCH', `/api/invoices/${issued}/status`, { status: 'cancelled' }));
+      await refused(call('PUT', `/api/invoices/${issued}`, { invoiceData: { amount: 1, tax_amount: 0, total_amount: 1 } }));
+      await refused(call('PATCH', `/api/invoices/${draft}/sent`, {}));
+      await refused(call('PATCH', `/api/invoices/${draft}/status`, { status: 'sent' }));
+      await expect(bill({ issue_date: '2025-10-01' })).rejects.toThrow(/closed through/);
+      expect((await call('PUT', `/api/invoices/${issued}`, { invoiceData: { notes: 'chased' } })).status).toBe(200);
+    });
+
+    // Books kept before payments settled invoices: the receipt replaces the
+    // income the invoice already shows for the day it was marked paid.
+    it('refuses to move income out of a closed year by adding the missing payment', async () => {
+      const id = await bill({ issue_date: '2025-11-01' });
+      await databaseService.executeQuery("UPDATE invoices SET status = 'paid', paid_date = '2025-11-20' WHERE id = ?", [id]);
+      await close();
+
+      await expect(money(id, 110, { date: '2026-02-01' })).rejects.toThrow(/closed through/);
+      await expect(money(id, 110, { date: '2025-11-20' })).resolves.toBeGreaterThan(0);
+    });
+  });
+
   describe('tax year', () => {
     const summary = async (accountingMethod: 'cash' | 'accrual', year = 2026) => {
       const reply = await call('POST', '/api/reports/generate/tax-year', { year, accountingMethod });

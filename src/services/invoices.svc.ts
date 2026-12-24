@@ -140,7 +140,8 @@ export class InvoiceService {
       state: '',
       zipCode: '',
       fiscalYearStartMonth: 1,
-      accountingMethod: 'accrual'
+      accountingMethod: 'accrual',
+      booksClosedThrough: ''
     };
   }
 

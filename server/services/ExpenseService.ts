@@ -6,6 +6,7 @@ import { type Expense, type ExpenseStatus, type ServiceOptions } from '../types/
 import { isCalendarDay, utcNow } from '../utils/utcTime.util.js';
 import { isLockedExpense } from '../utils/expenseRules.util.js';
 import { toCents } from '../utils/taxYear.util.js';
+import { assertOpen, expenseFigures } from './closedBooks.util.js';
 
 const EXPENSE_STATUS_VALUES: readonly string[] = ['pending', 'approved', 'rejected', 'reimbursed'];
 
@@ -164,6 +165,8 @@ export class ExpenseService {
       throw new Error('Specified client does not exist');
     }
 
+    await assertOpen([], expenseFigures(expenseData));
+
     // Get next expense ID
     const nextId = await databaseService.getNextSequence('expenses');
     
@@ -275,6 +278,8 @@ export class ExpenseService {
       throw new Error('No valid fields to update');
     }
 
+    await assertOpen(expenseFigures(existingExpense), expenseFigures({ ...existingExpense, ...updateData }));
+
     const success = await databaseService.updateRecord('expenses', id, updateData);
     return success ? 1 : 0;
   }
@@ -294,6 +299,7 @@ export class ExpenseService {
     }
 
     assertEvidenceStays([existingExpense]);
+    await assertOpen(expenseFigures(existingExpense), []);
 
     const success = await databaseService.deleteById('expenses', id);
     return success ? 1 : 0;
@@ -304,10 +310,12 @@ export class ExpenseService {
    */
   async bulkDeleteExpenses(expenseIds: number[]): Promise<number> {
     const placeholders = await this.requireExpenses(expenseIds);
-    assertEvidenceStays(await databaseService.getMany<Expense>(
+    const doomed = await databaseService.getMany<Expense>(
       `SELECT expenses.*, ${RECEIPT_COUNT} FROM expenses WHERE id IN (${placeholders})`,
       expenseIds
-    ));
+    );
+    assertEvidenceStays(doomed);
+    await assertOpen(doomed.flatMap(expenseFigures), []);
     const result = await databaseService.executeQuery(
       `DELETE FROM expenses WHERE id IN (${placeholders})`,
       expenseIds
@@ -327,6 +335,13 @@ export class ExpenseService {
     }
 
     const placeholders = await this.requireExpenses(expenseIds);
+    const current = await databaseService.getMany<Expense>(
+      `SELECT * FROM expenses WHERE id IN (${placeholders})`, expenseIds
+    );
+    await assertOpen(
+      current.flatMap(expenseFigures),
+      current.flatMap(expense => expenseFigures({ ...expense, ...updates }))
+    );
     const result = await databaseService.executeQuery(
       `UPDATE expenses SET ${fields.map(([field]) => `${field} = ?`).join(', ')}, ` +
         `updated_at = ${databaseService.dialect.now()} WHERE id IN (${placeholders})`,

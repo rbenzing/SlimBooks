@@ -9,6 +9,7 @@ import { type PublicInvoiceDisplay, type PublicInvoiceTokenPayload } from '../ty
 import { invoiceNumberService } from './InvoiceNumberService.js';
 import { stripeService } from './StripeService.js';
 import { amountReceived, balanceOwed } from './invoiceSettlement.util.js';
+import { assertOpen, saleFigures } from './closedBooks.util.js';
 import { paymentService } from './PaymentService.js';
 import { asDocument, asListed } from './billedClient.util.js';
 import { invoiceFigures, MONEY_TOLERANCE } from '../utils/invoiceRules.util.js';
@@ -330,6 +331,11 @@ export class InvoiceService {
 
     // Checked before a number is taken, so a refusal does not use one up.
     const figures = invoiceFigures(invoiceData);
+    await assertOpen([], saleFigures({
+      ...figures,
+      status: invoiceData.status || 'draft',
+      issue_date: invoiceData.issue_date || epochToCalendarDay(utcNow())
+    }));
 
     // Auto-generate invoice number if not provided
     let invoiceNumber = invoiceData.invoice_number;
@@ -549,6 +555,11 @@ export class InvoiceService {
     // Saving an unpaid invoice again bills the client as they are now.
     if (invoiceData.client_id !== undefined && !locked) updateData.billed_to = null;
 
+    await assertOpen(
+      saleFigures(existingInvoice),
+      saleFigures({ ...existingInvoice, ...updateData, ...(invoiceData.status && { status: invoiceData.status }) })
+    );
+
     const success = await databaseService.updateRecord('invoices', id, updateData);
 
     const changed = { ...existingInvoice, ...updateData } as InvoiceWithClient;
@@ -673,6 +684,7 @@ export class InvoiceService {
     if (status === 'paid' && invoice.status === 'cancelled') {
       throw new Error('A cancelled invoice cannot be marked paid');
     }
+    await assertOpen(saleFigures(invoice), saleFigures({ ...invoice, status }));
 
     const changes = status === 'paid'
       ? await this.payBalance(invoice)
@@ -733,6 +745,12 @@ export class InvoiceService {
     // Coerced, not trusted: the caller may pass anything, and a stray shape in
     // this column compares wrongly against every other timestamp in it.
     const sentAt = toEpochMillis(emailSentAt) ?? utcNow();
+
+    // Sending a draft is what makes it a sale.
+    const invoice = await this.getInvoiceById(id);
+    if (invoice?.status === 'draft') {
+      await assertOpen([], saleFigures({ ...invoice, status: 'sent' }));
+    }
 
     const result = await databaseService.executeQuery(`
       UPDATE invoices

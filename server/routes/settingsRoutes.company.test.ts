@@ -173,3 +173,30 @@ describe('GET /api/settings/company', () => {
     expect(res.body.value).toMatchObject({ fiscalYearStartMonth: 7, accountingMethod: 'cash' });
   });
 });
+
+describe('the date the books are closed through', () => {
+  const save = async (body: Record<string, unknown>) => {
+    saveSetting.mockClear();
+    const res = await postJson(`${origin}/api/settings/company`, { companyName: 'Co', ...body });
+    return { status: res.status, saved: saveSetting.mock.calls[0]?.[1] as Record<string, unknown> | undefined };
+  };
+
+  it('is saved, and cleared by an empty value', async () => {
+    expect((await save({ booksClosedThrough: '2025-12-31' })).saved?.booksClosedThrough).toBe('2025-12-31');
+    getSettingByKey.mockResolvedValueOnce({ booksClosedThrough: '2025-12-31' });
+    expect((await save({ booksClosedThrough: '' })).saved?.booksClosedThrough).toBe('');
+  });
+
+  it('survives a save that does not mention it', async () => {
+    getSettingByKey.mockResolvedValueOnce({ booksClosedThrough: '2025-12-31' });
+
+    expect((await save({})).saved?.booksClosedThrough).toBe('2025-12-31');
+  });
+
+  it('refuses a day that does not exist', async () => {
+    const result = await save({ booksClosedThrough: '2025-02-30' });
+
+    expect(result.status).toBe(400);
+    expect(result.saved).toBeUndefined();
+  });
+});

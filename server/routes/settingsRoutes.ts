@@ -13,6 +13,7 @@ import {
   saveMultipleSettings
 } from '../controllers/settingsController.js';
 import { requireAuth, requireAdmin } from '../middleware/index.js';
+import { isCalendarDay } from '../utils/utcTime.util.js';
 
 const router: Router = Router();
 
@@ -233,7 +234,7 @@ router.post('/company', requireAuth, requireAdmin, async (req: Request, res: Res
     const { settingsService } = await import('../services/SettingsService.js');
     const {
       companyName, ownerName, address, city, state, zipCode, email, phone, brandingImage,
-      fiscalYearStartMonth, accountingMethod
+      fiscalYearStartMonth, accountingMethod, booksClosedThrough
     } = req.body;
 
     // Validate required fields
@@ -252,6 +253,14 @@ router.post('/company', requireAuth, requireAdmin, async (req: Request, res: Res
       : 1;
     const validAccountingMethod = accountingMethod === 'cash' ? 'cash' : 'accrual';
 
+    // Not coerced: a mistyped date must not silently reopen filed books.
+    if (booksClosedThrough && !(typeof booksClosedThrough === 'string' && isCalendarDay(booksClosedThrough))) {
+      res.status(400).json({ success: false, error: 'Books closed through must be a date (YYYY-MM-DD)' });
+      return;
+    }
+    const stored = await settingsService.getSettingByKey('company.company_settings') as
+      { booksClosedThrough?: string } | null;
+
     // Build company settings object
     const companySettings = {
       companyName: companyName.trim(),
@@ -264,7 +273,8 @@ router.post('/company', requireAuth, requireAdmin, async (req: Request, res: Res
       phone: phone || '',
       brandingImage: brandingImage || '',
       fiscalYearStartMonth: validFiscalMonth,
-      accountingMethod: validAccountingMethod
+      accountingMethod: validAccountingMethod,
+      booksClosedThrough: booksClosedThrough ?? stored?.booksClosedThrough ?? ''
     };
 
     await settingsService.saveSetting('company_settings', companySettings, 'company');

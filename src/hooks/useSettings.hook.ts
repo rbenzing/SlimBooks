@@ -366,7 +366,8 @@ const defaultCompanySettings = {
   phone: '',
   brandingImage: '',
   fiscalYearStartMonth: 1 as number,
-  accountingMethod: 'accrual' as 'cash' | 'accrual'
+  accountingMethod: 'accrual' as 'cash' | 'accrual',
+  booksClosedThrough: '' as string
 } as const;
 
 /**
@@ -409,7 +410,8 @@ export function useCompanySettings() {
         phone: typeof saved.phone === 'string' ? saved.phone : defaultCompanySettings.phone,
         brandingImage: typeof saved.brandingImage === 'string' ? saved.brandingImage : defaultCompanySettings.brandingImage,
         fiscalYearStartMonth: toFiscalMonth(saved.fiscalYearStartMonth),
-        accountingMethod: toAccountingMethod(saved.accountingMethod)
+        accountingMethod: toAccountingMethod(saved.accountingMethod),
+        booksClosedThrough: typeof saved.booksClosedThrough === 'string' ? saved.booksClosedThrough : ''
       };
 
       debug('[useCompanySettings] Loaded settings:', {
@@ -434,7 +436,8 @@ export function useCompanySettings() {
         phone: data.phone,
         brandingImage: data.brandingImage,
         fiscalYearStartMonth: data.fiscalYearStartMonth,
-        accountingMethod: data.accountingMethod
+        accountingMethod: data.accountingMethod,
+        booksClosedThrough: data.booksClosedThrough
       };
     },
     onSaveSuccess: () => {

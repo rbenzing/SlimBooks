@@ -16,6 +16,7 @@ import {
   FileSpreadsheet 
 } from 'lucide-react';
 import { RefundDialog } from './payments/RefundDialog.cpt';
+import { toCalendarDay } from '@/utils/data/period.util';
 import { PaymentsList } from './payments/PaymentsList';
 import { PaymentForm } from './payments/PaymentForm';
 import { PaymentViewModal } from './payments/PaymentViewModal';
@@ -240,7 +241,10 @@ export const PaymentManagement: React.FC = () => {
           headers: {
             'Content-Type': 'application/json'
           },
-          body: JSON.stringify({ paymentData: { status } })
+          body: JSON.stringify({ paymentData: {
+            status,
+            ...(status === 'refunded' && { refunded_date: toCalendarDay(new Date()) })
+          } })
         })
       );
       

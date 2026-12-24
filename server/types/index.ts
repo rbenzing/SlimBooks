@@ -160,6 +160,7 @@ export interface Payment extends BaseEntity {
   description?: string;
   status: string;
   refunded_date?: string;
+  not_income?: boolean | number;
 }
 
 // Additional server-specific database types

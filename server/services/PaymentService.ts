@@ -128,6 +128,7 @@ export class PaymentService {
     status?: PaymentStatus;
     stripe_payment_id?: string;
     refunded_date?: string;
+    not_income?: boolean;
   }, { retireLinks = !paymentData?.stripe_payment_id, alreadyTaken = !!paymentData?.stripe_payment_id }: {
     retireLinks?: boolean;
     /** Money a processor has already collected is recorded whatever is owed. */
@@ -166,6 +167,9 @@ export class PaymentService {
       throw new Error('Specified invoice does not exist');
     }
 
+    // Money against an invoice is that sale being paid.
+    const notIncome = !paymentData.invoice_id && !!paymentData.not_income;
+
     const paymentId = await this.settling(async () => {
     if (paymentData.invoice_id && !alreadyTaken && (paymentData.status ?? 'received') === 'received') {
       await assertPayable(paymentData.invoice_id, amount);
@@ -173,7 +177,7 @@ export class PaymentService {
 
     await assertOpen(
       await unrecordedFigures(paymentData.invoice_id),
-      paymentFigures({ ...paymentData, amount, refunded_date: refundedDate })
+      paymentFigures({ ...paymentData, amount, refunded_date: refundedDate, not_income: notIncome })
     );
 
     // Get next payment ID
@@ -196,6 +200,7 @@ export class PaymentService {
       // acknowledged, and the same charge must not book twice.
       stripe_payment_id: paymentData.stripe_payment_id || null,
       refunded_date: refundedDate,
+      not_income: notIncome ? 1 : 0,
       created_at: now,
       updated_at: now
     };
@@ -204,13 +209,13 @@ export class PaymentService {
     await databaseService.executeQuery(`
       INSERT INTO payments (
         id, date, client_name, invoice_id, amount, method, reference,
-        description, status, stripe_payment_id, refunded_date, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        description, status, stripe_payment_id, refunded_date, not_income, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `, [
       paymentRecord.id, paymentRecord.date, paymentRecord.client_name,
       paymentRecord.invoice_id, paymentRecord.amount, paymentRecord.method,
       paymentRecord.reference, paymentRecord.description, paymentRecord.status,
-      paymentRecord.stripe_payment_id, paymentRecord.refunded_date,
+      paymentRecord.stripe_payment_id, paymentRecord.refunded_date, paymentRecord.not_income,
       paymentRecord.created_at, paymentRecord.updated_at
     ]);
 
@@ -259,6 +264,7 @@ export class PaymentService {
     description: string;
     status: PaymentStatus;
     refunded_date: string;
+    not_income: boolean;
   }>, { retireLinks = true, alreadyTaken = false }: { retireLinks?: boolean; alreadyTaken?: boolean } = {}): Promise<number> {
     if (!id || typeof id !== 'number') {
       throw new Error('Valid payment ID is required');
@@ -305,6 +311,13 @@ export class PaymentService {
       }
     });
     if (paymentData.amount !== undefined) updateData.amount = toCents(paymentData.amount);
+
+    const againstInvoice = paymentData.invoice_id !== undefined ? paymentData.invoice_id : existingPayment.invoice_id;
+    if (againstInvoice) {
+      if (existingPayment.not_income) updateData.not_income = 0;
+    } else if (paymentData.not_income !== undefined) {
+      updateData.not_income = paymentData.not_income ? 1 : 0;
+    }
 
     const status = paymentData.status ?? existingPayment.status;
     if (status === 'refunded') {
@@ -401,12 +414,12 @@ export class PaymentService {
         await databaseService.executeQuery(`
           INSERT INTO payments (
             id, date, client_name, invoice_id, amount, method, reference,
-            description, status, refunded_date, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            description, status, refunded_date, not_income, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `, [
           await databaseService.getNextSequence('payments'), payment.date, payment.client_name,
           payment.invoice_id ?? null, amount, payment.method, refund.reference ?? payment.reference ?? null,
-          refund.description ?? payment.description ?? '', 'refunded', refund.date, now, now
+          refund.description ?? payment.description ?? '', 'refunded', refund.date, payment.not_income ? 1 : 0, now, now
         ]);
       }
       return { result: 1, invoiceIds: [payment.invoice_id] };

@@ -10,6 +10,7 @@ import { parseDisplayDate } from '@/utils/formatting';
 import { useFiscalSettings } from '@/hooks/useFiscalSettings.hook';
 import { ImportResult } from '@/components/ui/ImportResult.cpt';
 import { FormattedCurrency } from '@/components/ui/FormattedCurrency';
+import { nothingSent, readRows, withSkipped } from '@/utils/data/importRows.util';
 import {
   type FieldMapping,
   type ImportExportProps,
@@ -153,8 +154,9 @@ export const ExpenseImportExport: React.FC<ImportExportProps> = ({
       let value: string | number = raw;
 
       if (mapping.dbField === 'amount') {
-        // Handle negative amounts and remove currency symbols
-        value = Math.abs(parseFloat(raw.replace(/[$,]/g, '')) || 0);
+        // Accountants write a negative as (12.00).
+        const written = raw.replace(/[$,\s]/g, '').replace(/^\((.*)\)$/, '-$1');
+        value = parseFloat(written) || 0;
       } else if (mapping.dbField === 'category') {
         // Allow any category, don't restrict to predefined list
         value = raw || 'Other';
@@ -178,10 +180,32 @@ export const ExpenseImportExport: React.FC<ImportExportProps> = ({
     return mappedRow;
   };
 
+  /**
+   * A bank export writes money going out as negative throughout, so such a file
+   * is read as spending. A negative among positives is money coming back.
+   */
+  const readExpenses = () => {
+    const mapped = csvData.map(mapRowToExpense);
+    const allSpending = mapped.every(expense => Number(expense.amount) <= 0);
+
+    return readRows(mapped, expense => {
+      const amount = Number(expense.amount);
+      const row = { ...expense, amount: allSpending ? Math.abs(amount) : amount };
+      const errors = !allSpending && amount < 0
+        ? ['A negative amount among positive ones is a credit or refund, so it was not imported.']
+        : validateExpenseData(row).errors;
+      return { row, errors };
+    });
+  };
+
   const generatePreview = () => {
     if (csvData.length === 0) return;
 
-    const mappedData = csvData.slice(0, 5).map(mapRowToExpense);
+    const read = readExpenses();
+    const mappedData = csvData.slice(0, 5).map((row, index) => {
+      const sent = read.lines.indexOf(index + 2);
+      return sent >= 0 ? read.rows[sent]! : mapRowToExpense(row);
+    });
 
     const validationResults = mappedData.map(row => validateExpenseData(row));
     
@@ -193,17 +217,11 @@ export const ExpenseImportExport: React.FC<ImportExportProps> = ({
     setIsProcessing(true);
     
     try {
-      // Map all CSV data to expense format
-      const mappedExpenses = csvData.map(mapRowToExpense);
-
-      // Filter out invalid expenses before sending to bulk import
-      const validExpenses = mappedExpenses.filter(expense => {
-        const validation = validateExpenseData(expense);
-        return validation.isValid;
-      });
+      const read = readExpenses();
+      const validExpenses = read.rows;
 
       if (validExpenses.length === 0) {
-        toast.error('No valid expenses to import');
+        setImportOutcome(nothingSent(read));
         setIsProcessing(false);
         return;
       }
@@ -223,8 +241,7 @@ export const ExpenseImportExport: React.FC<ImportExportProps> = ({
         throw new Error(result.error || 'Import failed');
       }
 
-      const outcome: ImportOutcome = result.data;
-      setImportOutcome(outcome);
+      setImportOutcome(withSkipped(result.data as ImportOutcome, read));
       setHiddenCount(countHidden(validExpenses));
       onImportComplete();
     } catch (error) {

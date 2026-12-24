@@ -904,6 +904,68 @@ describe.each(backends)('bookkeeping on %s', backend => {
     });
   });
 
+  describe('the day money is marked as received', () => {
+    const markPaid = (id: number, date: string) => call('PATCH', `/api/invoices/${id}/status`, { status: 'paid', date });
+
+    it('is the day the person gives, not the day it is in UTC', async () => {
+      const id = await bill();
+
+      expect((await markPaid(id, '2026-03-09')).status).toBe(200);
+
+      expect((await invoiceRow(id))!.paid_date).toBe('2026-03-09');
+      expect((await paymentService.getPaymentsByInvoiceId(id))[0]!.date).toBe('2026-03-09');
+    });
+
+    it('cannot be one inside closed books, or one that does not exist', async () => {
+      const id = await bill({ issue_date: '2025-11-01' });
+      await settingsService.saveSetting('company_settings', { booksClosedThrough: '2025-12-31' }, 'company');
+
+      expect((await markPaid(id, '2025-12-01')).status).toBe(400);
+      expect((await markPaid(id, '2026-02-30')).status).toBe(400);
+      expect((await invoiceRow(id))!.status).toBe('sent');
+      expect(await count('payments')).toBe(0);
+    });
+  });
+
+  describe('money that is not a sale', () => {
+    const transfer = (over: Record<string, unknown> = {}) => paymentService.createPayment({
+      date: '2026-03-01', client_name: 'Owner', amount: 5000, method: 'bank_transfer', not_income: true, ...over
+    } as never);
+    const cash = async () =>
+      (await reportService.generateProfitLossData('2026-01-01', '2026-12-31', 1, 'cash')).revenue.total;
+
+    it('is kept but counted as income nowhere', async () => {
+      await transfer();
+
+      expect(await cash()).toBe(0);
+      expect((await reportService.generateTaxYearData(2026, 'cash')).income.grossReceipts).toBe(0);
+      expect(await count('payments')).toBe(1);
+    });
+
+    it('can be marked so, and back again', async () => {
+      const id = await transfer({ not_income: false });
+      expect(await cash()).toBe(5000);
+
+      await paymentService.updatePayment(id, { not_income: true } as never);
+
+      expect(await cash()).toBe(0);
+    });
+
+    it('is never money paid against an invoice', async () => {
+      const invoiceId = await bill();
+      await transfer({ invoice_id: invoiceId, amount: 110 });
+
+      expect(await cash()).toBe(100);
+    });
+
+    it('cannot be re-labelled inside closed books', async () => {
+      const id = await transfer({ date: '2025-06-01', not_income: false });
+      await settingsService.saveSetting('company_settings', { booksClosedThrough: '2025-12-31' }, 'company');
+
+      await expect(paymentService.updatePayment(id, { not_income: true } as never)).rejects.toThrow(/closed through/);
+    });
+  });
+
   describe('tax year', () => {
     const summary = async (accountingMethod: 'cash' | 'accrual', year = 2026) => {
       const reply = await call('POST', '/api/reports/generate/tax-year', { year, accountingMethod });

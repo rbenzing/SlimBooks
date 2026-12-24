@@ -106,11 +106,11 @@ const cashEntries = async (startDate: string, endDate: string): Promise<IncomeEn
     databaseService.getMany<PaymentRow>(`
       ${PAYMENT_ROWS}, p.date as date ${FROM_PAYMENTS}
       WHERE (p.status = 'received' OR (p.status = 'refunded' AND p.refunded_date IS NOT NULL))
-      AND p.deleted_at IS NULL AND p.date >= ? AND p.date <= ?
+      AND p.not_income = 0 AND p.deleted_at IS NULL AND p.date >= ? AND p.date <= ?
     `, [startDate, endDate]),
     databaseService.getMany<PaymentRow>(`
       ${PAYMENT_ROWS}, p.refunded_date as date ${FROM_PAYMENTS}
-      WHERE p.status = 'refunded' AND p.deleted_at IS NULL
+      WHERE p.status = 'refunded' AND p.not_income = 0 AND p.deleted_at IS NULL
       AND p.refunded_date >= ? AND p.refunded_date <= ?
     `, [startDate, endDate]),
     databaseService.getMany<InvoiceWithClient & { date: string }>(`

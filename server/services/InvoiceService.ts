@@ -9,7 +9,7 @@ import { type PublicInvoiceDisplay, type PublicInvoiceTokenPayload } from '../ty
 import { invoiceNumberService } from './InvoiceNumberService.js';
 import { stripeService } from './StripeService.js';
 import { amountReceived, balanceOwed } from './invoiceSettlement.util.js';
-import { assertOpen, saleFigures } from './closedBooks.util.js';
+import { assertOpen, paymentFigures, saleFigures } from './closedBooks.util.js';
 import { paymentService } from './PaymentService.js';
 import { asDocument, asListed } from './billedClient.util.js';
 import { invoiceFigures, MONEY_TOLERANCE } from '../utils/invoiceRules.util.js';
@@ -666,7 +666,7 @@ export class InvoiceService {
   /**
    * Update invoice status
    */
-  async updateInvoiceStatus(id: number, status: InvoiceStatus): Promise<number> {
+  async updateInvoiceStatus(id: number, status: InvoiceStatus, paidOn?: string): Promise<number> {
     if (!id || typeof id !== 'number') {
       throw new Error('Valid invoice ID is required');
     }
@@ -685,9 +685,11 @@ export class InvoiceService {
       throw new Error('A cancelled invoice cannot be marked paid');
     }
     await assertOpen(saleFigures(invoice), saleFigures({ ...invoice, status }));
+    if (paidOn) assertDays({ issue_date: paidOn });
 
     const changes = status === 'paid'
-      ? await this.payBalance(invoice)
+      // The browser sends its own day; UTC's is already tomorrow on an American evening.
+      ? await this.payBalance(invoice, paidOn || utcCalendarDay(new Date()))
       : (await databaseService.executeQuery(`
           UPDATE invoices
           SET status = ?, updated_at = ${databaseService.dialect.now()}
@@ -707,21 +709,24 @@ export class InvoiceService {
    * The status is claimed first, so of several requests at once only one finds
    * the invoice unpaid and the money is booked once.
    */
-  private async payBalance(invoice: InvoiceWithClient): Promise<number> {
-    const today = utcCalendarDay(new Date());
-
+  private async payBalance(invoice: InvoiceWithClient, day: string): Promise<number> {
     return databaseService.withTransaction(async () => {
+      if (invoice.status !== 'paid') {
+        const owing = await balanceOwed(invoice);
+        await assertOpen([], paymentFigures({ date: day, amount: owing, invoice_id: invoice.id }));
+      }
+
       const claimed = await databaseService.executeQuery(`
         UPDATE invoices
         SET status = 'paid', paid_date = ?, updated_at = ${databaseService.dialect.now()}
         WHERE id = ? AND status != 'paid'
-      `, [today, invoice.id]);
+      `, [day, invoice.id]);
       if (claimed.changes === 0) return 1;
 
       const owed = await balanceOwed(invoice);
       if (owed > MONEY_TOLERANCE) {
         await paymentService.createPayment({
-          date: today,
+          date: day,
           client_name: invoice.client_name || 'Unknown Client',
           invoice_id: invoice.id,
           amount: Math.round(owed * 100) / 100,

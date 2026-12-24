@@ -34,6 +34,12 @@ year. `pending` is for money promised but not yet in your hands.
 The profit & loss report treats cash and accrual differently, so this
 distinction shows up in your numbers — see [reports](reports.md).
 
+## Money that is not a sale
+
+Your own money put into the business, a loan, or a transfer between accounts:
+tick **Not a sale** on the payment. It is kept but counted as income nowhere.
+Only a payment without an invoice can be marked this way.
+
 ## Refunds
 
 Use **Refund** on a received payment, enter how much went back and the day. The

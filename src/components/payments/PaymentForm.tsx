@@ -29,7 +29,8 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({
     reference: payment?.reference || '',
     description: payment?.description || '',
     status: payment?.status || 'received' as const,
-    refunded_date: payment?.refunded_date || ''
+    refunded_date: payment?.refunded_date || '',
+    not_income: !!payment?.not_income
   });
 
   const { symbol } = useCurrency();
@@ -47,7 +48,8 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({
     reference: payment?.reference || '',
     description: payment?.description || '',
     status: payment?.status || 'received' as const,
-    refunded_date: payment?.refunded_date || ''
+    refunded_date: payment?.refunded_date || '',
+    not_income: !!payment?.not_income
   }), [payment, preselectedInvoiceId, preselectedClientName, preselectedAmount]);
 
   // Track if form has been modified
@@ -102,8 +104,10 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({
       reference: formData.reference,
       description: formData.description,
       status: formData.status,
-      // Left out when blank: the server then dates a new refund today.
-      ...(formData.status === 'refunded' && formData.refunded_date && { refunded_date: formData.refunded_date })
+      not_income: !formData.invoice_id && formData.not_income,
+      // A new refund is dated today, here. An old one with no date keeps none.
+      ...(formData.status === 'refunded' && (formData.refunded_date || payment?.status !== 'refunded') &&
+        { refunded_date: formData.refunded_date || toCalendarDay(new Date()) })
     };
     
     save(paymentData);
@@ -369,6 +373,20 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({
                     onChange={(e) => setFormData({ ...formData, refunded_date: e.target.value })}
                   />
                 </div>
+              )}
+
+              {!formData.invoice_id && (
+                <label className={`flex items-start gap-2 text-sm ${themeClasses.bodyText}`}>
+                  <input
+                    type="checkbox"
+                    className="mt-1"
+                    checked={formData.not_income}
+                    onChange={(e) => setFormData({ ...formData, not_income: e.target.checked })}
+                  />
+                  <span>
+                    Not a sale: your own money, a loan or a transfer. It is kept, but not counted as income.
+                  </span>
+                </label>
               )}
 
               <div>

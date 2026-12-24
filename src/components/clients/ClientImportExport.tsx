@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 import { themeClasses, getIconColorClasses, getButtonClasses } from '@/utils/themeUtils.util';
 import { ImportResult } from '@/components/ui/ImportResult.cpt';
 import { type ClientValidationResult } from '@/types';
+import { nothingSent, readRows, withSkipped } from '@/utils/data/importRows.util';
 import {
   type FieldMapping,
   type ImportExportProps,
@@ -136,9 +137,7 @@ export const ClientImportExport: React.FC<ImportExportProps> = ({ onClose, onImp
     setIsProcessing(true);
     
     try {
-      const validClients = [];
-      
-      for (const row of csvData) {
+      const read = readRows(csvData, row => {
         const mappedRow: Record<string, string | number | boolean> = {};
         fieldMappings.forEach(mapping => {
           if (mapping.csvField) {
@@ -164,14 +163,12 @@ export const ClientImportExport: React.FC<ImportExportProps> = ({ onClose, onImp
           }
         }
 
-        const validation = validateClientData(mappedRow);
-        if (validation.isValid) {
-          validClients.push(mappedRow);
-        }
-      }
+        return { row: mappedRow, errors: validateClientData(mappedRow).errors };
+      });
+      const validClients = read.rows;
 
       if (validClients.length === 0) {
-        toast.error('No valid clients to import');
+        setImportOutcome(nothingSent(read));
         setIsProcessing(false);
         return;
       }
@@ -191,8 +188,7 @@ export const ClientImportExport: React.FC<ImportExportProps> = ({ onClose, onImp
         throw new Error(result.error || 'Import failed');
       }
 
-      const outcome: ImportOutcome = result.data;
-      setImportOutcome(outcome);
+      setImportOutcome(withSkipped(result.data as ImportOutcome, read));
       onImportComplete();
     } catch (error) {
       toast.error('Failed to import clients');

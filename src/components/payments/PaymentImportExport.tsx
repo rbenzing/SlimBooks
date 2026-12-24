@@ -20,6 +20,7 @@ import { FormattedCurrency } from '@/components/ui/FormattedCurrency';
 import { type Payment } from '@/types';
 import { PAYMENT_METHODS, PAYMENT_STATUSES } from '@/types';
 import { authenticatedFetch } from '@/utils/api';
+import { nothingSent, readRows, withSkipped } from '@/utils/data/importRows.util';
 
 /** The end of the local day named by a calendar-day string, for a custom range. */
 const endOfCalendarDay = (day: string): Date => {
@@ -150,23 +151,11 @@ export const PaymentImportExport: React.FC<ImportExportProps> = ({
     setIsProcessing(true);
     
     try {
-      const validPayments: Array<Record<string, string | number | boolean>> = [];
-      /** The line of the file each sent payment came from; line 1 is the header. */
-      const lines: number[] = [];
-      const skipped: string[] = [];
-
-      csvData.forEach((csvRow, index) => {
-        const { row, isValid, errors } = readRow(csvRow);
-        if (isValid) {
-          validPayments.push(row);
-          lines.push(index + 2);
-        } else {
-          skipped.push(`Row ${index + 2}: ${errors.join(' ')}`);
-        }
-      });
+      const read = readRows(csvData, csvRow => readRow(csvRow));
+      const validPayments = read.rows;
 
       if (validPayments.length === 0) {
-        setImportOutcome({ imported: 0, failed: skipped.length, errors: skipped, span: null });
+        setImportOutcome(nothingSent(read));
         setIsProcessing(false);
         return;
       }
@@ -186,11 +175,7 @@ export const PaymentImportExport: React.FC<ImportExportProps> = ({
         throw new Error(result.error || 'Import failed');
       }
 
-      const outcome: ImportOutcome = result.data;
-      // The server counts the payments it was sent; the user counts lines.
-      const refused = outcome.errors.map(error =>
-        error.replace(/^Payment (\d+):/, (text, sent: string) => `Row ${lines[Number(sent) - 1] ?? text}:`));
-      setImportOutcome({ ...outcome, failed: outcome.failed + skipped.length, errors: [...skipped, ...refused] });
+      setImportOutcome(withSkipped(result.data as ImportOutcome, read));
       setHiddenCount(countHidden(validPayments));
       onImportComplete();
     } catch (error) {

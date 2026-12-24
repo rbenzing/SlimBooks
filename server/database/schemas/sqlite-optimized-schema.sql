@@ -197,6 +197,7 @@ CREATE TABLE IF NOT EXISTS payments (
     updated_at INTEGER NOT NULL DEFAULT (CAST(unixepoch('now', 'subsec') * 1000 AS INTEGER)),
     deleted_at INTEGER,
     refunded_date TEXT,
+    not_income INTEGER NOT NULL DEFAULT 0,
     
     FOREIGN KEY (invoice_id) REFERENCES invoices (id) ON DELETE SET NULL
 ) STRICT;

@@ -23,7 +23,9 @@ export const paymentFigures = (payment: {
   status?: string | null | undefined;
   invoice_id?: number | null | undefined;
   refunded_date?: string | null | undefined;
+  not_income?: boolean | number | null | undefined;
 }): Figure[] => {
+  if (payment.not_income) return [];
   const key = `cash|${payment.invoice_id || ''}`;
   const amount = Number(payment.amount);
   const status = payment.status || 'received';

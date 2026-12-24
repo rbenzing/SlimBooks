@@ -206,3 +206,15 @@ describe('notFoundHandler', () => {
     expect((error as AppError).statusCode ?? 404).toBe(404);
   });
 });
+
+describe('an unexpected error outside development', () => {
+  it('says nothing about itself, even with NODE_ENV unset or misspelt', () => {
+    const { res, captured } = makeRes();
+
+    errorHandler(new Error('no such column: secret_thing'), req, res, next);
+
+    expect(captured.status).toBe(500);
+    expect(captured.body?.error).toBe('Internal server error');
+    expect(captured.body).not.toHaveProperty('stack');
+  });
+});

@@ -28,6 +28,12 @@ Upgrade instructions live in
   overridden by the compose file.
 - Bulk deletes and edits of expenses made before this release kept no earlier
   values in the audit trail.
+- A new install asks for the setup code printed in the server log before it
+  creates the administrator. Scripts that call `POST /api/setup` must send it as
+  `setupCode`.
+- `GET /api/settings/company` now needs a signed-in user.
+- Failed sign-ins lock an account only for the address they came from. Locks in
+  place before the upgrade are dropped.
 - `JWT_REFRESH_SECRET` is now required. The server refuses to start without it.
   Generate one with `scripts/generate-secrets.sh`.
 - `.env.example` set `NODE_ENV=development`. Set `production` on a live install.
@@ -103,7 +109,12 @@ Upgrade instructions live in
 - Link tokens and SQL parameters are no longer written to the log.
 - Sent email is audited and rate limited, and a look-alike accented address is
   not taken for a known one.
-- `npm run user:unlock -- <email>` clears a lockout from the server.
+- `npm run user:unlock -- <email>` clears a lockout from the server.
+- Creating the first administrator needs the setup code from the server log.
+- Guessing a password locks that account only for the address guessing.
+- A reset link stops working once the password or email address changes.
+- Company details need a signed-in user, and error responses carry detail only
+  when `NODE_ENV` is `development`.
 - Only an admin can change company details, the logo, appearance and the PDF
   format, or restart the PDF renderer.
 - A blank `JWT_REFRESH_SECRET` let anyone mint an administrator session. Set it
@@ -124,7 +135,9 @@ Upgrade instructions live in
 - Accrual reports deduct a refund in the year it was paid back, unless it only
   handed back an overpayment or the money arrived again.
 - A draft dated in a closed year is refused before it is emailed.
-- The payments screen says why the server refused a change.
+- The payments screen says why the server refused a change.
+- A busy or restarting server no longer signs you out, and failed sign-ins no
+  longer block a signed-in browser from renewing its session.
 - Bulk deletes and bulk edits of expenses now keep each row as it was in the
   audit trail, and a bulk edit is recorded as an update.
 - `db:export`, `db:import` and `user:unlock` read `.env`, as the server does.

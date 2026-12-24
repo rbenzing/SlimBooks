@@ -13,16 +13,23 @@ export const isAuthEndpoint = (url: string): boolean =>
   AUTH_ENDPOINTS.some(endpoint => url.includes(endpoint));
 
 /**
+ * `refused` is the server saying this session is over. `unavailable` says
+ * nothing about it (rate limit, restart, no network), so nothing may be
+ * signed out or thrown away on the strength of it.
+ */
+export type RefreshResult = 'renewed' | 'refused' | 'unavailable';
+
+/**
  * In-flight refresh. Concurrent 401s await the same request instead of each
  * firing their own.
  */
-let inFlight: Promise<boolean> | null = null;
+let inFlight: Promise<RefreshResult> | null = null;
 
-const performRefresh = async (): Promise<boolean> => {
+const performRefresh = async (): Promise<RefreshResult> => {
   const refreshToken = getRefreshToken();
 
   if (!refreshToken) {
-    return false;
+    return 'refused';
   }
 
   try {
@@ -33,7 +40,7 @@ const performRefresh = async (): Promise<boolean> => {
     });
 
     if (!response.ok) {
-      return false;
+      return [400, 401, 403].includes(response.status) ? 'refused' : 'unavailable';
     }
 
     const result = await response.json();
@@ -42,20 +49,19 @@ const performRefresh = async (): Promise<boolean> => {
       // Honour the original remember-me choice.
       setToken(result.data.token, getTokenPersistence());
 
-      return true;
+      return 'renewed';
     }
 
-    return false;
+    return 'unavailable';
   } catch {
-    return false;
+    return 'unavailable';
   }
 };
 
 /**
  * Exchanges the stored refresh token for a new access token.
- * Returns false when there is nothing to refresh with or the server declines.
  */
-export const refreshAccessToken = async (): Promise<boolean> => {
+export const refreshAccessToken = async (): Promise<RefreshResult> => {
   if (!inFlight) {
     inFlight = performRefresh().finally(() => {
       inFlight = null;

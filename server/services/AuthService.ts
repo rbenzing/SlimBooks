@@ -46,7 +46,7 @@ export class AuthService {
       throw new Error('Valid user ID is required');
     }
     return databaseService.getOne<UserPublic>(
-      `SELECT id, name, email, username, role, email_verified, account_locked_until, password_updated_at,
+      `SELECT id, name, email, username, role, email_verified, password_updated_at,
               sessions_revoked_at
        FROM users WHERE id = ? AND deleted_at IS NULL`,
       [userId]
@@ -91,59 +91,69 @@ export class AuthService {
     return nextId;
   }
 
-  /**
-   * Update user login attempts and lock account if necessary
-   */
-  async updateLoginAttempts(userId: number, success = false): Promise<boolean> {
-    if (!userId || typeof userId !== 'number') {
-      throw new Error('Valid user ID is required');
-    }
+  /** Whether this address is barred from trying this account for now. */
+  async isSignInLocked(email: string, ip: string): Promise<boolean> {
+    const row = await databaseService.getOne<{ locked_until: number | null }>(
+      'SELECT locked_until FROM login_attempts WHERE email = ? AND ip = ?',
+      [normalizeEmail(email), ip]
+    );
+    return Number(row?.locked_until ?? 0) > Date.now();
+  }
 
-    if (success) {
-      // Reset failed attempts on successful login
-      const now = databaseService.dialect.now();
-      await databaseService.executeQuery(`
-        UPDATE users
-        SET failed_login_attempts = 0, account_locked_until = NULL, last_login = ${now}, updated_at = ${now}
-        WHERE id = ?
-      `, [userId]);
-      return true;
-    }
+  async recordFailedSignIn(email: string, ip: string): Promise<void> {
+    const max = await settingsService.getSecuritySetting('max_failed_login_attempts') as number;
+    const duration = await settingsService.getSecuritySetting('account_lockout_duration') as number;
+    const now = Date.now();
+    const key = [normalizeEmail(email), ip];
 
-    // Increment failed attempts
-    const user = await databaseService.getOne<{failed_login_attempts: number; account_locked_until: number | null}>(
-      'SELECT failed_login_attempts, account_locked_until FROM users WHERE id = ?',
+    // A count nothing has added to for a whole lockout starts again.
+    await databaseService.executeQuery(
+      'DELETE FROM login_attempts WHERE updated_at < ? AND (locked_until IS NULL OR locked_until < ?)',
+      [now - duration, now]
+    );
+    await databaseService.executeQuery(
+      databaseService.dialect.insertIgnore('login_attempts', ['email', 'ip', 'failures', 'updated_at']),
+      [...key, 0, now]
+    );
+    // Added to in the database, so simultaneous guesses all count.
+    await databaseService.executeQuery(
+      'UPDATE login_attempts SET failures = failures + 1, updated_at = ? WHERE email = ? AND ip = ?',
+      [now, ...key]
+    );
+    await databaseService.executeQuery(
+      'UPDATE login_attempts SET locked_until = ? WHERE email = ? AND ip = ? AND failures >= ?',
+      [utcTimestamp(new Date(now + duration)), ...key, max]
+    );
+  }
+
+  /** Forget an account's failed sign-ins, from every address. */
+  async clearFailedSignIns(email: string): Promise<void> {
+    await databaseService.executeQuery('DELETE FROM login_attempts WHERE email = ?', [normalizeEmail(email)]);
+  }
+
+  async recordSignIn(userId: number, email: string, ip: string): Promise<void> {
+    await databaseService.executeQuery(
+      'DELETE FROM login_attempts WHERE email = ? AND ip = ?',
+      [normalizeEmail(email), ip]
+    );
+    const now = databaseService.dialect.now();
+    await databaseService.executeQuery(
+      `UPDATE users SET last_login = ${now}, updated_at = ${now} WHERE id = ?`,
       [userId]
     );
-    // An expired lockout starts the count again. Carried over, one wrong
-    // password every half hour would keep an account locked for good.
-    const expired = !!user?.account_locked_until && !this.isAccountLocked(user as unknown as User);
-    const newAttempts = (expired ? 0 : user?.failed_login_attempts || 0) + 1;
-
-    // Get current lockout settings
-    const maxAttempts = await settingsService.getSecuritySetting('max_failed_login_attempts') as number;
-    const lockoutDuration = await settingsService.getSecuritySetting('account_lockout_duration') as number;
-
-    let lockedUntil: number | null = null;
-    if (newAttempts >= maxAttempts) {
-      lockedUntil = utcTimestamp(new Date(Date.now() + lockoutDuration));
-    }
-
-    await databaseService.executeQuery(`
-      UPDATE users
-      SET failed_login_attempts = ?, account_locked_until = ?, updated_at = ${databaseService.dialect.now()}
-      WHERE id = ?
-    `, [newAttempts, lockedUntil, userId]);
-
-    return true;
   }
 
   /**
-   * Check if user account is locked
+   * End what an account's password or address change should end: reset links
+   * already sent out, and the failed sign-ins held against it.
    */
-  isAccountLocked(user: User | UserPublic): boolean {
-    if (!user) return false;
-    return !!(user.account_locked_until && new Date(user.account_locked_until) > new Date());
+  async forgetRecoveryState(userId: number): Promise<void> {
+    await databaseService.executeQuery(
+      'DELETE FROM password_reset_tokens WHERE user_id = ? AND used_at IS NULL',
+      [userId]
+    );
+    const user = await databaseService.getOne<{ email: string }>('SELECT email FROM users WHERE id = ?', [userId]);
+    if (user) await this.clearFailedSignIns(user.email);
   }
 
   /**
@@ -180,11 +190,12 @@ export class AuthService {
       throw new Error('Valid password hash is required');
     }
 
-    const changes = databaseService.updateRecord('users', userId, { 
+    const changed = await databaseService.updateRecord('users', userId, {
       password_hash: passwordHash,
       password_updated_at: utcNow()
     });
-    return changes;
+    await this.forgetRecoveryState(userId);
+    return changed;
   }
 
   /** End every session the account has open, on every device. */
@@ -216,8 +227,7 @@ export class AuthService {
     }
 
     return this.findByEmail(`
-      SELECT id, name, email, username, password_hash, role, email_verified, 
-             failed_login_attempts, account_locked_until, last_login
+      SELECT id, name, email, username, password_hash, role, email_verified, last_login
       FROM users WHERE email = ? AND deleted_at IS NULL
     `, email);
   }
@@ -261,23 +271,8 @@ export class AuthService {
       }
     }
 
-    const changes = databaseService.updateRecord('users', userId, updateData);
-    return changes;
-  }
-
-  /**
-   * Get all users (admin only)
-   */
-  async getAllUsers(options: { limit?: number; offset?: number } = {}): Promise<UserPublic[]> {
-    const { limit = 100, offset = 0 } = options;
-    
-    return databaseService.getMany<UserPublic>(`
-      SELECT id, name, email, username, role, email_verified, 
-             failed_login_attempts, account_locked_until, created_at, last_login
-      FROM users 
-      ORDER BY created_at DESC 
-      LIMIT ? OFFSET ?
-    `, [limit, offset]);
+    if (updateData.email) await this.forgetRecoveryState(userId);
+    return databaseService.updateRecord('users', userId, updateData);
   }
 
   /**
@@ -339,70 +334,6 @@ export class AuthService {
     }
 
     return databaseService.exists('users', 'email', normalizeEmail(email));
-  }
-
-  /**
-   * Lock user account
-   */
-  async lockUser(userId: number, lockDuration: number): Promise<boolean> {
-    if (!userId || typeof userId !== 'number') {
-      throw new Error('Valid user ID is required');
-    }
-
-    const lockedUntil = utcTimestamp(new Date(Date.now() + lockDuration));
-    const changes = databaseService.updateRecord('users', userId, {
-      account_locked_until: lockedUntil
-    });
-    return changes;
-  }
-
-  /**
-   * Unlock user account
-   */
-  async unlockUser(userId: number): Promise<boolean> {
-    if (!userId || typeof userId !== 'number') {
-      throw new Error('Valid user ID is required');
-    }
-
-    const changes = databaseService.updateRecord('users', userId, {
-      failed_login_attempts: 0,
-      account_locked_until: null
-    });
-    return changes;
-  }
-
-  /**
-   * Get user login statistics
-   */
-  async getUserLoginStats(userId: number): Promise<{
-    lastLogin: number | null;
-    failedAttempts: number;
-    isLocked: boolean;
-    lockedUntil: number | null;
-  }> {
-    if (!userId || typeof userId !== 'number') {
-      throw new Error('Valid user ID is required');
-    }
-
-    const user = await databaseService.getOne<{
-      last_login: number | null;
-      failed_login_attempts: number;
-      account_locked_until: number | null;
-    }>(`
-      SELECT last_login, failed_login_attempts, account_locked_until
-      FROM users WHERE id = ?
-    `, [userId]);
-
-    if (!user) {
-      throw new Error('User not found');
-    }
-
-    return {
-      lastLogin: user.last_login,
-      failedAttempts: user.failed_login_attempts,
-      isLocked: this.isAccountLocked(user as User),
-      lockedUntil: user.account_locked_until
-    };
   }
 }
 

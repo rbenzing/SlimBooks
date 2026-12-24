@@ -23,6 +23,7 @@ const INPUT_CLASSES =
 /** Step 1: create the first administrator. Mandatory — there is no skip. */
 const AdminAccountStep = ({ onAdvance }: WizardStepProps) => {
   const { completeSetup } = useAuth();
+  const [setupCode, setSetupCode] = useState('');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [username, setUsername] = useState('');
@@ -42,7 +43,7 @@ const AdminAccountStep = ({ onAdvance }: WizardStepProps) => {
 
     setIsSubmitting(true);
     try {
-      const response = await completeSetup(name, email, username, password);
+      const response = await completeSetup(name, email, username, password, setupCode);
       if (!response.success) {
         setError(response.message || 'Setup failed. Please try again.');
         return;
@@ -67,6 +68,13 @@ const AdminAccountStep = ({ onAdvance }: WizardStepProps) => {
         </div>
       )}
 
+      <div>
+        <label htmlFor="setup-code" className="block text-sm font-medium text-card-foreground mb-2">Setup code</label>
+        <input id="setup-code" type="text" value={setupCode} onChange={e => setSetupCode(e.target.value)} required autoComplete="off" aria-describedby="setup-code-help" className={INPUT_CLASSES} />
+        <p id="setup-code-help" className="text-sm text-muted-foreground mt-1">
+          Printed in the server log when it started. This shows you are the person who installed it.
+        </p>
+      </div>
       <div>
         <label htmlFor="setup-name" className="block text-sm font-medium text-card-foreground mb-2">Name</label>
         <input id="setup-name" type="text" value={name} onChange={e => setName(e.target.value)} required className={INPUT_CLASSES} />

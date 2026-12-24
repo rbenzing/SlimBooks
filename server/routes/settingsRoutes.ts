@@ -78,12 +78,14 @@ router.get('/currency', async (_req: Request, res: Response): Promise<void> => {
       });
     }
   } catch (error) {
-    res.status(500).json({ success: false, error: (error as Error).message });
+    // Anyone may ask, so the detail goes to the log only.
+    console.error('Error reading currency settings:', error);
+    res.status(500).json({ success: false, error: 'Could not read the currency settings' });
   }
 });
 
-// Get company settings (public for UI display and invoice generation)
-router.get('/company', async (_req: Request, res: Response): Promise<void> => {
+// Get company settings. A public invoice carries its own copy of what it shows.
+router.get('/company', requireAuth, async (_req: Request, res: Response): Promise<void> => {
   try {
     const { settingsService } = await import('../services/SettingsService.js');
     const result = await settingsService.getSettingByKey('company.company_settings');

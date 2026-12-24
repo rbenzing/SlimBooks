@@ -150,7 +150,7 @@ export class AuthService {
   // than register()+login(): register() does not return a token today (a
   // pre-existing, unrelated gap), and this needs the caller signed in the
   // moment it succeeds so the wizard's later, admin-only steps can save.
-  async completeSetup(data: { name: string; email: string; username: string; password: string }): Promise<AuthResponse> {
+  async completeSetup(data: { name: string; email: string; username: string; password: string; setupCode: string }): Promise<AuthResponse> {
     try {
       const response = await fetch(`${API_BASE}/setup`, {
         method: 'POST',
@@ -229,35 +229,31 @@ export class AuthService {
     }
   }
 
-  // Verify session token with server
+  /**
+   * Verify session token with server. Null means the server refused it; throws
+   * when it could not say, so that nothing is discarded on a guess.
+   */
   async verifyToken(token: string): Promise<User | null> {
-    try {
-      // Make a simple authenticated API call to verify the token
-      const response = await fetch(`${API_BASE}/auth/profile`, {
-        method: 'GET',
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json'
-        }
-      });
-
-      if (!response.ok) {
-        return null;
+    const response = await fetch(`${API_BASE}/auth/profile`, {
+      method: 'GET',
+      headers: {
+        'Authorization': `Bearer ${token}`,
+        'Content-Type': 'application/json'
       }
+    });
 
-      const result = await response.json();
-      if (!result.success || !result.data) {
-        return null;
-      }
+    if (response.status === 401 || response.status === 403) return null;
+    if (!response.ok) throw new Error(`Could not check the session: HTTP ${response.status}`);
 
-      const user = result.data;
-      this.currentUser = user;
-      this.sessionToken = token;
-      return user;
-    } catch (error) {
-      console.error('Token verification error:', error);
+    const result = await response.json();
+    if (!result.success || !result.data) {
       return null;
     }
+
+    const user = result.data;
+    this.currentUser = user;
+    this.sessionToken = token;
+    return user;
   }
 
   // Check if user is authenticated

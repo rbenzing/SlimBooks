@@ -23,7 +23,7 @@ vi.mock('../services/AuthService.js', () => ({
 
 const {
   requireAuth, requireRole, requireEmailVerified,
-  optionalAuth, generateToken, verifyToken, isAccountLocked
+  optionalAuth, generateToken, verifyToken
 } = await import('./auth.js');
 const { authConfig } = await import('../config/index.js');
 
@@ -363,19 +363,5 @@ describe('generateToken / verifyToken', () => {
     const tampered = Buffer.from(JSON.stringify({ userId: 5, role: 'admin' })).toString('base64url');
 
     expect(() => verifyToken(`${header}.${tampered}.${signature}`)).toThrow();
-  });
-});
-
-describe('isAccountLocked', () => {
-  it('reports a lock that has not expired', () => {
-    expect(isAccountLocked({ account_locked_until: inFuture() } as never)).toBe(true);
-  });
-
-  it('reports an expired lock as clear', () => {
-    expect(isAccountLocked({ account_locked_until: inPast() } as never)).toBe(false);
-  });
-
-  it('reports an unlocked account as clear', () => {
-    expect(isAccountLocked({ account_locked_until: null } as never)).toBe(false);
   });
 });

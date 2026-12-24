@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { initializeDatabase, db } from '../database/index.js';
 import setupRoutes from '../routes/setupRoutes.js';
+import { setupCode } from '../utils/setupCode.util.js';
 import { createAuthRoutes } from '../routes/authRoutes.js';
 import type { Runtime } from '../runtime/types.js';
 import { errorHandler, notFoundHandler } from '../middleware/index.js';
@@ -60,7 +61,7 @@ let origin: string;
 let dataDir: string;
 
 const password = 'correct horse battery staple';
-const admin = { name: "Pat O'Brien & Sons", email: 'Ada.Admin@Example.com ', username: 'ada', password };
+const admin = { name: "Pat O'Brien & Sons", email: 'Ada.Admin@Example.com ', username: 'ada', password, setupCode: setupCode() };
 
 beforeEach(async () => {
   dataDir = mkdtempSync(join(tmpdir(), 'slimbooks-sessions-'));
@@ -190,23 +191,12 @@ describe('sessions', () => {
     // Anyone who knows the address can trigger the lockout, so it must stop
     // password guessing without signing the owner out.
     const { body } = await setup();
-    await db.executeQuery('UPDATE users SET account_locked_until = ? WHERE id = 1', [Date.now() + 60_000]);
+    await settingsService.saveSetting('security.max_failed_login_attempts', 1);
+    await login('ada.admin@example.com', 'wrong password here');
 
     expect((await login('ada.admin@example.com')).status).toBe(401);
     expect((await refresh(body.data.refreshToken)).status).toBe(200);
     expect((await send('GET', '/api/auth/profile', undefined, body.data.token)).status).toBe(200);
-  });
-
-  it('allows a full set of attempts again once a lockout has expired', async () => {
-    await setup();
-    await db.executeQuery(
-      'UPDATE users SET failed_login_attempts = 5, account_locked_until = ? WHERE id = 1',
-      [Date.now() - 1000]
-    );
-
-    await login('ada.admin@example.com', 'wrong password here');
-
-    expect((await login('ada.admin@example.com')).status).toBe(200);
   });
 
   it('rejects refresh for a soft-deleted or removed user', async () => {

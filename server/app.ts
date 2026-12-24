@@ -13,6 +13,8 @@ import { serverConfig, validateConfig } from './config/index.js';
 
 // Import database
 import { initializeDatabase } from './database/index.js';
+import { authService } from './services/AuthService.js';
+import { setupCode } from './utils/setupCode.util.js';
 
 // Import middleware
 import {
@@ -136,6 +138,9 @@ export const startServer = async (runtime: Runtime) => {
   });
 
   console.log(`🚀 Slimbooks listening (${runtime.listener.tls} TLS)`);
+  if (!(await authService.hasAccounts())) {
+    console.log(`🔑 No accounts yet. Setup code for the first administrator: ${setupCode()}`);
+  }
 
   if (runtime.listener.tls === 'self' && runtime.urls.publicUrl.startsWith('https:')) {
     const { pdfService } = await import('./services/PdfService.js');

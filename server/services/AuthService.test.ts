@@ -1,15 +1,13 @@
 /**
  * AuthService tests.
  *
- * This is the account-security surface: the failed-attempt counter, the lockout
- * window, and the guard that stops the last administrator being deleted. The
- * lockout maths is the part worth pinning — an off-by-one either locks people
- * out a try early or never locks anyone out at all.
+ * This is the account-security surface: account creation, password and profile
+ * updates, and the guard that stops the last administrator being deleted. The
+ * sign-in lock is pinned against a real database in authAccess.test.ts.
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { createDatabaseMock, insertColumnsOf, flattenSql } from './databaseMock.test-helper.js';
-import { sqliteDialect } from '../database/dialects/sqlite.dialect.js';
 
 const db = createDatabaseMock();
 vi.mock('../core/DatabaseService.js', () => ({ databaseService: db }));
@@ -69,91 +67,6 @@ describe('createUser', () => {
 
     await expect(authService.createUser(newUser)).rejects.toThrow(/already exists/i);
     expect(db.queries).toHaveLength(0);
-  });
-});
-
-describe('updateLoginAttempts', () => {
-  it('clears the counter and stamps the login on success', async () => {
-    await authService.updateLoginAttempts(1, true);
-
-    const sql = flattenSql(db.queries[0].sql);
-    expect(sql).toMatch(/failed_login_attempts = 0/);
-    expect(sql).toMatch(/account_locked_until = NULL/);
-    expect(sql).toContain(`last_login = ${sqliteDialect.now()}`);
-  });
-
-  it('increments the counter on failure without locking early', async () => {
-    db.getOne.mockReturnValue({ failed_login_attempts: 2 });
-
-    await authService.updateLoginAttempts(1, false);
-
-    const [attempts, lockedUntil] = db.queries[0].params;
-    expect(attempts).toBe(3);
-    expect(lockedUntil).toBeNull();
-  });
-
-  it('locks the account exactly on the configured attempt', async () => {
-    db.getOne.mockReturnValue({ failed_login_attempts: 4 });
-
-    await authService.updateLoginAttempts(1, false);
-
-    const [attempts, lockedUntil] = db.queries[0].params;
-    expect(attempts).toBe(5);
-    expect(lockedUntil).toBeTruthy();
-  });
-
-  it('sets the lockout expiry to now plus the configured duration', async () => {
-    db.getOne.mockReturnValue({ failed_login_attempts: 4 });
-    const before = Date.now();
-
-    await authService.updateLoginAttempts(1, false);
-
-    const lockedUntil = new Date(db.queries[0].params[1] as string).getTime();
-    // A second of slack: stored timestamps carry whole seconds, so an expiry
-    // computed from a sub-second `before` truncates down by up to 999ms.
-    expect(lockedUntil).toBeGreaterThanOrEqual(before + 1_800_000 - 1000);
-    expect(lockedUntil).toBeLessThan(before + 1_800_000 + 5000);
-  });
-
-  it('counts a first failure from zero for a user who has never failed', async () => {
-    db.getOne.mockReturnValue(undefined);
-
-    await authService.updateLoginAttempts(1, false);
-
-    expect(db.queries[0].params[0]).toBe(1);
-  });
-
-  it('honours a lowered attempt limit from settings', async () => {
-    securitySettings.max_failed_login_attempts = 2;
-    db.getOne.mockReturnValue({ failed_login_attempts: 1 });
-
-    await authService.updateLoginAttempts(1, false);
-
-    expect(db.queries[0].params[1]).toBeTruthy();
-    securitySettings.max_failed_login_attempts = 5;
-  });
-
-  it('rejects an invalid id', async () => {
-    await expect(authService.updateLoginAttempts(0)).rejects.toThrow(/id/i);
-  });
-});
-
-describe('isAccountLocked', () => {
-  it('reports a lock that has not yet expired', () => {
-    const future = new Date(Date.now() + 60_000).toISOString();
-
-    expect(authService.isAccountLocked({ account_locked_until: future } as never)).toBe(true);
-  });
-
-  it('reports an expired lock as clear', () => {
-    const past = new Date(Date.now() - 60_000).toISOString();
-
-    expect(authService.isAccountLocked({ account_locked_until: past } as never)).toBe(false);
-  });
-
-  it('reports an unlocked account as clear', () => {
-    expect(authService.isAccountLocked({ account_locked_until: null } as never)).toBe(false);
-    expect(authService.isAccountLocked(null as never)).toBe(false);
   });
 });
 
@@ -217,30 +130,6 @@ describe('password and profile updates', () => {
   });
 });
 
-describe('locking', () => {
-  it('locks for the requested duration', async () => {
-    const before = Date.now();
-
-    await authService.lockUser(1, 60_000);
-
-    const [, , updateData] = db.updateRecord.mock.calls[0];
-    const lockedUntil = new Date(updateData.account_locked_until as string).getTime();
-    expect(lockedUntil).toBeGreaterThanOrEqual(before + 60_000 - 1000);
-  });
-
-  it('unlocking clears both the counter and the window', async () => {
-    await authService.unlockUser(1);
-
-    const [, , updateData] = db.updateRecord.mock.calls[0];
-    expect(updateData).toEqual({ failed_login_attempts: 0, account_locked_until: null });
-  });
-
-  it('rejects an invalid id', async () => {
-    await expect(authService.lockUser(0, 1000)).rejects.toThrow(/id/i);
-    await expect(authService.unlockUser(0)).rejects.toThrow(/id/i);
-  });
-});
-
 describe('deleteUser', () => {
   it('will not delete the last administrator', async () => {
     db.getOne.mockImplementation((sql: string) =>
@@ -277,38 +166,6 @@ describe('authentication lookups', () => {
     expect(flattenSql(db.getOne.mock.calls[0][0] as string)).not.toMatch(/password_hash/);
   });
 
-  it('selects the lockout fields the login flow branches on', async () => {
-    db.getOne.mockReturnValue({ id: 1 });
-
-    await authService.getUserForAuthentication('ada@example.com');
-
-    const sql = flattenSql(db.getOne.mock.calls[0][0] as string);
-    expect(sql).toMatch(/failed_login_attempts/);
-    expect(sql).toMatch(/account_locked_until/);
-  });
-
-  it('reports login statistics with the lock state resolved', async () => {
-    const future = Date.now() + 60_000;
-    db.getOne.mockReturnValue({
-      last_login: Date.parse('2026-07-01T00:00:00Z'),
-      failed_login_attempts: 3,
-      account_locked_until: future
-    });
-
-    await expect(authService.getUserLoginStats(1)).resolves.toEqual({
-      lastLogin: Date.parse('2026-07-01T00:00:00Z'),
-      failedAttempts: 3,
-      isLocked: true,
-      lockedUntil: future
-    });
-  });
-
-  it('rejects statistics for a user that does not exist', async () => {
-    db.getOne.mockReturnValue(undefined);
-
-    await expect(authService.getUserLoginStats(1)).rejects.toThrow(/not found/i);
-  });
-
   it('reads the email-verification requirement from settings', async () => {
     securitySettings.require_email_verification = true;
 
@@ -328,10 +185,4 @@ describe('authentication lookups', () => {
     expect(db.exists).not.toHaveBeenCalled();
   });
 
-  it('pages the admin user list', async () => {
-    await authService.getAllUsers({ limit: 20, offset: 40 });
-
-    expect(db.getMany.mock.calls[0][1]).toEqual([20, 40]);
-    expect(flattenSql(db.getMany.mock.calls[0][0] as string)).not.toMatch(/password_hash/);
-  });
 });

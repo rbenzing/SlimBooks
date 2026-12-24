@@ -41,7 +41,7 @@ delivery. The secret key never reaches the browser.
 eleven providers and a connection test that actually connects.
 
 **Security and privacy.** Bearer-token auth with silent refresh and
-refresh-token rotation. bcrypt hashing, account lockout, rate limiting,
+refresh-token rotation. bcrypt hashing, sign-in lockout, rate limiting,
 security headers, server-side validation. Self-hosted, and nothing phones home.
 
 **Deployment.** One artifact runs on Docker, bare Linux, Windows IIS or a Node
@@ -71,6 +71,7 @@ cd SlimBooks
 ./scripts/generate-certificates.sh   # compose sets TLS_MODE=self
 
 docker compose up -d
+docker compose logs | grep "Setup code"   # to create the administrator
 ```
 
 Reachable at `https://localhost:8080`. Full instructions, including the other

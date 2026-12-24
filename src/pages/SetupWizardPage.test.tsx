@@ -43,6 +43,7 @@ const renderWizard = (queryClient: QueryClient = createQueryClient()) =>
   );
 
 const fillAdminForm = () => {
+  fireEvent.change(screen.getByLabelText('Setup code'), { target: { value: 'ABCD-1234-EF56' } });
   fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Ada Admin' } });
   fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'ada@example.com' } });
   fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'ada' } });
@@ -71,6 +72,17 @@ describe('SetupWizardPage', () => {
 
     expect(await screen.findByText('Setup has already been completed.')).toBeInTheDocument();
     expect(navigateMock).not.toHaveBeenCalled();
+  });
+
+  it('sends the setup code from the server log with the account', async () => {
+    completeSetup.mockResolvedValue({ success: true, user: { role: 'admin' }, session_token: 'tok' });
+    renderWizard();
+
+    fillAdminForm();
+    fireEvent.click(screen.getByRole('button', { name: /create administrator account/i }));
+
+    await waitFor(() => expect(completeSetup).toHaveBeenCalledWith(
+      'Ada Admin', 'ada@example.com', 'ada', 'correct horse battery staple', 'ABCD-1234-EF56'));
   });
 
   it('advances to the company step after the admin account is created', async () => {

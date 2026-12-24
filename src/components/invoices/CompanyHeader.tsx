@@ -12,15 +12,7 @@ interface CompanyHeaderProps {
   companySettings?: CompanySettings | null;
 }
 
-export const CompanyHeader: React.FC<CompanyHeaderProps> = ({ companyLogo, onLogoUpload, companySettings: provided }) => {
-
-  const { settings, isLoading } = useCompanySettings();
-  const companySettings = provided ?? settings;
-
-  if (isLoading && !provided) {
-    return <div className="flex items-center space-x-4">Loading...</div>;
-  }
-
+const Header: React.FC<CompanyHeaderProps & { companySettings: CompanySettings }> = ({ companyLogo, onLogoUpload, companySettings }) => {
   const displayLogo = companyLogo || companySettings.brandingImage;
 
   return (
@@ -52,3 +44,19 @@ export const CompanyHeader: React.FC<CompanyHeaderProps> = ({ companyLogo, onLog
     </div>
   );
 };
+
+const SignedInHeader: React.FC<CompanyHeaderProps> = props => {
+  const { settings, isLoading } = useCompanySettings();
+
+  if (isLoading) {
+    return <div className="flex items-center space-x-4">Loading...</div>;
+  }
+
+  return <Header {...props} companySettings={settings} />;
+};
+
+/** Reads the settings only when the caller has not supplied them. */
+export const CompanyHeader: React.FC<CompanyHeaderProps> = props =>
+  props.companySettings
+    ? <Header {...props} companySettings={props.companySettings} />
+    : <SignedInHeader {...props} />;

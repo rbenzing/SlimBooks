@@ -56,6 +56,8 @@ export interface TransferDump {
  *   scheduler_leases likewise, and a stale lease would stall the scheduler
  *                   until it expired
  *
+ *   login_attempts  minutes-old failed sign-ins, meaningless on another host
+ *
  * stripe_events IS carried. It is the webhook idempotency ledger, and losing it
  * means a delivery Stripe retries after the move gets processed a second time —
  * on a payment event, that records the payment twice.
@@ -66,7 +68,7 @@ export const transferTables = (): string[] => [
   'email_verification_tokens'
 ];
 
-const EXCLUDED = new Set(['migrations', 'boot_locks', 'scheduler_leases']);
+const EXCLUDED = new Set(['migrations', 'boot_locks', 'scheduler_leases', 'login_attempts']);
 
 /** Marker for a value that was binary, so import can restore it as a Buffer. */
 interface BinaryValue {

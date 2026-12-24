@@ -44,8 +44,24 @@ export const login = asyncHandler(async (req: Request<object, LoginResponse, Log
 
   // Get user for authentication
   const user = await authService.getUserForAuthentication(email);
+  // Counted the same with or without an account, so the answer says nothing.
+  const account = user?.email ?? String(email);
+  const ip = req.ip ?? '';
+
+  if (await authService.isSignInLocked(account, ip)) {
+    await auditService.record({
+      action: 'auth.login',
+      outcome: 'failure',
+      actorUserId: user?.id ?? null,
+      actorEmail: account,
+      ipAddress: actorIp(req),
+      details: { reason: 'account_locked' }
+    });
+    throw new AuthenticationError('Too many failed attempts. Try again later.');
+  }
 
   if (!user) {
+    await authService.recordFailedSignIn(account, ip);
     // Recorded even though no account matched: a run of these against different
     // addresses is what account enumeration looks like from the log side.
     await auditService.record({
@@ -58,19 +74,6 @@ export const login = asyncHandler(async (req: Request<object, LoginResponse, Log
     throw new AuthenticationError('Invalid email or password');
   }
 
-  // Check if account is locked
-  if (authService.isAccountLocked(user)) {
-    await auditService.record({
-      action: 'auth.login',
-      outcome: 'failure',
-      actorUserId: user.id,
-      actorEmail: user.email,
-      ipAddress: actorIp(req),
-      details: { reason: 'account_locked' }
-    });
-    throw new AuthenticationError('Account is temporarily locked due to too many failed login attempts');
-  }
-
   // Verify password
   if (!user.password_hash) {
     throw new AuthenticationError('Invalid email or password');
@@ -78,8 +81,7 @@ export const login = asyncHandler(async (req: Request<object, LoginResponse, Log
   const isValidPassword = await bcrypt.compare(password, user.password_hash);
   
   if (!isValidPassword) {
-    // Update failed login attempts
-    await authService.updateLoginAttempts(user.id, false);
+    await authService.recordFailedSignIn(account, ip);
     await auditService.record({
       action: 'auth.login',
       outcome: 'failure',
@@ -91,8 +93,7 @@ export const login = asyncHandler(async (req: Request<object, LoginResponse, Log
     throw new AuthenticationError('Invalid email or password');
   }
 
-  // Reset failed login attempts and update last login
-  await authService.updateLoginAttempts(user.id, true);
+  await authService.recordSignIn(user.id, account, ip);
 
   await auditService.record({
     action: 'auth.login',
@@ -306,9 +307,8 @@ export const resetPassword = asyncHandler(async (req: Request, res: Response): P
   // Hash the new password
   const hashedPassword = await bcrypt.hash(password, authConfig.bcryptRounds);
 
-  // Update user password using service (this also resets failed login attempts)
+  // Also ends other reset links and forgets failed sign-ins
   await authService.updateUserPassword(user.id, hashedPassword);
-  await authService.updateLoginAttempts(user.id, true); // Reset failed attempts
 
   await auditService.record({
     action: 'auth.password_reset',
@@ -389,8 +389,8 @@ export const refreshToken = asyncHandler(async (req: Request<object, RefreshToke
   }
 
   // Everything that revokes a session is checked here: removal, and a password
-  // change or sign-out since the token was issued. A failed-login lockout does not: anyone
-  // who knows the address can trigger one.
+  // change or sign-out since the token was issued. Failed sign-ins do not: anyone
+  // who knows the address can cause them.
   const user = await authService.getUserById(session.userId);
 
   if (!user || isSessionRevoked(session.issuedAt, user)) {

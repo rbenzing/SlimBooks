@@ -227,10 +227,16 @@ describe('verifyToken', () => {
     await expect(auth.verifyToken('jwt-value')).resolves.toBeNull();
   });
 
-  it('refuses rather than throwing when the network is down', async () => {
+  it('does not call a token refused when the network is down', async () => {
     fetchMock.mockRejectedValue(new Error('offline'));
 
-    await expect(auth.verifyToken('jwt-value')).resolves.toBeNull();
+    await expect(auth.verifyToken('jwt-value')).rejects.toThrow();
+  });
+
+  it.each([429, 500, 502])('does not call a token refused when the server answers %i', async status => {
+    fetchMock.mockResolvedValue(jsonResponse({}, false, status));
+
+    await expect(auth.verifyToken('jwt-value')).rejects.toThrow();
   });
 });
 
@@ -289,7 +295,7 @@ describe('refresh token', () => {
 
     await expect(auth.login({ email: 'a@b.co', password: 'x' })).resolves
       .toMatchObject({ refresh_token: 'long-lived' });
-    await expect(auth.completeSetup({ name: 'a', email: 'a@b.co', username: 'a', password: 'x' })).resolves
+    await expect(auth.completeSetup({ name: 'a', email: 'a@b.co', username: 'a', password: 'x', setupCode: 'c' })).resolves
       .toMatchObject({ refresh_token: 'long-lived' });
     vi.unstubAllGlobals();
   });

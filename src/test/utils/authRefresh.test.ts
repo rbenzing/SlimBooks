@@ -91,6 +91,26 @@ describe('authenticatedFetch 401 handling', () => {
     expect(getToken()).toBeNull();
   });
 
+  it.each([429, 500, 503])('keeps the session when the refresh answers %i', async status => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(401, { error: 'expired' }))
+      .mockResolvedValueOnce(jsonResponse(status, { error: 'not now' }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(authenticatedFetch('/api/invoices')).rejects.toBeInstanceOf(ApiError);
+    expect(getToken()).toBe('expired-token');
+  });
+
+  it('keeps the session when the server cannot be reached to refresh', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(401, { error: 'expired' }))
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(authenticatedFetch('/api/invoices')).rejects.toBeInstanceOf(ApiError);
+    expect(getToken()).toBe('expired-token');
+  });
+
   it('retries at most once — a second 401 is surfaced', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(jsonResponse(401, { error: 'expired' }))

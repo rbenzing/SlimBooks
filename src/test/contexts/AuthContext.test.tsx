@@ -44,10 +44,12 @@ vi.mock('@/services/auth.svc', () => ({
   }
 }));
 
+const { clearAuthTokens } = vi.hoisted(() => ({ clearAuthTokens: vi.fn() }));
+
 vi.mock('@/utils/api/auth.util', () => ({
   getToken,
   isTokenExpired,
-  clearAuthTokens: vi.fn(),
+  clearAuthTokens,
   setAuthTokens: vi.fn(),
   TokenPersistence: { Persistent: 'persistent', Session: 'session' }
 }));
@@ -122,15 +124,34 @@ describe('AuthContext session restore', () => {
   });
 
   it('refreshes an expired access token instead of signing out', async () => {
-    refreshAccessToken.mockResolvedValue(true);
+    refreshAccessToken.mockResolvedValue('renewed');
 
     renderProvider();
 
     expect(await screen.findByTestId('who')).toHaveTextContent('admin@slimbooks.app');
   });
 
+  it('keeps the tokens when the server cannot say whether they are good', async () => {
+    isTokenExpired.mockReturnValue(false);
+    verifyToken.mockRejectedValue(new Error('502'));
+
+    renderProvider();
+
+    expect(await screen.findByTestId('who')).toHaveTextContent('anonymous');
+    expect(clearAuthTokens).not.toHaveBeenCalled();
+  });
+
+  it('keeps the tokens when the refresh could not be asked for', async () => {
+    refreshAccessToken.mockResolvedValue('unavailable');
+
+    renderProvider();
+
+    expect(await screen.findByTestId('who')).toHaveTextContent('anonymous');
+    expect(clearAuthTokens).not.toHaveBeenCalled();
+  });
+
   it('signs out when the refresh is declined', async () => {
-    refreshAccessToken.mockResolvedValue(false);
+    refreshAccessToken.mockResolvedValue('refused');
 
     renderProvider();
 

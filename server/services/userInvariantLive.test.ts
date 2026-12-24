@@ -53,13 +53,16 @@ type Bindable = number | string | bigint | Buffer | null;
  * broken when it is not.
  */
 const PROBE_TABLE = 'invariant_probe';
+/** The public projection reads each user's lock from here. */
+const ATTEMPTS_TABLE = 'invariant_probe_attempts';
 
 /**
  * `UserService` names `users` in its own SQL, so driving it against the probe
  * table means renaming the table on the way through. `live_admins` survives —
  * `_` is a word character, so the boundary does not match inside it.
  */
-const onProbe = (sql: string): string => sql.replace(/\busers\b/g, PROBE_TABLE);
+const onProbe = (sql: string): string =>
+  sql.replace(/\busers\b/g, PROBE_TABLE).replace(/\blogin_attempts\b/g, ATTEMPTS_TABLE);
 
 /** Every column `UserService`'s public projection selects, plus the guard's. */
 const SQLITE_DDL = `
@@ -109,7 +112,8 @@ describe('last-administrator guard on SQLite', () => {
   const db = new Database(':memory:');
 
   beforeAll(() => {
-    db.exec(SQLITE_DDL);
+    db.exec(SQLITE_DDL);
+    db.exec(`CREATE TABLE ${ATTEMPTS_TABLE} (email TEXT, locked_until INTEGER) STRICT`);
   });
 
   afterAll(() => {
@@ -240,7 +244,9 @@ live('last-administrator guard on a real MySQL-family server', () => {
   beforeAll(async () => {
     await db.connect({ driver: 'mysql', settings: settingsFrom(url as string) });
     await db.executeQuery(`DROP TABLE IF EXISTS ${PROBE_TABLE}`);
-    await db.executeQuery(MYSQL_DDL);
+    await db.executeQuery(MYSQL_DDL);
+    await db.executeQuery(`DROP TABLE IF EXISTS ${ATTEMPTS_TABLE}`);
+    await db.executeQuery(`CREATE TABLE ${ATTEMPTS_TABLE} (email VARCHAR(255), locked_until BIGINT NULL)`);
   }, DDL_TIMEOUT_MS);
 
   afterAll(async () => {

@@ -9,8 +9,8 @@ This guide covers using it. If you are installing or running it, start with
 
 ## Signing in
 
-Your administrator creates the first account when the install is set up. After
-that:
+Whoever installs Slimbooks creates the first account, using the setup code
+printed in the server log. After that:
 
 - **Sign in** at `/login`
 - **Forgot your password** emails a reset link, valid for one hour by default.
@@ -18,8 +18,9 @@ that:
 - **Sign up** appears only if your install has opened self-registration.
   Otherwise an administrator creates your account
 
-If sign-in fails repeatedly the account locks temporarily — five attempts by
-default, for thirty minutes. Wait, or ask an administrator.
+After repeated failures — five by default — that account cannot be tried again
+from the same network address for thirty minutes. Signing in from elsewhere still
+works. Wait, reset your password, or ask an administrator.
 
 ## The layout
 

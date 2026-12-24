@@ -85,13 +85,7 @@ const AppContent = () => {
   }, [isAuthenticated, startConnectionMonitoring, stopConnectionMonitoring]);
 
   // Show loading screen while auth or setup status is still resolving
-  if (loading || setupStatusLoading || !formattingReady) {
-    return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
-        <div className="text-muted-foreground">Loading...</div>
-      </div>
-    );
-  }
+  if (loading || setupStatusLoading) return <RouteLoadingFallback />;
 
   // A fresh install has no administrator yet. Every path renders the wizard
   // instead of the normal app until the first admin exists — there is no
@@ -109,6 +103,10 @@ const AppContent = () => {
       </ErrorBoundary>
     );
   }
+
+  // Asked after the wizard: creating the administrator starts this load, and
+  // waiting on it there would restart the wizard at its first step.
+  if (!formattingReady) return <RouteLoadingFallback />;
 
   return (
     <ErrorBoundary>

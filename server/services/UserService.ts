@@ -13,6 +13,16 @@ import { utcNow } from '../utils/utcTime.util.js';
 import { deleteUserSql, guardedUpdateSql } from '../utils/adminInvariant.util.js';
 import { isValidEmail } from '../utils/email.util.js';
 import { normalizeEmail } from '../utils/emailAddress.util.js';
+import { authService } from './AuthService.js';
+
+/**
+ * What a user list shows. Locked means barred from at least one address; the
+ * instant is a number computed here, so nothing a caller sends reaches the SQL.
+ */
+const publicColumns = (): string =>
+  `id, name, email, username, role, email_verified, last_login, failed_login_attempts, created_at, updated_at,
+   (SELECT MAX(locked_until) FROM login_attempts
+     WHERE login_attempts.email = LOWER(users.email) AND locked_until > ${Date.now()}) AS account_locked_until`;
 
 /**
  * User Management Service
@@ -26,8 +36,7 @@ export class UserService {
     const { limit = 100, offset = 0 } = options;
     
     return databaseService.getMany<UserPublic>(`
-      SELECT id, name, email, username, role, email_verified,
-             last_login, failed_login_attempts, account_locked_until, created_at, updated_at
+      SELECT ${publicColumns()}
       FROM users
       ORDER BY created_at DESC
       LIMIT ? OFFSET ?
@@ -43,8 +52,7 @@ export class UserService {
     }
 
     return databaseService.getOne<UserPublic>(`
-      SELECT id, name, email, username, role, email_verified,
-             last_login, failed_login_attempts, account_locked_until, created_at, updated_at
+      SELECT ${publicColumns()}
       FROM users
       WHERE id = ?
     `, [id]);
@@ -197,6 +205,10 @@ export class UserService {
 
     updateData.updated_at = utcNow();
 
+    if (updateData.email && updateData.email !== existingUser.email) {
+      await authService.forgetRecoveryState(id);
+    }
+
     // Only a role change can break the invariant. Changing a name cannot, and
     // promoting to administrator cannot — guarding those would refuse edits to
     // the sole administrator's own profile for no reason.
@@ -261,31 +273,6 @@ export class UserService {
     const result = await databaseService.executeQuery(deleteUserSql(), [id]);
 
     return result.changes > 0 ? 'applied' : 'refused';
-  }
-
-  /**
-   * Update user login attempts
-   */
-  async updateUserLoginAttempts(
-    userId: number,
-    attempts: number,
-    lockedUntil: string | null = null
-  ): Promise<boolean> {
-    if (!userId || typeof userId !== 'number') {
-      throw new Error('Valid user ID is required');
-    }
-
-    if (typeof attempts !== 'number' || attempts < 0) {
-      throw new Error('Valid attempts count is required');
-    }
-
-    const now = databaseService.dialect.now();
-    const changes = await databaseService.executeQuery(
-      `UPDATE users SET failed_login_attempts = ?, account_locked_until = ?, updated_at = ${now} WHERE id = ?`,
-      [attempts, lockedUntil, userId]
-    );
-
-    return changes.changes > 0;
   }
 
   /**
@@ -359,30 +346,12 @@ export class UserService {
     const { limit = 100, offset = 0 } = options;
 
     return databaseService.getMany<UserPublic>(`
-      SELECT id, name, email, username, role, email_verified,
-             last_login, failed_login_attempts, account_locked_until, created_at, updated_at
+      SELECT ${publicColumns()}
       FROM users
       WHERE role = ?
       ORDER BY created_at DESC
       LIMIT ? OFFSET ?
     `, [role, limit, offset]);
-  }
-
-  /**
-   * Get locked users
-   */
-  async getLockedUsers(options: ServiceOptions = {}): Promise<UserPublic[]> {
-    const { limit = 100, offset = 0 } = options;
-    const now = databaseService.dialect.now();
-
-    return databaseService.getMany<UserPublic>(`
-      SELECT id, name, email, username, role, email_verified,
-             last_login, failed_login_attempts, account_locked_until, created_at, updated_at
-      FROM users
-      WHERE account_locked_until IS NOT NULL AND account_locked_until > ${now}
-      ORDER BY account_locked_until DESC
-      LIMIT ? OFFSET ?
-    `, [limit, offset]);
   }
 
   /**
@@ -393,13 +362,11 @@ export class UserService {
       throw new Error('Valid user ID is required');
     }
 
-    const now = databaseService.dialect.now();
-    const changes = await databaseService.executeQuery(
-      `UPDATE users SET failed_login_attempts = 0, account_locked_until = NULL, updated_at = ${now} WHERE id = ?`,
-      [userId]
-    );
+    const user = await this.getUserById(userId);
+    if (!user) return false;
 
-    return changes.changes > 0;
+    await authService.clearFailedSignIns(user.email);
+    return true;
   }
 
   /**
@@ -414,8 +381,7 @@ export class UserService {
     const searchPattern = `%${searchTerm}%`;
 
     return databaseService.getMany<UserPublic>(`
-      SELECT id, name, email, username, role, email_verified,
-             last_login, failed_login_attempts, account_locked_until, created_at, updated_at
+      SELECT ${publicColumns()}
       FROM users
       WHERE (name LIKE ? OR email LIKE ? OR username LIKE ?)
       ORDER BY 
@@ -460,7 +426,8 @@ export class UserService {
         'SELECT COUNT(*) as count FROM users WHERE email_verified = 1'
       ),
       databaseService.getOne<{count: number}>(
-        `SELECT COUNT(*) as count FROM users WHERE account_locked_until IS NOT NULL AND account_locked_until > ${now}`
+        `SELECT COUNT(*) as count FROM users
+         WHERE LOWER(email) IN (SELECT email FROM login_attempts WHERE locked_until > ${now})`
       ),
       databaseService.getOne<{count: number}>(
         `SELECT COUNT(*) as count FROM users WHERE last_login > ${databaseService.dialect.nowMinus(7, 'day')}`

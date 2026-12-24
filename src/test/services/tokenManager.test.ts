@@ -42,7 +42,7 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   isAuthenticated.mockReturnValue(true);
   getRefreshToken.mockReturnValue('refresh-token');
-  refreshAccessToken.mockResolvedValue(true);
+  refreshAccessToken.mockResolvedValue('renewed');
   manager = new TokenManagerService();
 });
 
@@ -125,9 +125,20 @@ describe('expiry handling', () => {
     expect(onExpired).not.toHaveBeenCalled();
   });
 
+  it('keeps the session when the renewal could not be asked for', async () => {
+    tokenExpiringIn(-1);
+    refreshAccessToken.mockResolvedValue('unavailable');
+    const onExpired = vi.fn();
+
+    manager.startMonitoring(onExpired);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(onExpired).not.toHaveBeenCalled();
+  });
+
   it('signs the user out when the renewal is refused', async () => {
     tokenExpiringIn(-1);
-    refreshAccessToken.mockResolvedValue(false);
+    refreshAccessToken.mockResolvedValue('refused');
     const onExpired = vi.fn();
 
     manager.startMonitoring(onExpired);
@@ -222,7 +233,7 @@ describe('refreshToken', () => {
   });
 
   it('reports a failed refresh', async () => {
-    refreshAccessToken.mockResolvedValue(false);
+    refreshAccessToken.mockResolvedValue('refused');
 
     await expect(manager.refreshToken()).resolves.toBe(false);
   });

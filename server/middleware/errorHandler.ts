@@ -5,7 +5,7 @@ import { redactUrl } from '../utils/redact.util.js';
 import { type Request, type Response, type NextFunction } from 'express';
 import { type Server } from 'http';
 import { type Database } from 'better-sqlite3';
-import { loggingConfig } from '../config/index.js';
+import { loggingConfig, serverConfig } from '../config/index.js';
 
 interface SQLiteError extends Error {
   code: string;
@@ -204,11 +204,10 @@ export const errorHandler = (
   
   res.status(500).json({
     success: false,
-    error: process.env.NODE_ENV === 'production' 
-      ? 'Internal server error' 
-      : err.message,
+    error: serverConfig.isDevelopment ? err.message : 'Internal server error',
     type: 'INTERNAL_ERROR',
-    ...(process.env.NODE_ENV !== 'production' && { stack: err.stack })
+    // Detail only when asked for: unset or misspelt NODE_ENV says nothing.
+    ...(serverConfig.isDevelopment && { stack: err.stack })
   });
 };
 

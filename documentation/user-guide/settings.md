@@ -109,7 +109,8 @@ day-to-day use is in [payments](payments.md#stripe).
 Authentication policy — token lifetimes, password hashing strength, failed
 login limits and lockout duration, and whether email verification is required.
 
-Defaults: five failed attempts locks an account for thirty minutes; access
+Defaults: five failed attempts from one address lock that account, for that
+address, for thirty minutes; access
 tokens last two hours and refresh silently.
 
 ## Backup & restore

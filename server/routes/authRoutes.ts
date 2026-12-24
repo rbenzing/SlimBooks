@@ -40,6 +40,12 @@ export const createAuthRoutes = (runtime: Runtime): Router => {
   // Apply login rate limiting to authentication endpoints
   const loginRateLimit = createLoginRateLimit();
 
+  // Its own count: failed sign-ins must not stop a signed-in browser renewing.
+  const refreshRateLimit = createLoginRateLimit(
+    serverConfig.rateLimiting.loginWindowMs,
+    serverConfig.rateLimiting.loginMaxRequests * 6
+  );
+
   // User login
   router.post('/login',
     loginRateLimit,
@@ -97,7 +103,7 @@ export const createAuthRoutes = (runtime: Runtime): Router => {
 
   // Refresh JWT token
   router.post('/refresh-token',
-    loginRateLimit,
+    refreshRateLimit,
     refreshToken
   );
 

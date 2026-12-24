@@ -14,7 +14,7 @@ const publicUrl = secure ? 'https://localhost:8080' : base;
 const secret = () => randomBytes(32).toString('hex');
 const app = spawn('node', ['dist/server/index.js'], {
   cwd: '/app',
-  stdio: 'inherit',
+  stdio: ['inherit', 'pipe', 'inherit'],
   env: {
     ...process.env,
     CLIENT_URL: publicUrl,
@@ -22,6 +22,13 @@ const app = spawn('node', ['dist/server/index.js'], {
     JWT_REFRESH_SECRET: secret(),
     SESSION_SECRET: secret()
   }
+});
+
+// Read from the log, which is where whoever installs it reads it.
+let setupCode = '';
+app.stdout.on('data', chunk => {
+  process.stdout.write(chunk);
+  setupCode ||= /Setup code for the first administrator: (\S+)/.exec(chunk)?.[1] ?? '';
 });
 
 let token = '';
@@ -51,7 +58,8 @@ const main = async () => {
   if (!JSON.stringify(health).includes('"pdf":true')) throw new Error(`PDF unavailable: ${JSON.stringify(health)}`);
 
   const admin = { name: 'Smoke', email: 'smoke@example.com', username: 'smoke', password: 'Sm0ke!Test#Passw0rd' };
-  await call('POST', '/api/setup', admin);
+  if (!setupCode) throw new Error('No setup code was printed.');
+  await call('POST', '/api/setup', { ...admin, setupCode });
   const login = await (await call('POST', '/api/auth/login', admin)).json();
   token = login.data.token;
 

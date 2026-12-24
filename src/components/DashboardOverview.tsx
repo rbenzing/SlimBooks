@@ -12,11 +12,13 @@ import { getInvoiceTotal, invoiceRevenue, isBillableInvoice } from '@/utils/busi
 import { useFiscalSettings } from '@/hooks/useFiscalSettings.hook';
 import { getDateRangeForPeriod, filterByDateRange, type DateRangePeriod } from '@/utils/data';
 import { type DateRange, type Invoice, type Expense } from '@/types';
+import { PageLoadError } from '@/components/ui/LoadError.cpt';
 
 export const DashboardOverview = () => {
   const { fiscalYearStartMonth } = useFiscalSettings();
   const [selectedPeriod, setSelectedPeriod] = useState<DateRangePeriod>('this_year');
   const [customRange, setCustomRange] = useState<DateRange | undefined>(undefined);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [loadedData, setLoadedData] = useState({
     allInvoices: [] as Invoice[],
     allExpenses: [] as Expense[],
@@ -94,9 +96,12 @@ export const DashboardOverview = () => {
           authenticatedFetch('/api/expenses')
         ]);
 
-        const invoicesData = invoicesResponse.ok ? await invoicesResponse.json() : { data: { invoices: [] } };
-        const clientsData = clientsResponse.ok ? await clientsResponse.json() : { data: [] };
-        const expensesData = expensesResponse.ok ? await expensesResponse.json() : { data: { data: [] } };
+        if (!invoicesResponse.ok || !clientsResponse.ok || !expensesResponse.ok) {
+          throw new Error('The server refused a dashboard request');
+        }
+        const invoicesData = await invoicesResponse.json();
+        const clientsData = await clientsResponse.json();
+        const expensesData = await expensesResponse.json();
 
         const invoices = invoicesData.data?.invoices || [];
         const clients = clientsData.data || [];
@@ -109,11 +114,14 @@ export const DashboardOverview = () => {
         });
       } catch (error) {
         console.error('Error loading dashboard data:', error);
+        setLoadFailed(true);
       }
     };
 
     loadDashboardData();
   }, []);
+
+  if (loadFailed) return <PageLoadError title="Dashboard" what="your figures" />;
 
   return (
     <div className={themeClasses.page}>

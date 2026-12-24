@@ -6,6 +6,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/hooks/useTheme.hook';
 import { getToken } from '@/utils/api';
 import type { SettingsTabRef } from '@/types';
+import { LoadError } from '@/components/ui/LoadError.cpt';
 
 interface AppearanceSettingsTabProps {
   ref?: React.Ref<SettingsTabRef>;
@@ -18,11 +19,12 @@ export const AppearanceSettingsTab = ({ ref }: AppearanceSettingsTabProps) => {
   const [pdfFormat, setPdfFormat] = useState('A4');
   const [showStatCards, setShowStatCards] = useState(true);
   const [isLoaded, setIsLoaded] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [saveError, setSaveError] = useState<string>('');
 
   // Manual save function for Save button
   const saveSettings = useCallback(async () => {
-    if (!isLoaded) return;
+    if (!isLoaded) throw new Error('Settings have not loaded, so nothing was saved');
     
     // Clear any previous error
     setSaveError('');
@@ -97,14 +99,18 @@ export const AppearanceSettingsTab = ({ ref }: AppearanceSettingsTabProps) => {
           setInvoiceTemplate(localTemplate);
           setPdfFormat('A4'); // Default PDF format
 
-          // Save to database and clear localStorage
-          await sqliteService.setMultipleSettings({
-            'invoice_template': { value: localTemplate, category: 'appearance' },
-            'pdf_format': { value: { format: 'A4' }, category: 'appearance' }
-          });
-          
-          // Let useTheme hook handle theme migration
-          localStorage.removeItem('invoiceTemplate');
+          // Save to database and clear localStorage. Only an admin may write,
+          // and a refused migration is not a failed load.
+          try {
+            await sqliteService.setMultipleSettings({
+              'invoice_template': { value: localTemplate, category: 'appearance' },
+              'pdf_format': { value: { format: 'A4' }, category: 'appearance' }
+            });
+            // Let useTheme hook handle theme migration
+            localStorage.removeItem('invoiceTemplate');
+          } catch (error) {
+            console.warn('Could not store the appearance defaults:', error);
+          }
         } else {
           // Use database settings with proper type checking
           // Theme is already handled by useTheme hook
@@ -128,7 +134,7 @@ export const AppearanceSettingsTab = ({ ref }: AppearanceSettingsTabProps) => {
         setIsLoaded(true);
       } catch (error) {
         console.error('Error loading appearance settings:', error);
-        setIsLoaded(true);
+        setLoadFailed(true);
       }
     };
 
@@ -147,6 +153,8 @@ export const AppearanceSettingsTab = ({ ref }: AppearanceSettingsTabProps) => {
   const handleInvoiceTemplateChange = (newTemplate: string) => {
     setInvoiceTemplate(newTemplate);
   };
+
+  if (loadFailed) return <LoadError title="Appearance" />;
 
   return (
     <div className="bg-card rounded-lg shadow-xs border border-border p-6">

@@ -11,6 +11,13 @@ import { formatDateSync } from '@/components/ui/FormattedDate';
 import { themeClasses, getButtonClasses } from '@/utils/themeUtils.util';
 import { StatCard, StatCardGrid } from '@/components/ui/StatCard';
 import { type Client, type ClientFormData } from '@/types';
+import { PageLoadError } from '@/components/ui/LoadError.cpt';
+
+const isThisMonth = (instant: number): boolean => {
+  const date = new Date(instant);
+  const now = new Date();
+  return date.getMonth() === now.getMonth() && date.getFullYear() === now.getFullYear();
+};
 
 export const ClientManagement: React.FC = () => {
   const [uiState, setUiState] = useState({
@@ -37,17 +44,20 @@ export const ClientManagement: React.FC = () => {
   const updateFilters = (updates: Partial<typeof filters>) =>
     setFilters(prev => ({ ...prev, ...updates }));
 
+  const [loadFailed, setLoadFailed] = useState(false);
+
   const loadClients = async () => {
     try {
       const response = await authenticatedFetch('/api/clients');
       if (response.ok) {
         const data = await response.json();
         setClients(data.data || []);
+        setLoadFailed(false);
       } else {
         throw new Error('Failed to load clients');
       }
     } catch {
-      toast.error('Failed to load clients');
+      setLoadFailed(true);
     }
   };
 
@@ -255,6 +265,8 @@ export const ClientManagement: React.FC = () => {
     </div>
   );
 
+  if (loadFailed) return <PageLoadError title="Clients" what="your clients" />;
+
   if (uiState.showCreateForm) {
     return (
       <ClientForm
@@ -296,27 +308,11 @@ export const ClientManagement: React.FC = () => {
         <StatCardGrid className={themeClasses.statsGrid}>
           <StatCard label="Total Clients" value={clients.length} icon={Users} iconColor="blue" />
           <StatCard
-            label="Active This Month"
-            value={Math.floor(clients.length * 0.7)}
-            icon={Building}
-            iconColor="green"
-            valueColor="green"
-            size="medium"
-          />
-          <StatCard
             label="New This Month"
-            value={Math.floor(clients.length * 0.2)}
+            value={clients.filter(client => isThisMonth(client.created_at)).length}
             icon={Mail}
             iconColor="purple"
             valueColor="purple"
-            size="medium"
-          />
-          <StatCard
-            label="Response Rate"
-            value="94%"
-            icon={Phone}
-            iconColor="orange"
-            valueColor="orange"
             size="medium"
           />
         </StatCardGrid>

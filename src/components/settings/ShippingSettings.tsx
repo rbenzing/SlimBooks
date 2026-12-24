@@ -5,6 +5,8 @@ import { themeClasses } from '@/utils/themeUtils.util';
 import { type ShippingRate, validateShippingRateArray } from '@/types';
 import type { SettingsTabRef } from '@/types';
 import { useCurrency } from '@/hooks/useCurrency.hook';
+import { toast } from 'sonner';
+import { LoadError } from '@/components/ui/LoadError.cpt';
 
 interface ShippingSettingsProps {
   ref?: React.Ref<SettingsTabRef>;
@@ -15,6 +17,9 @@ export const ShippingSettings = ({ ref }: ShippingSettingsProps) => {
   const [shippingRates, setShippingRates] = useState<ShippingRate[]>([]);
   const [isEditing, setIsEditing] = useState<string | null>(null);
   const [editForm, setEditForm] = useState({ name: '', amount: 0 });
+  // Until the stored list is read, writing this one would replace it.
+  const [isLoaded, setIsLoaded] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   // Expose saveSettings method to parent component (no-op for shipping settings as they save immediately)
   useImperativeHandle(ref, () => ({
@@ -46,8 +51,6 @@ export const ShippingSettings = ({ ref }: ShippingSettingsProps) => {
 
           if (localStorageData) {
             defaultRates = JSON.parse(localStorageData);
-            // Clear localStorage after migration
-            localStorage.removeItem('shipping_rates');
           } else {
             defaultRates = [
               { id: '1', name: 'No Shipping', amount: 0, isDefault: true },
@@ -58,10 +61,19 @@ export const ShippingSettings = ({ ref }: ShippingSettingsProps) => {
           }
 
           setShippingRates(defaultRates);
-          await sqliteService.setSetting('shipping_rates', defaultRates, 'shipping');
+          try {
+            await sqliteService.setSetting('shipping_rates', defaultRates, 'shipping');
+            // Only once the server has it.
+            localStorage.removeItem('shipping_rates');
+          } catch (error) {
+            // Only an admin may write. The list was still read.
+            console.warn('Could not store the starting shipping rates:', error);
+          }
         }
+        setIsLoaded(true);
       } catch (error) {
         console.error('Error loading shipping rates:', error);
+        setLoadFailed(true);
       }
     };
 
@@ -69,6 +81,7 @@ export const ShippingSettings = ({ ref }: ShippingSettingsProps) => {
   }, []);
 
   const saveShippingRates = async (rates: ShippingRate[]) => {
+    const stored = shippingRates;
     setShippingRates(rates);
     try {
       // Use dynamic import to avoid circular dependencies
@@ -76,6 +89,8 @@ export const ShippingSettings = ({ ref }: ShippingSettingsProps) => {
       await sqliteService.setSetting('shipping_rates', rates, 'shipping');
     } catch (error) {
       console.error('Error saving shipping rates:', error);
+      setShippingRates(stored);
+      toast.error(`Failed to save shipping rates: ${(error as Error).message}`);
     }
   };
 
@@ -122,12 +137,15 @@ export const ShippingSettings = ({ ref }: ShippingSettingsProps) => {
     saveShippingRates(updated);
   };
 
+  if (loadFailed) return <LoadError title="Shipping Rates" />;
+
   return (
     <div className="bg-card rounded-lg shadow-xs border border-border p-6">
       <div className="flex justify-between items-center mb-6">
         <h3 className="text-lg font-medium text-card-foreground">Shipping Rates</h3>
         <button
           onClick={addShippingRate}
+          disabled={!isLoaded}
           className="flex items-center px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90"
         >
           <Plus className="h-4 w-4 mr-2" />

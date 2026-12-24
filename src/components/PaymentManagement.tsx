@@ -35,6 +35,7 @@ import { FormattedCurrency } from '@/components/ui/FormattedCurrency';
 import { useFiscalSettings } from '@/hooks/useFiscalSettings.hook';
 import { useRememberedPeriod } from '@/hooks/useRememberedPeriod.hook';
 import { type Payment } from '@/types';
+import { PageLoadError } from '@/components/ui/LoadError.cpt';
 
 export const PaymentManagement: React.FC = () => {
   const [uiState, setUiState] = useState({
@@ -70,6 +71,8 @@ export const PaymentManagement: React.FC = () => {
   const updateFilters = useCallback((updates: Partial<typeof filters>) =>
     setFilters(prev => ({ ...prev, ...updates })), []);
 
+  const [loadFailed, setLoadFailed] = useState(false);
+
   const loadPayments = useCallback(async () => {
     try {
       updateUiState({ loading: true });
@@ -79,12 +82,12 @@ export const PaymentManagement: React.FC = () => {
 
       if (data.success) {
         setPayments(data.data?.payments || []);
+        setLoadFailed(false);
       } else {
         throw new Error(data.message || 'Failed to load payments');
       }
     } catch {
-      toast.error('Failed to load payments');
-      setPayments([]);
+      setLoadFailed(true);
     } finally {
       updateUiState({ loading: false });
     }
@@ -341,6 +344,8 @@ export const PaymentManagement: React.FC = () => {
       ))}
     </div>
   );
+
+  if (loadFailed) return <PageLoadError title="Payments" what="your payments" />;
 
   if (uiState.showCreateForm) {
     return (

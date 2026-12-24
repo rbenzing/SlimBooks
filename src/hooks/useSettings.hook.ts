@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { toast } from 'sonner';
 import { getToken as getAuthToken } from '@/utils/api';
-import { debug, warn } from '@/utils/logger.util';
+import { debug } from '@/utils/logger.util';
 import type { SmtpSecurity } from '@/types';
 
 // Global cache to prevent multiple API calls for the same settings across all component instances
@@ -150,38 +150,25 @@ export function useSettings<T extends Record<string, unknown>>({
           await sqliteService.initialize();
         }
 
-        let savedSettings: unknown;
-        let apiCallSucceeded = false;
+        if (!apiEndpoint) {
+          return await sqliteService.getSetting(settingsKey);
+        }
 
-        // Try the specific API endpoint first if provided
-        if (apiEndpoint) {
-          try {
-            const response = await fetch(apiEndpoint, {
-              headers: {
-                'Authorization': `Bearer ${getAuthToken()}`
-              }
-            });
-
-            if (response.ok) {
-              const result = await response.json();
-              if (result.success) {
-                savedSettings = result.value || result.settings;
-                apiCallSucceeded = true;
-                debug(`[useSettings] API call succeeded for ${settingsKey}`, savedSettings ? 'with data' : 'with no data');
-              }
-            }
-          } catch (apiError) {
-            warn(`API endpoint ${apiEndpoint} failed, falling back to service:`, apiError);
+        // A failure here is a failure. Asking again under the bare key found
+        // no row, and "nothing stored" then put defaults on the form.
+        const response = await fetch(apiEndpoint, {
+          headers: {
+            'Authorization': `Bearer ${getAuthToken()}`
           }
+        });
+        if (!response.ok) {
+          throw new Error(`HTTP error! status: ${response.status}`);
         }
-
-        // Only fallback to service if no API endpoint was provided OR the API call failed
-        if (!apiEndpoint || (!apiCallSucceeded && !savedSettings)) {
-          debug(`[useSettings] Falling back to sqliteService.getSetting for ${settingsKey}`);
-          savedSettings = await sqliteService.getSetting(settingsKey);
+        const result = await response.json();
+        if (!result.success) {
+          throw new Error(result.error || 'Request failed');
         }
-
-        return savedSettings;
+        return result.value || result.settings;
       } catch (loadError) {
         console.error(`Error loading settings for ${settingsKey}:`, loadError);
         throw loadError;
@@ -213,10 +200,8 @@ export function useSettings<T extends Record<string, unknown>>({
       setError(`Failed to load settings: ${loadError.message}`);
       setSettingsState(defaultSettings);
 
-      // Update cache to prevent retry loops
-      cacheEntry.hasLoaded = true;
-      cacheEntry.isLoading = false;
-      delete cacheEntry.promise; // Clean up promise reference
+      // Forgotten rather than cached, so the next mount reads again.
+      globalSettingsCache.delete(cacheKey);
     } finally {
       setIsLoading(false);
     }
@@ -224,7 +209,8 @@ export function useSettings<T extends Record<string, unknown>>({
 
   // Save settings
   const saveSettings = useCallback(async () => {
-    if (!isLoaded) return;
+    // Rejects rather than returning: a quiet return reads as a saved form.
+    if (!isLoaded) throw new Error('Settings have not loaded, so nothing was saved');
 
     setIsSaving(true);
     setError(null);

@@ -12,6 +12,7 @@ import { StatCard, StatCardGrid } from '@/components/ui/StatCard';
 import { useAuth } from '@/contexts/AuthContext';
 import { usersService } from '@/services/users.svc';
 import { type ManagedUser, type UserSubmission } from '@/types';
+import { PageLoadError } from '@/components/ui/LoadError.cpt';
 
 export const UserManagement: React.FC = () => {
   const { user: currentUser, logout } = useAuth();
@@ -41,15 +42,19 @@ export const UserManagement: React.FC = () => {
   const updateFilters = (updates: Partial<typeof filters>) =>
     setFilters(prev => ({ ...prev, ...updates }));
 
+  const [loadFailed, setLoadFailed] = useState(false);
+
   const loadUsers = async () => {
     try {
       const data = await usersService.list();
       setUsers(data);
       setUsersLoadedAt(Date.now());
+      setLoadFailed(false);
     } catch (error) {
       // A non-admin who reaches this screen directly gets a 403 here — the
       // sidebar hides the entry, but this is the actual access control.
-      toast.error(error instanceof Error ? error.message : 'Failed to load users');
+      console.error('Error loading users:', error);
+      setLoadFailed(true);
     }
   };
 
@@ -170,6 +175,8 @@ export const UserManagement: React.FC = () => {
   ).length;
 
   const unverifiedCount = users.filter(user => !user.email_verified).length;
+
+  if (loadFailed) return <PageLoadError title="Users" what="the user list" />;
 
   if (uiState.showForm) {
     return (

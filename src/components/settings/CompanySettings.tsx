@@ -9,6 +9,7 @@ import { useCompanySettings } from '@/hooks/useSettings.hook';
 import { useAuth } from '@/contexts/AuthContext';
 import { themeClasses } from '@/utils/themeUtils.util';
 import type { SettingsTabRef } from '@/types';
+import { LoadError } from '@/components/ui/LoadError.cpt';
 
 interface CompanySettingsProps {
   ref?: React.Ref<SettingsTabRef>;
@@ -21,6 +22,7 @@ export const CompanySettings = ({ ref }: CompanySettingsProps) => {
     setSettings,
     saveSettings,
     isLoading,
+    isLoaded,
     error
   } = useCompanySettings();
 
@@ -63,21 +65,8 @@ export const CompanySettings = ({ ref }: CompanySettingsProps) => {
     );
   }
 
-  // Show error state
-  if (error) {
-    return (
-      <div className="bg-card rounded-lg shadow-xs border border-border p-6">
-        <div className="flex items-center mb-6">
-          <Building className="h-5 w-5 text-primary mr-2" />
-          <h3 className="text-lg font-medium text-card-foreground">Company Information</h3>
-        </div>
-        <div className="text-center py-8">
-          <div className="text-destructive mb-2">Error loading settings</div>
-          <div className="text-sm text-muted-foreground">{error}</div>
-        </div>
-      </div>
-    );
-  }
+  // A failed save also sets `error`; the form stays, so the edits do.
+  if (error && !isLoaded) return <LoadError title="Company Information" />;
 
   return (
     <div className="bg-card rounded-lg shadow-xs border border-border p-6">

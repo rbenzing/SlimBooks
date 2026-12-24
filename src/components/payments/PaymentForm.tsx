@@ -8,6 +8,7 @@ import { type Payment, type PaymentFormProps } from '@/types';
 import { type Invoice } from '@/types';
 import { FormattedCurrency } from '@/components/ui/FormattedCurrency';
 import { useCurrency } from '@/hooks/useCurrency.hook';
+import { useSingleFlight } from '@/hooks/useSingleFlight.hook';
 import { toCalendarDay } from '@/utils/data';
 import { getInvoiceTotal } from '@/utils/business/invoice.util';
 
@@ -86,6 +87,8 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({
     }
   };
 
+  const [save, isSaving] = useSingleFlight(onSave);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     
@@ -103,7 +106,7 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({
       ...(formData.status === 'refunded' && formData.refunded_date && { refunded_date: formData.refunded_date })
     };
     
-    onSave(paymentData);
+    save(paymentData);
   };
 
   const selectInvoice = (invoice: Invoice) => {
@@ -392,6 +395,7 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({
                 </button>
                 <button
                   type="submit"
+                  disabled={isSaving}
                   className={getButtonClasses('primary')}
                 >
                   {payment ? 'Update Payment' : 'Save Payment'}

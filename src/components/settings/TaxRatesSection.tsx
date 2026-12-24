@@ -3,6 +3,8 @@ import { useState, useEffect } from 'react';
 import { Plus, Edit2, Trash2 } from 'lucide-react';
 import { themeClasses, getButtonClasses } from '@/utils/themeUtils.util';
 import { type TaxRate, validateTaxRateArray } from '@/types';
+import { toast } from 'sonner';
+import { LoadError } from '@/components/ui/LoadError.cpt';
 
 /**
  * Tax rate management, formerly its own "Tax Rates" tab — now a section of
@@ -21,6 +23,9 @@ export const TaxRatesSection: React.FC = () => {
   const [taxRates, setTaxRates] = useState<TaxRate[]>([]);
   const [isEditing, setIsEditing] = useState<string | null>(null);
   const [editForm, setEditForm] = useState({ name: '', rate: 0 });
+  // Until the stored list is read, writing this one would replace it.
+  const [isLoaded, setIsLoaded] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   useEffect(() => {
     const loadTaxRates = async () => {
@@ -45,10 +50,17 @@ export const TaxRatesSection: React.FC = () => {
             { id: '3', name: 'City Tax', rate: 2.5, isDefault: false }
           ];
           setTaxRates(defaultRates);
-          await sqliteService.setSetting('tax_rates', defaultRates, 'tax');
+          try {
+            await sqliteService.setSetting('tax_rates', defaultRates, 'tax');
+          } catch (error) {
+            // Only an admin may write. The list was still read.
+            console.warn('Could not store the starting tax rates:', error);
+          }
         }
+        setIsLoaded(true);
       } catch (error) {
         console.error('Error loading tax rates:', error);
+        setLoadFailed(true);
       }
     };
 
@@ -56,6 +68,7 @@ export const TaxRatesSection: React.FC = () => {
   }, []);
 
   const saveTaxRates = async (rates: TaxRate[]) => {
+    const stored = taxRates;
     setTaxRates(rates);
     try {
       // Use dynamic import to avoid circular dependencies
@@ -63,6 +76,8 @@ export const TaxRatesSection: React.FC = () => {
       await sqliteService.setSetting('tax_rates', rates, 'tax');
     } catch (error) {
       console.error('Error saving tax rates:', error);
+      setTaxRates(stored);
+      toast.error(`Failed to save tax rates: ${(error as Error).message}`);
     }
   };
 
@@ -109,12 +124,15 @@ export const TaxRatesSection: React.FC = () => {
     saveTaxRates(updated);
   };
 
+  if (loadFailed) return <LoadError title="Tax Rates" />;
+
   return (
     <div>
       <div className="flex justify-between items-center mb-4">
         <h4 className={themeClasses.cardTitle}>Tax Rates</h4>
         <button
           onClick={addTaxRate}
+          disabled={!isLoaded}
           className={getButtonClasses('primary')}
         >
           <Plus className={themeClasses.iconButton} />

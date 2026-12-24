@@ -8,20 +8,13 @@ import { formatDateSync } from '@/components/ui/FormattedDate';
 import { themeClasses, getButtonClasses, getIconColorClasses } from '@/utils/themeUtils.util';
 import { FormattedCurrency } from '@/components/ui/FormattedCurrency';
 import type { InvoiceTemplateFormData, RecurringTemplateWithClient } from '@/types';
+import { LoadError } from '@/components/ui/LoadError.cpt';
 
 const fetchTemplates = async (): Promise<RecurringTemplateWithClient[]> => {
-  try {
-    const response = await authenticatedFetch('/api/recurring-templates/active');
-    if (response.ok) {
-      const data = await response.json();
-      return data.data || [];
-    }
-    console.error('Failed to load templates');
-    return [];
-  } catch (error) {
-    console.error('Error loading templates:', error);
-    return [];
-  }
+  const response = await authenticatedFetch('/api/recurring-templates/active');
+  if (!response.ok) throw new Error('Failed to load templates');
+  const data = await response.json();
+  return data.data || [];
 };
 
 export const TemplatesTab = () => {
@@ -35,12 +28,24 @@ export const TemplatesTab = () => {
   const [clientFilter, setClientFilter] = useState('all');
   const [viewMode, setViewMode] = useState<'panel' | 'table'>('panel');
 
+  const [loadFailed, setLoadFailed] = useState(false);
+
   const loadTemplates = async () => {
-    setTemplates(await fetchTemplates());
+    try {
+      setTemplates(await fetchTemplates());
+      setLoadFailed(false);
+    } catch (error) {
+      console.error('Error loading templates:', error);
+      setLoadFailed(true);
+    }
   };
 
   useEffect(() => {
-    fetchTemplates().then(setTemplates);
+    // State is only set after the request resolves, never synchronously in the effect body
+    const loadOnMount = async () => {
+      await loadTemplates();
+    };
+    loadOnMount();
   }, []);
 
   const filteredTemplates = templates.filter(template => {
@@ -268,6 +273,8 @@ export const TemplatesTab = () => {
       </div>
     </div>
   );
+
+  if (loadFailed) return <LoadError title="Recurring Templates" what="your templates" />;
 
   return (
     <div>

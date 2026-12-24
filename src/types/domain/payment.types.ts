@@ -67,7 +67,7 @@ export interface BulkPaymentOperation {
 // Component prop interfaces
 export interface PaymentFormProps {
   payment?: Payment | null;
-  onSave: (paymentData: PaymentFormData) => void;
+  onSave: (paymentData: PaymentFormData) => void | Promise<void>;
   onCancel: () => void;
   preselectedInvoiceId?: number;
   preselectedClientName?: string;

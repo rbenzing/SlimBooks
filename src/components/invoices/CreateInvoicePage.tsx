@@ -216,7 +216,7 @@ export const CreateInvoicePage: React.FC<CreateInvoicePageProps> = ({ editingInv
   };
 
   const handleSave = async () => {
-    if (!isValidForSave() || viewOnly || isSaving) {
+    if (!isValidForSave() || viewOnly || isSaving || isSending) {
       return;
     }
 
@@ -303,11 +303,12 @@ export const CreateInvoicePage: React.FC<CreateInvoicePageProps> = ({ editingInv
   };
 
   const handleSendInvoice = async () => {
-    if (!isValidForSend() || viewOnly || isSending) {
+    if (!isValidForSend() || viewOnly || isSending || isSaving) {
       return;
     }
 
     setIsSending(true);
+    let createdId: number | undefined;
     try {
       // Auto-fill due date if not set
       const updatedInvoiceData = { ...invoiceData };
@@ -364,6 +365,7 @@ export const CreateInvoicePage: React.FC<CreateInvoicePageProps> = ({ editingInv
         });
         const result = await response.json();
         invoiceId = result.data.id;
+        createdId = invoiceId;
       }
 
       // Update email status to sending
@@ -392,7 +394,13 @@ export const CreateInvoicePage: React.FC<CreateInvoicePageProps> = ({ editingInv
       navigate('/invoices');
     } catch (error) {
       console.error('Error sending invoice:', error);
-      toast.error('Error sending invoice. Please try again.');
+      if (createdId === undefined) {
+        toast.error('Error sending invoice. Please try again.');
+      } else {
+        // The invoice exists. Staying here, a retry would create another.
+        toast.error('The invoice was saved but could not be sent. Send it from this page.');
+        navigate(`/invoices/edit/${createdId}`, { replace: true });
+      }
     } finally {
       setIsSending(false);
     }
@@ -442,7 +450,7 @@ export const CreateInvoicePage: React.FC<CreateInvoicePageProps> = ({ editingInv
             <div className="flex space-x-3">
               <button
                 onClick={handleSave}
-                disabled={!isValidForSave() || isSaving}
+                disabled={!isValidForSave() || isSaving || isSending}
                 className="px-4 py-2 bg-secondary text-secondary-foreground rounded-lg hover:bg-secondary/90 disabled:bg-muted disabled:cursor-not-allowed transition-colors"
               >
                 {isSaving ? 'Saving...' : (editingInvoice ? 'Update Invoice' : 'Save Invoice')}
@@ -475,7 +483,7 @@ export const CreateInvoicePage: React.FC<CreateInvoicePageProps> = ({ editingInv
                   return (
                     <button
                       onClick={handleSendInvoice}
-                      disabled={!isValidForSend() || isSending}
+                      disabled={!isValidForSend() || isSending || isSaving}
                       className="px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 disabled:bg-muted disabled:cursor-not-allowed transition-colors flex items-center"
                     >
                       <Send className="h-4 w-4 mr-2" />

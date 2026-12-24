@@ -4,6 +4,7 @@ import { themeClasses } from '@/utils/themeUtils.util';
 import { toast } from 'sonner';
 import { stripeService } from '@/services/stripe.svc';
 import type { SettingsTabRef, ProjectSettings, StripeStatus, StripeAccountSummary } from '@/types';
+import { LoadError } from '@/components/ui/LoadError.cpt';
 
 /**
  * Stripe credentials and connection.
@@ -62,7 +63,6 @@ export const StripeSettingsTab = ({ ref }: StripeSettingsTabProps) => {
       setEnvConfigured(projectSettings?.stripe?.env_configured ?? false);
     } catch (error) {
       console.error('Error loading Stripe status:', error);
-      toast.error('Failed to load Stripe status');
     } finally {
       setIsLoading(false);
     }
@@ -77,6 +77,8 @@ export const StripeSettingsTab = ({ ref }: StripeSettingsTabProps) => {
   }, [loadStatus]);
 
   const saveSettings = useCallback(async () => {
+    if (!status) throw new Error('Settings have not loaded, so nothing was saved');
+
     try {
       const { sqliteService } = await import('@/services/sqlite.svc');
 
@@ -112,9 +114,9 @@ export const StripeSettingsTab = ({ ref }: StripeSettingsTabProps) => {
       toast.success('Stripe settings saved successfully');
     } catch (error) {
       console.error('Error saving Stripe settings:', error);
-      toast.error('Failed to save Stripe settings');
+      throw error;
     }
-  }, [isEnabled, publishableKey, secretKey, webhookSecret, loadStatus]);
+  }, [status, isEnabled, publishableKey, secretKey, webhookSecret, loadStatus]);
 
   useImperativeHandle(ref, () => ({ saveSettings }), [saveSettings]);
 
@@ -196,6 +198,8 @@ export const StripeSettingsTab = ({ ref }: StripeSettingsTabProps) => {
       </div>
     );
   }
+
+  if (!status) return <LoadError title="Stripe" />;
 
   return (
     <div className="space-y-6">

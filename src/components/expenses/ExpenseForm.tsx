@@ -8,6 +8,7 @@ import { toCalendarDay } from '@/utils/data';
 import { describeTaxTreatment } from '@shared/scheduleC.util';
 import { toast } from 'sonner';
 import { ReceiptList } from './ReceiptList';
+import { useSingleFlight } from '@/hooks/useSingleFlight.hook';
 import { EXPENSE_CATEGORIES, EXPENSE_STATUSES, type ExpenseStatus, type ExpenseFormProps } from '@/types';
 
 const RECEIPT_TYPES = ['image/jpeg', 'image/png', 'application/pdf'];
@@ -60,6 +61,8 @@ export const ExpenseForm: React.FC<ExpenseFormProps> = ({ expense, onSave, onCan
     confirmNavigation('cancel');
   };
 
+  const [save, isSaving] = useSingleFlight(onSave);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     
@@ -72,7 +75,7 @@ export const ExpenseForm: React.FC<ExpenseFormProps> = ({ expense, onSave, onCan
       status: formData.status
     };
     
-    onSave(expenseData, receipts);
+    save(expenseData, receipts);
   };
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -261,6 +264,7 @@ export const ExpenseForm: React.FC<ExpenseFormProps> = ({ expense, onSave, onCan
               </button>
               <button
                 type="submit"
+                disabled={isSaving}
                 className={getButtonClasses('primary')}
               >
                 {expense ? 'Update Expense' : 'Save Expense'}

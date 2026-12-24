@@ -36,6 +36,7 @@ import { FormattedCurrency } from '@/components/ui/FormattedCurrency';
 import { useFiscalSettings } from '@/hooks/useFiscalSettings.hook';
 import { useRememberedPeriod } from '@/hooks/useRememberedPeriod.hook';
 import { type Expense } from '@/types';
+import { PageLoadError } from '@/components/ui/LoadError.cpt';
 
 export const ExpenseManagement: React.FC = () => {
   const [uiState, setUiState] = useState({
@@ -70,6 +71,8 @@ export const ExpenseManagement: React.FC = () => {
   const updateFilters = (updates: Partial<typeof filters>) =>
     setFilters(prev => ({ ...prev, ...updates }));
 
+  const [loadFailed, setLoadFailed] = useState(false);
+
   const loadExpenses = async () => {
     try {
       const response = await authenticatedFetch('/api/expenses');
@@ -85,13 +88,13 @@ export const ExpenseManagement: React.FC = () => {
         );
 
         setExpenses(validExpenses);
+        setLoadFailed(false);
       } else {
         throw new Error('Failed to load expenses');
       }
     } catch (error) {
       console.error('Error loading expenses:', error);
-      toast.error('Failed to load expenses');
-      setExpenses([]); // Set empty array as fallback
+      setLoadFailed(true);
     }
   };
 
@@ -337,6 +340,8 @@ export const ExpenseManagement: React.FC = () => {
       ))}
     </div>
   );
+
+  if (loadFailed) return <PageLoadError title="Expenses" what="your expenses" />;
 
   if (uiState.showCreateForm) {
     return (

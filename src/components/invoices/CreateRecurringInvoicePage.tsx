@@ -9,6 +9,7 @@ import { themeClasses } from '@/utils/themeUtils.util';
 import { calculateInvoiceTotal } from '@/utils/business/invoice.util';
 import { loadRateSettings } from '@/utils/business/rateSettings.util';
 import { useCurrency } from '@/hooks/useCurrency.hook';
+import { useSingleFlight } from '@/hooks/useSingleFlight.hook';
 import type { Client, InvoiceTemplate, TaxRate, ShippingRate } from '@/types';
 
 interface LineItem {
@@ -252,7 +253,7 @@ export const CreateRecurringInvoicePage: React.FC<CreateRecurringInvoicePageProp
     return true;
   };
 
-  const handleSave = async () => {
+  const saveTemplate = async () => {
     if (!isValidForSave()) {
       return;
     }
@@ -299,6 +300,8 @@ export const CreateRecurringInvoicePage: React.FC<CreateRecurringInvoicePageProp
     }
   };
 
+  const [handleSave, isSaving] = useSingleFlight(saveTemplate);
+
   const handleLogoUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (file) {
@@ -336,7 +339,7 @@ export const CreateRecurringInvoicePage: React.FC<CreateRecurringInvoicePageProp
           <div className="flex space-x-3">
             <button
               onClick={handleSave}
-              disabled={!isValidForSave()}
+              disabled={!isValidForSave() || isSaving}
               className="px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 disabled:bg-muted disabled:cursor-not-allowed transition-colors"
             >
               {(editingTemplate || loadedTemplate) ? 'Update Template' : 'Save Template'}

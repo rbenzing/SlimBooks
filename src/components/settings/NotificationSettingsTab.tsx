@@ -5,6 +5,7 @@ import { themeClasses } from '@/utils/themeUtils.util';
 import { toast } from 'sonner';
 import { useNotificationSettings } from '@/hooks/useSettings.hook';
 import type { SettingsTabRef } from '@/types';
+import { LoadError } from '@/components/ui/LoadError.cpt';
 
 interface NotificationSettingsTabProps {
   ref?: React.Ref<SettingsTabRef>;
@@ -16,6 +17,7 @@ export const NotificationSettingsTab = ({ ref }: NotificationSettingsTabProps) =
     setSettings,
     saveSettings,
     isLoading,
+    isLoaded,
     error
   } = useNotificationSettings();
 
@@ -77,21 +79,8 @@ export const NotificationSettingsTab = ({ ref }: NotificationSettingsTabProps) =
     );
   }
 
-  // Show error state
-  if (error) {
-    return (
-      <div className="bg-card rounded-lg shadow-xs border border-border p-6">
-        <div className="flex items-center mb-6">
-          <Bell className="h-5 w-5 text-primary mr-2" />
-          <h3 className="text-lg font-medium text-card-foreground">Toast Notifications</h3>
-        </div>
-        <div className="text-center py-8">
-          <div className="text-destructive mb-2">Error loading settings</div>
-          <div className="text-sm text-muted-foreground">{error}</div>
-        </div>
-      </div>
-    );
-  }
+  // A failed save also sets `error`; the form stays, so the edits do.
+  if (error && !isLoaded) return <LoadError title="Toast Notifications" />;
 
   return (
     <div className="space-y-6">

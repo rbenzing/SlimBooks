@@ -1,6 +1,7 @@
 
 import React, { useState, useEffect } from 'react';
 import Modal from '@/components/ui/modal.cpt';
+import { useSingleFlight } from '@/hooks/useSingleFlight.hook';
 import { authenticatedFetch } from '@/utils/api';
 import { themeClasses, getButtonClasses } from '@/utils/themeUtils.util';
 import type { InvoiceTemplate, InvoiceTemplateFormData, Client } from '@/types';
@@ -59,9 +60,11 @@ export const TemplateForm: React.FC<TemplateFormProps> = ({ isOpen, onClose, onS
     loadClients();
   }, [isOpen]);
 
+  const [save, isSaving] = useSingleFlight(onSave);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    onSave({
+    save({
       ...formData,
       frequency: formData.frequency as InvoiceTemplateFormData['frequency'],
       client_id: parseInt(formData.client_id),
@@ -184,6 +187,7 @@ export const TemplateForm: React.FC<TemplateFormProps> = ({ isOpen, onClose, onS
           </button>
           <button
             type="submit"
+            disabled={isSaving}
             className={getButtonClasses('primary')}
           >
             {template ? 'Update Template' : 'Create Template'}

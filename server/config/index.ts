@@ -1,7 +1,7 @@
 // Configuration management for Slimbooks server
 // Centralizes all environment variables and app settings with TypeScript type safety
 
-import dotenv from 'dotenv';
+import '../runtime/loadEnv.js';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import { existsSync, readFileSync } from 'fs';
@@ -40,9 +40,6 @@ const findProjectRoot = (): string => {
 };
 
 const projectRoot = findProjectRoot();
-
-// Load environment variables from project root
-dotenv.config({ path: join(projectRoot, '.env') });
 
 /**
  * The application version, read from package.json.

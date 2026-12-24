@@ -9,6 +9,7 @@
 // and the graceful path — closing the database, checkpointing the WAL — never
 // executed once.
 
+import './runtime/loadEnv.js';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startServer } from './app.js';

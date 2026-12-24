@@ -72,6 +72,14 @@ jobs:
       - name: Build
         run: npm run build
 
+      # An installed copy has a .env and nothing exported. A restore that only
+      # works from a shell with the variables set is found during an emergency.
+      - name: Operator tools read .env
+        run: |
+          printf 'CLIENT_URL=http://localhost:3002\nDATA_DIR=%s\n' "$RUNNER_TEMP/cli-data" > .env
+          env -u CLIENT_URL -u DATA_DIR npm run db:export -- "$RUNNER_TEMP/cli-dump.json"
+          test -f "$RUNNER_TEMP/cli-data/slimbooks.db"
+
   database:
     name: Server suite on ${{ matrix.engine.name }}
     runs-on: ubuntu-latest

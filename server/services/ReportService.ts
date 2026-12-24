@@ -6,6 +6,7 @@ import { buildPeriodBuckets, periodKeyFor } from '../utils/reportPeriods.util.js
 import { isBillable, revenueOf } from '../utils/invoiceRules.util.js';
 import { utcDayEnd, utcDayStart, utcNow } from '../utils/utcTime.util.js';
 import { buildTaxYear, toCents, type IncomeEntry, type TaxExpense } from '../utils/taxYear.util.js';
+import { isProfitCost } from '../shared/scheduleC.util.js';
 import { asListed } from './billedClient.util.js';
 import {
   type Client,
@@ -379,7 +380,7 @@ export class ReportService {
       WHERE date >= ? AND date <= ?
       AND deleted_at IS NULL
       ORDER BY date DESC
-    `, [startDate, endDate])).filter(isCost);
+    `, [startDate, endDate])).filter(isProfitCost);
 
     // Calculate revenue
     const paidRevenue = invoices

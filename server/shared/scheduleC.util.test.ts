@@ -35,6 +35,12 @@ describe('Schedule C treatment of a category', () => {
     expect(taxTreatmentOf(category).line).toBe(line);
   });
 
+  it('never deducts sales tax that was passed on to the state', () => {
+    expect(EXPENSE_CATEGORIES).toContain('Sales Tax Remitted');
+    expect(taxTreatmentOf('Sales Tax Remitted')).toMatchObject({ line: null, deductibleShare: 0 });
+    expect(describeTaxTreatment('Taxes & Licenses')).toContain('Sales Tax Remitted');
+  });
+
   it('labels the lines as the form does', () => {
     expect(SCHEDULE_C_LINES['16c']).toBe('Interest: other');
     expect(SCHEDULE_C_LINES['24b']).toBe('Deductible meals');

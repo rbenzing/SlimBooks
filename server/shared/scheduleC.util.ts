@@ -38,6 +38,9 @@ export interface TaxTreatment {
 const on = (line: ScheduleCLine, note?: string): TaxTreatment =>
   ({ line, deductibleShare: 1, ...(note && { note }) });
 
+/** Passing on collected sales tax, which was never counted as income. */
+const SALES_TAX_REMITTED = 'Sales Tax Remitted';
+
 const TREATMENTS = {
   'Car & Truck': on('9', 'Claim actual costs or the mileage rate for a vehicle, not both.'),
   'Commissions & Fees': on('10'),
@@ -59,7 +62,12 @@ const TREATMENTS = {
   'Repairs & Maintenance': on('21'),
   'Software & Subscriptions': on('27b'),
   'Supplies': on('22', 'Materials used up in the work; office stationery is Office Supplies.'),
-  'Taxes & Licenses': on('23'),
+  'Taxes & Licenses': on('23', `Sales tax you added to invoices and paid over goes in ${SALES_TAX_REMITTED}. Federal income tax is not deductible.`),
+  [SALES_TAX_REMITTED]: {
+    line: null,
+    deductibleShare: 0,
+    note: 'The sales tax you collected is left out of income, so paying it over is not an expense.'
+  },
   'Travel': on('24a'),
   'Utilities': on('25'),
   'Wages': on('26'),
@@ -82,6 +90,10 @@ export const taxTreatmentOf = (category: string | undefined): TaxTreatment => {
       : 'Pick one of the listed categories to give it a line.'
   };
 };
+
+/** Whether an expense counts against profit. Rejected ones were never a cost. */
+export const isProfitCost = (expense: { status?: string | null | undefined; category?: string | null | undefined }): boolean =>
+  expense.status !== 'rejected' && expense.category !== SALES_TAX_REMITTED;
 
 export const describeTaxTreatment = (category: string | undefined): string => {
   const { line, deductibleShare, note } = taxTreatmentOf(category);

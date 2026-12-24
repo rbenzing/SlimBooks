@@ -3,6 +3,7 @@
 // Loads a dump into the configured database, whose schema must already exist
 // and whose tables must be empty. Operator tool.
 
+import '../runtime/loadEnv.js';
 import { readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';

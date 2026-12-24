@@ -13,6 +13,7 @@ import { useFiscalSettings } from '@/hooks/useFiscalSettings.hook';
 import { getDateRangeForPeriod, filterByDateRange, type DateRangePeriod } from '@/utils/data';
 import { type DateRange, type Invoice, type Expense } from '@/types';
 import { PageLoadError } from '@/components/ui/LoadError.cpt';
+import { isProfitCost } from '@shared/scheduleC.util';
 
 export const DashboardOverview = () => {
   const { fiscalYearStartMonth } = useFiscalSettings();
@@ -69,7 +70,7 @@ export const DashboardOverview = () => {
       return amount < 0 ? sum + amount : sum;
     }, 0));
 
-    const totalExpenses = filteredExpenses.filter(expense => expense.status !== 'rejected').reduce((sum, expense) => sum + expense.amount, 0);
+    const totalExpenses = filteredExpenses.filter(isProfitCost).reduce((sum, expense) => sum + expense.amount, 0);
     const recentInvoices = filteredInvoices.slice(0, 5);
 
     return {

@@ -14,6 +14,15 @@ Upgrade instructions live in
 
 ### Upgrading
 
+- Expenses that record paying sales tax to your state should use the new
+  **Sales Tax Remitted** category. Filed under Taxes & Licenses they are
+  deducted, although the tax was never counted as income.
+- `.env.example` set `HOST=localhost`, which lets only the server itself reach
+  the app. Remove the line unless a proxy on the same machine is the only client.
+- Docker behind a proxy: set `DOCKER_TLS_MODE=proxy`. `TLS_MODE` in `.env` is
+  overridden by the compose file.
+- Bulk deletes and edits of expenses made before this release kept no earlier
+  values in the audit trail.
 - `JWT_REFRESH_SECRET` is now required. The server refuses to start without it.
   Generate one with `scripts/generate-secrets.sh`.
 - `.env.example` set `NODE_ENV=development`. Set `production` on a live install.
@@ -97,6 +106,12 @@ Upgrade instructions live in
 
 ### Fixed
 
+- Bulk deletes and bulk edits of expenses now keep each row as it was in the
+  audit trail, and a bulk edit is recorded as an update.
+- `db:export`, `db:import` and `user:unlock` read `.env`, as the server does.
+- Sales tax paid to the state can be recorded without being deducted or reducing
+  profit.
+- The payments guide no longer suggests leaving a held cheque as pending.
 - The date format, currency and invoice template settings take effect, without a
   reload.
 - A refused sign-in says why, and "Resend verification" works.

@@ -14,7 +14,8 @@ import {
   asyncHandler,
   generateToken,
   generateRefreshToken,
-  verifyRefreshToken
+  verifyRefreshToken,
+  isSessionRevoked
 } from '../middleware/index.js';
 import { normalizeEmail } from '../utils/emailAddress.util.js';
 import { isValidEmail } from '../utils/email.util.js';
@@ -157,6 +158,11 @@ export const register = asyncHandler(async (req: Request<object, RegisterRespons
 
   if (!name || !email || !password) {
     throw new ValidationError('Name, email, and password are required');
+  }
+
+  // Setup makes the first account an administrator, and refuses once any exists.
+  if (!(await authService.hasAccounts())) {
+    throw new ValidationError('Finish setting up this installation before registering');
   }
 
   // Hash password
@@ -348,15 +354,12 @@ export const refreshToken = asyncHandler(async (req: Request<object, RefreshToke
     throw new AuthenticationError('Token refresh failed');
   }
 
-  // Everything that revokes a session is checked here: removal and a password
-  // change since the token was issued. A failed-login lockout does not: anyone
+  // Everything that revokes a session is checked here: removal, and a password
+  // change or sign-out since the token was issued. A failed-login lockout does not: anyone
   // who knows the address can trigger one.
   const user = await authService.getUserById(session.userId);
 
-  if (
-    !user
-    || session.issuedAt < Number(user.password_updated_at ?? 0)
-  ) {
+  if (!user || isSessionRevoked(session.issuedAt, user)) {
     throw new AuthenticationError('Token refresh failed');
   }
 
@@ -365,6 +368,28 @@ export const refreshToken = asyncHandler(async (req: Request<object, RefreshToke
     data: { user, token: generateToken(user) },
     message: 'Token refreshed successfully'
   });
+});
+
+/** Sign out: every token the account holds stops working. */
+export const logout = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+  const user = req.user;
+
+  if (!user) {
+    throw new AuthenticationError('User not authenticated');
+  }
+
+  await authService.revokeSessions(user.id);
+  await auditService.record({
+    action: 'auth.logout',
+    outcome: 'success',
+    actorUserId: user.id,
+    actorEmail: user.email,
+    targetType: 'user',
+    targetId: user.id,
+    ipAddress: actorIp(req)
+  });
+
+  res.json({ success: true, message: 'Signed out' });
 });
 
 /**
@@ -405,6 +430,9 @@ export const updateProfile = asyncHandler(async (req: Request, res: Response): P
   if (name) updateData.name = name;
   let verifyNewAddress = false;
   if (email && email !== user.email) {
+    if (!(await authService.isCurrentPassword(user.id, req.body.currentPassword))) {
+      throw new ValidationError('Enter your current password to change your email address');
+    }
     updateData.email = email;
     verifyNewAddress = await authService.isEmailVerificationRequired();
     if (verifyNewAddress) {
@@ -486,6 +514,7 @@ export const changePassword = asyncHandler(async (req: Request, res: Response): 
 
   res.json({
     success: true,
+    data: { token: generateToken(user), refreshToken: generateRefreshToken(user) },
     message: 'Password changed successfully'
   });
 });

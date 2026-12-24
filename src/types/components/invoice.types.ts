@@ -26,7 +26,11 @@ export interface InvoiceWithClient extends Invoice {
  * Payload returned by `GET /api/invoices/public/:id` — an invoice with its
  * client columns plus the settings needed to render it without an account.
  */
-export interface PublicInvoiceData extends InvoiceWithClient {
+export interface PublicInvoiceData extends Pick<InvoiceWithClient,
+  'id' | 'invoice_number' | 'issue_date' | 'due_date' | 'status' | 'amount' | 'total_amount' | 'tax_amount'
+  | 'shipping_amount' | 'description' | 'notes' | 'line_items' | 'client_name' | 'client_company'
+  | 'client_email' | 'client_phone' | 'client_address' | 'client_city' | 'client_state' | 'client_zip'
+  | 'client_country'> {
   companySettings?: CompanySettings | null;
   invoiceTemplate?: string;
   currencySettings?: CurrencySettings | null;

@@ -1,6 +1,7 @@
 // Error handling middleware for Slimbooks
 // Centralized error handling and logging
 
+import { redactUrl } from '../utils/redact.util.js';
 import { type Request, type Response, type NextFunction } from 'express';
 import { type Server } from 'http';
 import { type Database } from 'better-sqlite3';
@@ -261,7 +262,7 @@ const logError = (err: Error, req: Request): void => {
   const errorInfo: ErrorLogInfo = {
     timestamp: new Date().toISOString(),
     method: req.method,
-    url: req.url,
+    url: redactUrl(req.url),
     ip: req.ip,
     ...(userAgent && { userAgent }),
     error: {

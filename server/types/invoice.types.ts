@@ -12,7 +12,11 @@ export interface PublicInvoiceTokenPayload extends JwtPayload {
 /**
  * Public invoice display interface
  */
-export interface PublicInvoiceDisplay extends InvoiceWithClient {
+export interface PublicInvoiceDisplay extends Pick<InvoiceWithClient,
+  'id' | 'invoice_number' | 'issue_date' | 'due_date' | 'status' | 'amount' | 'total_amount' | 'tax_amount'
+  | 'shipping_amount' | 'description' | 'notes' | 'line_items' | 'client_name' | 'client_company'
+  | 'client_email' | 'client_phone' | 'client_address' | 'client_city' | 'client_state' | 'client_zip'
+  | 'client_country'> {
   companySettings?: Record<string, unknown> | null;
   invoiceTemplate?: string;
   currencySettings?: Record<string, unknown> | null;

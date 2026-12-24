@@ -15,7 +15,8 @@
     "test:ui": "vitest --ui",
     "test:coverage": "vitest run --coverage",
     "db:export": "node dist/server/cli/dbExport.js",
-    "db:import": "node dist/server/cli/dbImport.js"
+    "db:import": "node dist/server/cli/dbImport.js",
+    "user:unlock": "node dist/server/cli/userUnlock.js"
   },
   "engines": {
     "node": ">=24 <25"

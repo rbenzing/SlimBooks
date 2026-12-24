@@ -370,3 +370,15 @@ describe('updatePDFFormat', () => {
     expect(saveSetting).not.toHaveBeenCalled();
   });
 });
+
+describe('starting the browser', () => {
+  it('launches once when several requests arrive together', async () => {
+    await pdfService.close();
+    launch.mockClear();
+    launch.mockResolvedValue(makeBrowser(makePage()));
+
+    await Promise.all([pdfService.initialize(), pdfService.initialize(), pdfService.initialize()]);
+
+    expect(launch).toHaveBeenCalledTimes(1);
+  });
+});

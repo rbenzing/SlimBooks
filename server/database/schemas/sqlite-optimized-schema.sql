@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS users (
     last_login INTEGER,
     failed_login_attempts INTEGER NOT NULL DEFAULT 0 CHECK (failed_login_attempts >= 0),
     account_locked_until INTEGER,
+    sessions_revoked_at INTEGER,
     created_at INTEGER NOT NULL DEFAULT (CAST(unixepoch('now', 'subsec') * 1000 AS INTEGER)),
     updated_at INTEGER NOT NULL DEFAULT (CAST(unixepoch('now', 'subsec') * 1000 AS INTEGER)),
     deleted_at INTEGER                                   -- nullable soft-delete

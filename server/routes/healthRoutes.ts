@@ -1,6 +1,7 @@
 // Health check routes for Slimbooks API
 // Provides system health and status information
 
+import { requireAuth, requireAdmin } from '../middleware/index.js';
 import { Router, type Request, type Response } from 'express';
 import { serverConfig, appConfig } from '../config/index.js';
 import type { Runtime } from '../runtime/types.js';
@@ -49,7 +50,7 @@ router.get('/', async (req: Request, res: Response) => {
 /**
  * Detailed health check
  */
-router.get('/detailed', async (req: Request, res: Response) => {
+router.get('/detailed', requireAuth, requireAdmin, async (req: Request, res: Response) => {
   try {
     const { databaseHealthService } = await import('../services/DatabaseHealthService.js');
     const healthData = await databaseHealthService.getDetailedHealthData();

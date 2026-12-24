@@ -7,6 +7,7 @@
 // type-only imports (erased at compile time); the module itself is loaded
 // lazily in initialize(), and runtime.features.pdf decides whether that ever
 // happens.
+import { redactUrl } from '../utils/redact.util.js';
 import type { Browser, Page, PDFOptions, PaperFormat } from 'puppeteer';
 import { databaseService } from '../core/DatabaseService.js';
 import { settingsService } from './SettingsService.js';
@@ -75,12 +76,22 @@ export class PdfService {
   private browser: Browser | null = null;
   private isInitialized: boolean = false;
 
+  private starting: Promise<void> | null = null;
+
   /**
    * Initialize the PDF service with a browser instance
    */
   async initialize(): Promise<void> {
     if (this.isInitialized) return;
 
+    // Requests that arrive while the browser starts share the one launch.
+    this.starting ??= this.launch().finally(() => {
+      this.starting = null;
+    });
+    return this.starting;
+  }
+
+  private async launch(): Promise<void> {
     try {
       // Loaded here rather than at module scope. On a host without Chromium
       // this throws, and the caller reports PDF as unavailable — the rest of
@@ -135,12 +146,9 @@ export class PdfService {
       });
 
       // Construct the public invoice URL
-      const invoiceUrl = `${publicUrl}/invoice/${invoiceId}?token=${token}`;
+      const invoiceUrl = `${publicUrl}/invoice/${invoiceId}?token=${encodeURIComponent(token)}`;
 
-      console.log(`Generating PDF for invoice URL: ${invoiceUrl}`);
-
-      // Navigate to the invoice page
-      console.log(`🌐 Navigating to: ${invoiceUrl}`);
+      console.log(`Generating PDF for invoice URL: ${redactUrl(invoiceUrl)}`);
       const response = await page.goto(invoiceUrl, {
         waitUntil: 'networkidle0',
         timeout: 30000

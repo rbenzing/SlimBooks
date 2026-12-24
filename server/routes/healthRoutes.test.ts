@@ -31,6 +31,12 @@ vi.mock('../services/DatabaseHealthService.js', () => ({
   }
 }));
 
+// Who may read the detail is covered in anonymousAccess.test.ts.
+vi.mock('../middleware/index.js', () => ({
+  requireAuth: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
+  requireAdmin: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next()
+}));
+
 const { createHealthRoutes } = await import('./healthRoutes.js');
 
 const runtime = {

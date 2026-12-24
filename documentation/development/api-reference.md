@@ -55,12 +55,12 @@ only.
 
 ## Health — `/api/health`
 
-Public. Used by container and load-balancer probes.
+Public, except `/detailed`. Used by container and load-balancer probes.
 
 | Method | Path | Auth | Returns |
 |---|---|---|---|
 | GET | `/api/health` | — | Status, database connectivity, version, environment, resolved `features`, and `providers` (`pdf`, `scheduler`, `tls`) |
-| GET | `/api/health/detailed` | — | The above plus uptime, heap usage, Node version, platform |
+| GET | `/api/health/detailed` | Admin | The above plus uptime, heap usage, Node version, platform |
 | GET | `/api/health/ready` | — | Readiness |
 | GET | `/api/health/live` | — | Liveness |
 
@@ -99,15 +99,19 @@ anywhere, so it cannot know its host's capabilities until it asks.
 | POST | `/api/auth/verify-email` | — | Complete email verification |
 | POST | `/api/auth/refresh-token` | — | Body `{ token: <refreshToken> }`. Returns a new access token. |
 | GET | `/api/auth/profile` | Auth | The signed-in user |
-| PUT | `/api/auth/profile` | Auth | Update own profile |
-| POST | `/api/auth/change-password` | Auth | Change own password |
+| PUT | `/api/auth/profile` | Auth | Update own profile. A new `email` also needs `currentPassword`. |
+| POST | `/api/auth/change-password` | Auth | Change own password. Returns a new `token` and `refreshToken`. |
+| POST | `/api/auth/logout` | Auth | End every session of the account |
 
 Every unauthenticated route above is covered by the login rate limiter, not
 just `/login`.
 
 > **The refresh token is separate from the access token**, signed with
 > `JWT_REFRESH_SECRET`. Neither works in place of the other. Refresh is refused
-> once it expires, and for a deleted user or after a password change.
+> once it expires, and for a deleted user.
+
+A password change or sign-out ends every access and refresh token issued before
+it. Registration is refused until setup has created the first account.
 
 ## Users — `/api/users`
 
@@ -120,9 +124,9 @@ Administrative. Most routes require admin.
 | GET | `/api/users/:id` | Admin | One user |
 | GET | `/api/users/email/:email` | Admin | Look up by email |
 | POST | `/api/users` | Admin | Create |
-| PUT | `/api/users/:id` | Admin | Update name, email, username or role |
+| PUT | `/api/users/:id` | Admin | Update name, email, username or role. Your own new `email` also needs `currentPassword`. |
 | DELETE | `/api/users/:id` | Admin | Delete |
-| POST | `/api/users/:id/password` | Admin | Set another user's password |
+| POST | `/api/users/:id/password` | Admin | Set a password. For your own, send `currentPassword`; the response carries a new session. |
 | POST | `/api/users/:id/unlock` | Admin | Clear an account lockout |
 | PUT | `/api/users/:id/verify-email` | Admin | Mark email verified |
 
@@ -432,7 +436,7 @@ All require authentication; the test and send routes require admin.
 | GET | `/api/email/status` | Auth | Whether email is configured |
 | POST | `/api/email/test-connection` | Admin | **Open a real SMTP connection and authenticate** |
 | POST | `/api/email/test` | Admin | Send a test message |
-| POST | `/api/email/send` | Auth | Send a message |
+| POST | `/api/email/send` | Auth | Send a message. 100 per 15 minutes; each is audited. |
 
 `test-connection` really connects, so a wrong password fails there rather than
 silently when an invoice goes out.
@@ -512,7 +516,7 @@ point of keeping one.
 
 Recorded actions: `auth.login`, `auth.register`, `auth.password_change`,
 `auth.password_reset`, `user.create`, `user.update`, `user.role_change`,
-`user.delete`, `user.unlock`, `settings.update`, `database.export`,
+`user.delete`, `user.unlock`, `email.send`, `auth.logout`, `settings.update`, `database.export`,
 `database.import`, `setup.complete`.
 
 Each record carries the actor (by id *and* by the email as it read at the time,

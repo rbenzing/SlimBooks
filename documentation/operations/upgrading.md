@@ -36,6 +36,13 @@ an administrator session, so set it now even if you are not upgrading yet.
 
 Self-registration is closed unless `FEATURE_SIGNUP=on`.
 
+**Check `NODE_ENV`.** Older copies of `.env.example` set `development`, which
+seeds sample data and shows stack traces. Set `production`.
+
+Signing out now ends the account's sessions on every device, and a password
+change ends every session opened before it. `/api/health/detailed` needs an
+administrator.
+
 **Scheduled backups are now on** unless `BACKUP_ENABLED=false`. Older copies of
 `.env.example` set it to `false`, so check yours. A daily dump goes to
 `DATA_DIR/backups` and is kept 30 days: allow the disk space. The older example

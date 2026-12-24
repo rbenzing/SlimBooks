@@ -114,7 +114,6 @@ export class SQLiteDatabase implements IDatabase {
     } catch (error) {
       console.error('Database query execution error:', error);
       console.error('Query:', query);
-      console.error('Params:', params);
       throw new Error(`Database operation failed: ${(error as Error).message}`, { cause: error });
     }
   }
@@ -132,7 +131,6 @@ export class SQLiteDatabase implements IDatabase {
     } catch (error) {
       console.error('Database get one error:', error);
       console.error('Query:', query);
-      console.error('Params:', params);
       throw new Error(`Database fetch operation failed: ${(error as Error).message}`, { cause: error });
     }
   }
@@ -150,7 +148,6 @@ export class SQLiteDatabase implements IDatabase {
     } catch (error) {
       console.error('Database get many error:', error);
       console.error('Query:', query);
-      console.error('Params:', params);
       throw new Error(`Database fetch operation failed: ${(error as Error).message}`, { cause: error });
     }
   }

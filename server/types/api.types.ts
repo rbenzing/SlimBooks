@@ -83,6 +83,8 @@ export interface UpdateUserRequest {
   // factor and the password policy, so PUT refuses it outright and passwords
   // change through POST /api/users/:id/password.
   userData: Partial<Pick<User, 'name' | 'email' | 'username' | 'role' | 'email_verified' | 'google_id'>>;
+  /** Required when changing your own email address. */
+  currentPassword?: string;
 }
 
 export interface UpdateUserResponse {
@@ -92,11 +94,15 @@ export interface UpdateUserResponse {
 
 export interface ResetUserPasswordRequest {
   newPassword: string;
+  /** Required when the account is your own. */
+  currentPassword?: string;
 }
 
 export interface ResetUserPasswordResponse {
   success: boolean;
   message: string;
+  /** A new session, returned when you changed your own password. */
+  data?: { token: string; refreshToken: string };
 }
 
 export interface UnlockUserResponse {

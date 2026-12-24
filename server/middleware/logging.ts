@@ -1,6 +1,7 @@
 // Logging middleware for Slimbooks
 // Handles request logging, performance monitoring, and audit trails
 
+import { redactUrl } from '../utils/redact.util.js';
 import { type Request, type Response, type NextFunction } from 'express';
 import { loggingConfig } from '../config/index.js';
 
@@ -69,7 +70,7 @@ export const requestLogger = (req: Request, res: Response, next: NextFunction): 
   const requestInfo: RequestInfo = {
     timestamp: new Date().toISOString(),
     method: req.method,
-    url: req.url,
+    url: redactUrl(req.url),
     ip: req.ip || req.connection.remoteAddress || 'unknown',
     ...(userAgent && { userAgent }),
     ...(contentLength && { contentLength }),

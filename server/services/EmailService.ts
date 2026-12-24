@@ -254,14 +254,16 @@ export class EmailService {
   async isKnownRecipient(address: string): Promise<boolean> {
     const normalised = address.trim().toLowerCase();
 
-    const match = await databaseService.getOne<{ found: number }>(
-      `SELECT 1 AS found FROM clients WHERE LOWER(email) = ? AND deleted_at IS NULL
+    const matches = await databaseService.getMany<{ email: string }>(
+      `SELECT email FROM clients WHERE LOWER(email) = ? AND deleted_at IS NULL
        UNION ALL
-       SELECT 1 AS found FROM users WHERE LOWER(email) = ? AND deleted_at IS NULL`,
+       SELECT email FROM users WHERE LOWER(email) = ? AND deleted_at IS NULL`,
       [normalised, normalised]
     );
 
-    return match !== null;
+    // Compared again here: MySQL's default collation also ignores accents, which
+    // would accept a look-alike domain.
+    return matches.some(match => match.email.trim().toLowerCase() === normalised);
   }
 
   /**

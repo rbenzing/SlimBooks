@@ -429,3 +429,18 @@ describe('healthLogger', () => {
     expect(logged.join('\n')).toMatch(/Memory/);
   });
 });
+
+describe('access tokens', () => {
+  it('are left out of the request log', () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const { res } = makeRes();
+
+    requestLogger(makeReq({ url: '/api/invoices/public/1?token=abc.def', get: () => undefined }), res, vi.fn());
+    res.send('ok');
+
+    const written = log.mock.calls.flat().join(' ');
+    expect(written).toContain('token=[redacted]');
+    expect(written).not.toContain('abc.def');
+    log.mockRestore();
+  });
+});

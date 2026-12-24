@@ -68,6 +68,20 @@ const assertStatusChange = (from: InvoiceStatus, to: InvoiceStatus, received: nu
  * Invoice Service
  * Manages invoice-related operations with proper validation and security
  */
+/** What the public page and its PDF show. Anything else stays here. */
+const PUBLIC_INVOICE_FIELDS = [
+  'id', 'invoice_number', 'issue_date', 'due_date', 'status', 'amount', 'total_amount', 'tax_amount',
+  'shipping_amount', 'description', 'notes', 'line_items', 'client_name', 'client_company', 'client_email',
+  'client_phone', 'client_address', 'client_city', 'client_state', 'client_zip', 'client_country'
+] as const satisfies ReadonlyArray<keyof PublicInvoiceDisplay>;
+const PUBLIC_COMPANY_FIELDS = [
+  'companyName', 'email', 'phone', 'address', 'city', 'state', 'zipCode', 'brandingImage'
+] as const;
+
+/** The named fields of `source` that it has. */
+const pick = <T extends object, K extends keyof T>(source: T, keys: readonly K[]): Pick<T, K> =>
+  Object.fromEntries(keys.filter(key => key in source).map(key => [key, source[key]])) as Pick<T, K>;
+
 export class InvoiceService {
   /**
    * Get all invoices with filtering and pagination
@@ -185,7 +199,7 @@ export class InvoiceService {
 
       // Get invoice with client details
       const invoice = await this.getInvoiceById(id);
-      if (!invoice) {
+      if (!invoice || invoice.deleted_at) {
         throw new Error('Invalid or expired invoice link');
       }
 
@@ -198,8 +212,10 @@ export class InvoiceService {
 
       // Include settings in the response for public display
       return {
-        ...invoice,
-        companySettings: companySettings ? JSON.parse(companySettings.value) : null,
+        ...pick(invoice, PUBLIC_INVOICE_FIELDS),
+        companySettings: companySettings
+          ? pick(JSON.parse(companySettings.value) as Record<string, unknown>, PUBLIC_COMPANY_FIELDS)
+          : null,
         invoiceTemplate: invoiceTemplate?.value || 'modern-blue',
         currencySettings: currencySettings ? JSON.parse(currencySettings.value) : null
       };

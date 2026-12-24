@@ -17,7 +17,6 @@ export const getDatabaseConfig = (paths: { dataDir: string; dbFile: string }): D
     driver: 'sqlite',
     path: paths.dbFile,
     options: {
-      verbose: process.env.NODE_ENV === 'development' ? console.log : undefined,
       timeout: 30_000,
       fileMustExist: false
     }

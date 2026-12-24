@@ -1,6 +1,7 @@
 // Email controller for Slimbooks
 // Thin HTTP layer over EmailService - no SMTP work or credentials here
 
+import { auditService, actorIp } from '../services/AuditService.js';
 import { type Request, type Response } from 'express';
 import { emailService } from '../services/EmailService.js';
 import { isValidEmail } from '../utils/email.util.js';
@@ -72,10 +73,18 @@ export const sendEmail = asyncHandler(async (req: Request, res: Response): Promi
     );
   }
 
-  res.json({
-    success: true,
-    data: await emailService.sendEmail({ to, subject, html, ...(text ? { text } : {}) })
+  const result = await emailService.sendEmail({ to, subject, html, ...(text ? { text } : {}) });
+
+  await auditService.record({
+    action: 'email.send',
+    outcome: result.success ? 'success' : 'failure',
+    actorUserId: req.user?.id ?? null,
+    actorEmail: req.user?.email ?? null,
+    ipAddress: actorIp(req),
+    details: { to, subject }
   });
+
+  res.json({ success: true, data: result });
 });
 
 /**

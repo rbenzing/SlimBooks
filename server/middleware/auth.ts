@@ -22,6 +22,7 @@ interface JWTPayload {
   role: UserRole;
   type: string;
   iat: number;
+  issuedAt: number;
 }
 
 export interface RefreshPayload {
@@ -30,6 +31,16 @@ export interface RefreshPayload {
   /** Milliseconds: `iat` is whole seconds, too coarse to order against a password change. */
   issuedAt: number;
 }
+
+/**
+ * Whether a password change or a sign-out has ended the session a token belongs
+ * to. A token with no `issuedAt` predates both.
+ */
+export const isSessionRevoked = (
+  issuedAt: number | undefined,
+  user: Pick<UserPublic, 'password_updated_at' | 'sessions_revoked_at'>
+): boolean =>
+  (issuedAt ?? 0) < Math.max(Number(user.password_updated_at ?? 0), Number(user.sessions_revoked_at ?? 0));
 
 interface TokenGenerationUser {
   id: number;
@@ -65,6 +76,11 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
           success: false,
           error: 'Invalid token - user not found'
         });
+        return;
+      }
+
+      if (isSessionRevoked(decoded.issuedAt, user)) {
+        res.status(401).json({ success: false, error: 'Invalid or expired token' });
         return;
       }
       
@@ -196,7 +212,7 @@ export const optionalAuth = async (req: Request, res: Response, next: NextFuncti
         const decoded = verifyToken(token);
         const user = await authService.getUserById(decoded.userId);
         
-        if (user) {
+        if (user && !isSessionRevoked(decoded.issuedAt, user)) {
           req.user = user;
         }
       } catch {
@@ -223,7 +239,8 @@ export const generateToken = (user: TokenGenerationUser): string => {
     email: user.email,
     role: user.role,
     type: 'access',
-    iat: Math.floor(Date.now() / 1000)
+    iat: Math.floor(Date.now() / 1000),
+    issuedAt: Date.now()
   };
 
   return jwt.sign(payload, authConfig.jwtSecret, {

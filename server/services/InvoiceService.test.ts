@@ -461,13 +461,13 @@ describe('public invoice links', () => {
   it('parses company settings for the public view', async () => {
     db.getOne.mockImplementation((sql: string, params: unknown[] = []) => {
       if (/FROM invoices/.test(sql)) return { id: 5 };
-      if (params[0] === 'company.company_settings') return { value: '{"name":"Slimbooks"}' };
+      if (params[0] === 'company.company_settings') return { value: '{"companyName":"Slimbooks","accountingMethod":"cash"}' };
       return undefined;
     });
 
     const result = await invoiceService.getPublicInvoiceById(5, tokenFor(5));
 
-    expect(result.companySettings).toEqual({ name: 'Slimbooks' });
+    expect(result.companySettings).toEqual({ companyName: 'Slimbooks' });
   });
 
   it('issues a token that the reader accepts', async () => {

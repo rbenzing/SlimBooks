@@ -21,7 +21,9 @@ interface UserFormProps {
    * anyway — the courtesy lives here, the guard lives in the users service.
    */
   isLastAdmin: boolean;
-  onSave: (userData: UserSubmission) => void;
+  /** The account being edited is the one signed in. */
+  isSelf?: boolean;
+  onSave: (userData: UserSubmission, currentPassword?: string) => void;
   onCancel: () => void;
 }
 
@@ -44,14 +46,20 @@ const toFormData = (user?: ManagedUser | null): UserFormData =>
       }
     : EMPTY_FORM;
 
-export const UserForm: React.FC<UserFormProps> = ({ user, isLastAdmin, onSave, onCancel }) => {
+export const UserForm: React.FC<UserFormProps> = ({ user, isLastAdmin, isSelf = false, onSave, onCancel }) => {
   const [formData, setFormData] = useState<UserFormData>(() => toFormData(user));
   const [prevUser, setPrevUser] = useState(user);
+
+  const [currentPassword, setCurrentPassword] = useState('');
 
   if (user !== prevUser) {
     setPrevUser(user);
     setFormData(toFormData(user));
+    setCurrentPassword('');
   }
+
+  // The server refuses to move your own account to a new address without it.
+  const needsPassword = isSelf && Boolean(user) && formData.email.trim() !== user?.email;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -76,7 +84,7 @@ export const UserForm: React.FC<UserFormProps> = ({ user, isLastAdmin, onSave, o
       submissionData.role = role;
     }
 
-    onSave(submissionData);
+    onSave(submissionData, needsPassword ? currentPassword : undefined);
   };
 
   return (
@@ -115,6 +123,23 @@ export const UserForm: React.FC<UserFormProps> = ({ user, isLastAdmin, onSave, o
             />
           </div>
         </div>
+
+        {needsPassword && (
+          <div>
+            <label htmlFor="user-current-password" className="block text-sm font-medium text-foreground mb-1">
+              Current password *
+            </label>
+            <input
+              id="user-current-password"
+              type="password"
+              required
+              autoComplete="current-password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              className="w-full px-3 py-2 bg-background border border-input rounded-lg text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring focus:border-transparent"
+            />
+          </div>
+        )}
 
         <div>
           <label className="block text-sm font-medium text-foreground mb-1">Role *</label>

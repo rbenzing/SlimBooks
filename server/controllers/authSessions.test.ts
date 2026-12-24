@@ -123,9 +123,10 @@ describe('email normalisation', () => {
   });
 
   it('keeps gmail dots and tags on registration', async () => {
+    await setup();
     await send('POST', '/api/auth/register', { name: 'J', email: 'John.Doe+books@Gmail.com', password });
 
-    const row = await db.getOne<{ email: string }>('SELECT email FROM users WHERE id = 1');
+    const row = await db.getOne<{ email: string }>('SELECT email FROM users WHERE id = 2');
     expect(row?.email).toBe('john.doe+books@gmail.com');
     expect((await login('john.doe+books@gmail.com')).status).toBe(200);
   });
@@ -145,7 +146,7 @@ describe('email normalisation', () => {
   it('normalises an address changed through the profile', async () => {
     const { body } = await setup();
 
-    const res = await send('PUT', '/api/auth/profile', { email: 'New.Name@Example.com' }, body.data.token);
+    const res = await send('PUT', '/api/auth/profile', { email: 'New.Name@Example.com', currentPassword: password }, body.data.token);
 
     expect(res.body.data.email).toBe('new.name@example.com');
     expect((await login('New.Name@example.com')).status).toBe(200);

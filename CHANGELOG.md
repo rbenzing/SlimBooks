@@ -16,6 +16,8 @@ Upgrade instructions live in
 
 - `JWT_REFRESH_SECRET` is now required. The server refuses to start without it.
   Generate one with `scripts/generate-secrets.sh`.
+- `.env.example` set `NODE_ENV=development`. Set `production` on a live install.
+- `/api/health/detailed` now needs an administrator.
 - Scheduled backups are now on unless `BACKUP_ENABLED=false`. An `.env` copied
   from an earlier example sets it to `false`.
 - Self-registration is now closed by default. If people should be able to
@@ -62,6 +64,17 @@ Upgrade instructions live in
 
 ### Security
 
+- A password change now ends sessions already open, and signing out ends them
+  on the server, on every device.
+- Changing your own email address or password asks for the current password.
+- Nobody can register on an install before setup has created its administrator.
+- The public invoice sends only what the document shows, and a deleted invoice
+  no longer opens.
+- A public PDF link is checked before a browser is started.
+- Link tokens and SQL parameters are no longer written to the log.
+- Sent email is audited and rate limited, and a look-alike accented address is
+  not taken for a known one.
+- `npm run user:unlock -- <email>` clears a lockout from the server.
 - Only an admin can change company details, the logo, appearance and the PDF
   format, or restart the PDF renderer.
 - A blank `JWT_REFRESH_SECRET` let anyone mint an administrator session. Set it

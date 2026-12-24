@@ -1,4 +1,5 @@
 import { authenticatedFetch } from '@/utils/api';
+import { getTokenPersistence, setAuthTokens } from '@/utils/api/auth.util';
 import { type ManagedUser, type UserSubmission } from '@/types';
 
 /**
@@ -36,10 +37,10 @@ export const usersService = {
     return body.data.id;
   },
 
-  async update(id: number, userData: UserSubmission): Promise<void> {
+  async update(id: number, userData: UserSubmission, currentPassword?: string): Promise<void> {
     const response = await authenticatedFetch(`/api/users/${id}`, {
       method: 'PUT',
-      body: JSON.stringify({ userData })
+      body: JSON.stringify({ userData, currentPassword })
     });
 
     if (!response.ok) throw await failureOf(response, 'Failed to update user');
@@ -51,13 +52,17 @@ export const usersService = {
     if (!response.ok) throw await failureOf(response, 'Failed to delete user');
   },
 
-  async resetPassword(id: number, newPassword: string): Promise<void> {
+  async resetPassword(id: number, newPassword: string, currentPassword?: string): Promise<void> {
     const response = await authenticatedFetch(`/api/users/${id}/password`, {
       method: 'POST',
-      body: JSON.stringify({ newPassword })
+      body: JSON.stringify({ newPassword, currentPassword })
     });
 
     if (!response.ok) throw await failureOf(response, 'Failed to reset password');
+
+    // Changing your own password ends the session, so a new one comes back.
+    const body = (await response.json()) as { data?: { token: string; refreshToken: string } };
+    if (body.data) setAuthTokens(body.data.token, body.data.refreshToken, getTokenPersistence());
   },
 
   async unlock(id: number): Promise<void> {

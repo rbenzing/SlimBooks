@@ -11,7 +11,8 @@ import {
   refreshToken,
   getProfile,
   updateProfile,
-  changePassword
+  changePassword,
+  logout
 } from '../controllers/index.js';
 import {
   requireAuth,
@@ -87,6 +88,8 @@ export const createAuthRoutes = (runtime: Runtime): Router => {
     loginRateLimit,
     refreshToken
   );
+
+  router.post('/logout', requireAuth, logout);
 
   // Get current user profile (requires authentication)
   router.get('/profile',

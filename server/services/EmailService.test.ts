@@ -13,6 +13,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 const getSettingByKey = vi.fn();
+const getMany = vi.fn();
+vi.mock('../core/DatabaseService.js', () => ({ databaseService: { getMany } }));
 vi.mock('./SettingsService.js', () => ({ settingsService: { getSettingByKey } }));
 
 const transport = {
@@ -334,5 +336,20 @@ describe('EmailNotConfiguredError', () => {
     // caller's configuration to fix, not a server fault.
     expect(new EmailNotConfiguredError('x')).toBeInstanceOf(Error);
     expect(new EmailNotConfiguredError('x').name).toBe('EmailNotConfiguredError');
+  });
+});
+
+describe('known recipients', () => {
+  it('matches an address regardless of case', async () => {
+    getMany.mockResolvedValue([{ email: 'Ada@Example.com' }]);
+
+    await expect(emailService.isKnownRecipient(' ada@example.com ')).resolves.toBe(true);
+  });
+
+  it('does not take a look-alike the database collation calls equal', async () => {
+    // MySQL's default collation ignores accents, so the lookup returns this row.
+    getMany.mockResolvedValue([{ email: 'ada@example.com' }]);
+
+    await expect(emailService.isKnownRecipient('ada@ex\u00e1mple.com')).resolves.toBe(false);
   });
 });

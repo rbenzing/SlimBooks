@@ -1,11 +1,6 @@
 /**
- * AuthContext session-monitoring tests.
- *
- * The expiry-monitoring effect listed `currentWarningToast` in its dependency
- * array *and* called `setCurrentWarningToast` from inside its own warning
- * callback. Showing a session-expiry warning therefore re-ran the effect, whose
- * cleanup stopped monitoring and dismissed the toast it had just raised — the
- * warning killed itself and the monitor was torn down and restarted every time.
+ * AuthContext session-monitoring tests: the monitor is armed once per session,
+ * and an expiry it cannot renew signs the user out.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -13,7 +8,6 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 type ExpiredHandler = () => void;
-type WarningHandler = (minutesLeft: number) => void;
 
 const {
   startMonitoring,
@@ -21,8 +15,6 @@ const {
   verifyToken,
   getToken,
   isTokenExpired,
-  toastWarning,
-  toastDismiss,
   refreshAccessToken
 } = vi.hoisted(() => ({
   refreshAccessToken: vi.fn(),
@@ -31,8 +23,6 @@ const {
   verifyToken: vi.fn(),
   getToken: vi.fn(),
   isTokenExpired: vi.fn(),
-  toastWarning: vi.fn(() => 'toast-1'),
-  toastDismiss: vi.fn()
 }));
 
 vi.mock('@/services/tokenManager.svc', () => ({
@@ -66,8 +56,6 @@ vi.mock('@/utils/api/refresh.util', () => ({ refreshAccessToken }));
 
 vi.mock('sonner', () => ({
   toast: {
-    warning: toastWarning,
-    dismiss: toastDismiss,
     success: vi.fn(),
     error: vi.fn()
   }
@@ -103,48 +91,6 @@ describe('AuthContext session monitoring', () => {
 
     expect(await screen.findByTestId('who')).toHaveTextContent('admin@slimbooks.app');
     await waitFor(() => expect(startMonitoring).toHaveBeenCalledTimes(1));
-  });
-
-  it('does not restart monitoring when an expiry warning is raised', async () => {
-    renderProvider();
-    await waitFor(() => expect(startMonitoring).toHaveBeenCalledTimes(1));
-
-    // stopMonitoring is legitimately called once on mount, while `user` is
-    // still null and the effect has nothing to monitor.
-    const teardownsBefore = stopMonitoring.mock.calls.length;
-
-    const onWarning = startMonitoring.mock.calls[0][1] as WarningHandler;
-    onWarning(5);
-
-    // The warning must not cause the effect to tear down and re-arm the monitor.
-    await waitFor(() => expect(toastWarning).toHaveBeenCalledTimes(1));
-    expect(startMonitoring).toHaveBeenCalledTimes(1);
-    expect(stopMonitoring).toHaveBeenCalledTimes(teardownsBefore);
-  });
-
-  it('does not dismiss the warning toast it just raised', async () => {
-    renderProvider();
-    await waitFor(() => expect(startMonitoring).toHaveBeenCalledTimes(1));
-
-    const onWarning = startMonitoring.mock.calls[0][1] as WarningHandler;
-    onWarning(5);
-
-    await waitFor(() => expect(toastWarning).toHaveBeenCalledTimes(1));
-    expect(toastDismiss).not.toHaveBeenCalled();
-  });
-
-  it('dismisses the outstanding warning once the user becomes active again', async () => {
-    renderProvider();
-    await waitFor(() => expect(startMonitoring).toHaveBeenCalledTimes(1));
-
-    const onWarning = startMonitoring.mock.calls[0][1] as WarningHandler;
-    const onWarningDismissed = startMonitoring.mock.calls[0][2] as () => void;
-
-    onWarning(5);
-    await waitFor(() => expect(toastWarning).toHaveBeenCalledTimes(1));
-
-    onWarningDismissed();
-    await waitFor(() => expect(toastDismiss).toHaveBeenCalledWith('toast-1'));
   });
 
   it('does not start monitoring when there is no authenticated user', async () => {

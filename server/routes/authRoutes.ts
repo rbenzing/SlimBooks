@@ -8,6 +8,7 @@ import {
   requestPasswordReset,
   resetPassword,
   verifyEmail,
+  resendVerification,
   refreshToken,
   getProfile,
   updateProfile,
@@ -75,6 +76,17 @@ export const createAuthRoutes = (runtime: Runtime): Router => {
     validationSets.resetPassword,
     validateRequest,
     resetPassword
+  );
+
+  // Its own limiter for the same reason as forgot-password: each call may send.
+  router.post('/resend-verification',
+    createGeneralRateLimit(
+      serverConfig.rateLimiting.loginWindowMs,
+      serverConfig.rateLimiting.loginMaxRequests
+    ),
+    validationSets.forgotPassword,
+    validateRequest,
+    resendVerification
   );
 
   // Verify email with token

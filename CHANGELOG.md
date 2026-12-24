@@ -45,6 +45,9 @@ Upgrade instructions live in
 
 ### Changed
 
+- A tab left open stays signed in while its refresh token lasts. The "session
+  will expire" warning is gone.
+- The public invoice page and its PDF use the chosen invoice template.
 - Payments now set invoice status: paid once received in full, owed again when a
   payment is refunded, reduced or deleted.
 - "Mark as Paid" books only the outstanding balance, once.
@@ -94,6 +97,11 @@ Upgrade instructions live in
 
 ### Fixed
 
+- The date format, currency and invoice template settings take effect, without a
+  reload.
+- A refused sign-in says why, and "Resend verification" works.
+- Saved reports can be opened. They show the figures as saved.
+- The public invoice page no longer shows an empty logo box or a stray comma.
 - On MariaDB, attaching a receipt larger than about 8 MB failed at the default
   `max_allowed_packet` of 16 MB.
 - `docker compose up` now works on Linux: folders and certificate are readable

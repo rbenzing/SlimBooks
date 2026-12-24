@@ -60,6 +60,15 @@ const rememberDateTimeSettings = (settings: DateTimeSettings): void => {
   }
 };
 
+/**
+ * Use these formats from now on: what was just loaded or saved, or what the
+ * server sent with a public invoice.
+ */
+export const applyDateTimeSettings = (settings: DateTimeSettings): void => {
+  dateTimeSettingsCache = settings;
+  rememberDateTimeSettings(settings);
+};
+
 const recallDateTimeSettings = (): DateTimeSettings | null => {
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
@@ -96,8 +105,7 @@ export const getDateTimeSettings = async (): Promise<DateTimeSettings> => {
             dateFormat: settings.dateFormat || DEFAULT_DATE_TIME_SETTINGS.dateFormat,
             timeFormat: settings.timeFormat || DEFAULT_DATE_TIME_SETTINGS.timeFormat
           };
-          dateTimeSettingsCache = result;
-          rememberDateTimeSettings(result);
+          applyDateTimeSettings(result);
           return result;
         }
       }
@@ -120,8 +128,7 @@ export const saveDateTimeSettings = async (settings: DateTimeSettings): Promise<
 
     if (sqliteService.isReady()) {
       await sqliteService.setSetting('date_time_settings', settings, 'general');
-      dateTimeSettingsCache = settings;
-      rememberDateTimeSettings(settings);
+      applyDateTimeSettings(settings);
     }
   } catch (error) {
     console.error('Error saving date/time settings:', error);

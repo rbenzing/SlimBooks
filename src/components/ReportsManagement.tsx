@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect } from 'react';
-import { BarChart, TrendingUp, FileText, Landmark, Download, Calendar, Trash2 } from 'lucide-react';
+import { BarChart, TrendingUp, FileText, Landmark, Eye, Calendar, Trash2 } from 'lucide-react';
 import { ProfitLossReport } from './reports/ProfitLossReport';
 import { ExpenseReport } from './reports/ExpenseReport';
 import { InvoiceReport } from './reports/InvoiceReport';
@@ -20,6 +20,7 @@ export type { ReportType };
 export const ReportsManagement: React.FC = () => {
   const [selectedReport, setSelectedReport] = useState<ReportType | 'tax-year' | null>(null);
   const [savedReports, setSavedReports] = useState<Report[]>([]);
+  const [opened, setOpened] = useState<Report | null>(null);
 
   const [loadFailed, setLoadFailed] = useState(false);
 
@@ -132,19 +133,38 @@ export const ReportsManagement: React.FC = () => {
     }
   };
 
+  // The list carries the figures as stored text; one report comes back parsed.
+  const openReport = async (id: number) => {
+    try {
+      const response = await authenticatedFetch(`/api/reports/${id}`);
+      const result = await response.json();
+      if (!result.success) throw new Error(result.error);
+      setOpened(result.data);
+      setSelectedReport(result.data.type);
+    } catch (error) {
+      toast.error('Failed to open report');
+      console.error('Error opening report:', error);
+    }
+  };
+
   const renderReport = () => {
+    const view = {
+      onBack: () => { setSelectedReport(null); setOpened(null); },
+      onSave: handleSaveReport,
+      saved: opened ?? undefined
+    };
     switch (selectedReport) {
       // Worked out from the books each time, so there is nothing to save.
       case 'tax-year':
-        return <TaxYearReport onBack={() => setSelectedReport(null)} />;
+        return <TaxYearReport onBack={view.onBack} />;
       case 'profit-loss':
-        return <ProfitLossReport onBack={() => setSelectedReport(null)} onSave={handleSaveReport} />;
+        return <ProfitLossReport {...view} />;
       case 'expense':
-        return <ExpenseReport onBack={() => setSelectedReport(null)} onSave={handleSaveReport} />;
+        return <ExpenseReport {...view} />;
       case 'invoice':
-        return <InvoiceReport onBack={() => setSelectedReport(null)} onSave={handleSaveReport} />;
+        return <InvoiceReport {...view} />;
       case 'client':
-        return <ClientReport onBack={() => setSelectedReport(null)} onSave={handleSaveReport} />;
+        return <ClientReport {...view} />;
       default:
         return null;
     }
@@ -210,8 +230,13 @@ export const ReportsManagement: React.FC = () => {
                       </p>
                     </div>
                     <div className="flex space-x-2">
-                      <button className="text-primary hover:text-primary/80 p-2">
-                        <Download className={themeClasses.iconSmall} />
+                      <button
+                        onClick={() => openReport(report.id)}
+                        aria-label={`Open ${report.name}`}
+                        title="Open"
+                        className="text-primary hover:text-primary/80 p-2"
+                      >
+                        <Eye className={themeClasses.iconSmall} />
                       </button>
                       <button
                         onClick={() => handleDeleteReport(report.id, report.name)}

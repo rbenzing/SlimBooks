@@ -65,13 +65,18 @@ export const getCurrencySettings = async (): Promise<CurrencySettings> => {
   return result;
 };
 
+/** Use this currency format from now on. */
+export const applyCurrencySettings = (settings: CurrencySettings): void => {
+  currencySettingsCache = settings;
+};
+
 export const saveCurrencySettings = async (settings: CurrencySettings): Promise<void> => {
   try {
     const { sqliteService } = await import('@/services/sqlite.svc');
 
     if (sqliteService.isReady()) {
       await sqliteService.setSetting('currency_format_settings', settings, 'general');
-      currencySettingsCache = settings;
+      applyCurrencySettings(settings);
     }
   } catch (error) {
     console.error('Error saving currency settings:', error);

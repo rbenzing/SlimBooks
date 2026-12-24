@@ -204,10 +204,11 @@ export class InvoiceService {
       }
 
       // Get company settings for public display (independent reads)
-      const [companySettings, invoiceTemplate, currencySettings] = await Promise.all([
+      const [companySettings, invoiceTemplate, currencySettings, dateTimeSettings] = await Promise.all([
         databaseService.getOne<{value: string}>(SETTING_BY_KEY, ['company.company_settings', 'company']),
         databaseService.getOne<{value: string}>(SETTING_BY_KEY, ['appearance.invoice_template', 'appearance']),
-        databaseService.getOne<{value: string}>(SETTING_BY_KEY, ['general.currency_format_settings', 'general'])
+        databaseService.getOne<{value: string}>(SETTING_BY_KEY, ['general.currency_format_settings', 'general']),
+        databaseService.getOne<{value: string}>(SETTING_BY_KEY, ['general.date_time_settings', 'general'])
       ]);
 
       // Include settings in the response for public display
@@ -217,7 +218,8 @@ export class InvoiceService {
           ? pick(JSON.parse(companySettings.value) as Record<string, unknown>, PUBLIC_COMPANY_FIELDS)
           : null,
         invoiceTemplate: invoiceTemplate?.value || 'modern-blue',
-        currencySettings: currencySettings ? JSON.parse(currencySettings.value) : null
+        currencySettings: currencySettings ? JSON.parse(currencySettings.value) : null,
+        dateTimeSettings: dateTimeSettings ? JSON.parse(dateTimeSettings.value) : null
       };
 
     } catch {

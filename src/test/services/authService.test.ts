@@ -153,7 +153,7 @@ describe('login', () => {
   });
 
   it('leaves the app signed out when the credentials are rejected', async () => {
-    fetchMock.mockResolvedValue(jsonResponse({ message: 'Invalid credentials' }, false));
+    fetchMock.mockResolvedValue(jsonResponse({ success: false, error: 'Invalid credentials' }, false));
 
     const result = await auth.login(credentials);
 

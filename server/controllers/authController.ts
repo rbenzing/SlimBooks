@@ -246,6 +246,40 @@ export const requestPasswordReset = asyncHandler(async (req: Request, res: Respo
   });
 });
 
+const mailFreshVerification = async (email: string, publicUrl: string): Promise<void> => {
+  const user = await authService.getUserByEmail(email);
+  if (!user || user.email_verified) return;
+
+  await mailVerificationLink(publicUrl, user.id, user.email, user.name);
+};
+
+/**
+ * Send the verification link again. Answers the same whoever asks, and mails
+ * after responding, so it says nothing about which addresses have accounts.
+ */
+export const resendVerification = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+  const { email } = req.body;
+
+  if (!email || typeof email !== 'string') {
+    throw new ValidationError('Email is required');
+  }
+
+  if (!(await emailService.getStatus()).canSendEmails) {
+    throw new ValidationError('This install cannot send email. Ask an administrator to verify your account.');
+  }
+
+  const { publicUrl } = (req.app.locals.runtime as Runtime).urls;
+
+  res.json({
+    success: true,
+    message: 'If that address has an unverified account, we have sent it a new verification link.'
+  });
+
+  void mailFreshVerification(email, publicUrl).catch(error => {
+    console.error('Verification email failed:', error);
+  });
+});
+
 /**
  * Reset password with token
  */

@@ -11,7 +11,7 @@ import { stripeService } from './StripeService.js';
 import { amountReceived, balanceOwed } from './invoiceSettlement.util.js';
 import { paymentService } from './PaymentService.js';
 import { asDocument, asListed } from './billedClient.util.js';
-import { MONEY_TOLERANCE } from '../utils/invoiceRules.util.js';
+import { invoiceFigures, MONEY_TOLERANCE } from '../utils/invoiceRules.util.js';
 import { isDeepStrictEqual } from 'node:util';
 import { epochToCalendarDay, toEpochMillis, utcCalendarDay, utcNow } from '../utils/utcTime.util.js';
 
@@ -318,6 +318,9 @@ export class InvoiceService {
       throw new Error('Client not found');
     }
 
+    // Checked before a number is taken, so a refusal does not use one up.
+    const figures = invoiceFigures(invoiceData);
+
     // Auto-generate invoice number if not provided
     let invoiceNumber = invoiceData.invoice_number;
     if (!invoiceNumber) {
@@ -341,9 +344,9 @@ export class InvoiceService {
       client_id: invoiceData.client_id,
       design_template_id: invoiceData.design_template_id || null,
       recurring_template_id: invoiceData.recurring_template_id || null,
-      amount: invoiceData.amount,
-      tax_amount: invoiceData.tax_amount || 0,
-      total_amount: invoiceData.total_amount || invoiceData.amount,
+      amount: figures.amount,
+      tax_amount: figures.tax_amount,
+      total_amount: figures.total_amount,
       status: invoiceData.status || 'draft',
       due_date: invoiceData.due_date || null,
       // Every report and list screen windows on issue_date now, not created_at
@@ -366,7 +369,7 @@ export class InvoiceService {
       client_address: invoiceData.client_address || null,
       line_items: invoiceData.line_items || null,
       tax_rate_id: invoiceData.tax_rate_id || null,
-      shipping_amount: invoiceData.shipping_amount || 0,
+      shipping_amount: figures.shipping_amount,
       shipping_rate_id: invoiceData.shipping_rate_id || null,
       email_status: invoiceData.email_status || 'not_sent',
       email_sent_at: invoiceData.email_sent_at || null,
@@ -512,6 +515,20 @@ export class InvoiceService {
     if (Object.keys(updateData).length === 0) {
       if (becomesPaid) return this.updateInvoiceStatus(id, 'paid');
       throw new Error('No valid fields to update');
+    }
+
+    // Figures are checked together, whichever of them were sent. Locked ones
+    // were compared above and are unchanged.
+    const sentFigures = (['amount', 'tax_amount', 'shipping_amount', 'total_amount', 'line_items'] as const)
+      .some(field => updateData[field] !== undefined);
+    if (sentFigures && !locked) {
+      Object.assign(updateData, invoiceFigures({
+        amount: invoiceData.amount ?? existingInvoice.amount,
+        tax_amount: invoiceData.tax_amount ?? existingInvoice.tax_amount,
+        shipping_amount: invoiceData.shipping_amount ?? existingInvoice.shipping_amount,
+        total_amount: invoiceData.total_amount,
+        line_items: invoiceData.line_items
+      }));
     }
 
     // Saving an unpaid invoice again bills the client as they are now.

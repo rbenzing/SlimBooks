@@ -1,7 +1,8 @@
 import React, { useState, useCallback } from 'react';
 import { Upload, Download, FileText, CheckCircle, AlertCircle } from 'lucide-react';
 import Modal from '@/components/ui/modal.cpt';
-import { exportToCSV, parseCSV, validatePaymentData, getDateRangeForPeriod, toCalendarDay } from '@/utils/data';
+import { exportToCSV, parseCSV, validatePaymentData, getDateRangeForPeriod } from '@/utils/data';
+import { mapPaymentRow, toPaymentExportRow } from '@/utils/data/paymentImport.util';
 import {
   type PaymentValidationResult,
   type FieldMapping,
@@ -16,7 +17,7 @@ import { parseDisplayDate } from '@/utils/formatting';
 import { useFiscalSettings } from '@/hooks/useFiscalSettings.hook';
 import { ImportResult } from '@/components/ui/ImportResult.cpt';
 import { FormattedCurrency } from '@/components/ui/FormattedCurrency';
-import { type PaymentMethod, type PaymentStatus, type Payment } from '@/types';
+import { type Payment } from '@/types';
 import { PAYMENT_METHODS, PAYMENT_STATUSES } from '@/types';
 import { authenticatedFetch } from '@/utils/api';
 
@@ -75,15 +76,7 @@ export const PaymentImportExport: React.FC<ImportExportProps> = ({
         return;
       }
 
-      const exportData = payments.map(payment => ({
-        date: payment.date,
-        client_name: payment.client_name,
-        amount: payment.amount.toString(),
-        method: payment.method,
-        reference: payment.reference || '',
-        description: payment.description || '',
-        status: payment.status
-      }));
+      const exportData = payments.map(toPaymentExportRow);
 
       exportToCSV(exportData, `payments-${new Date().toISOString().split('T')[0]}.csv`);
       toast.success('Payments exported successfully');
@@ -139,144 +132,41 @@ export const PaymentImportExport: React.FC<ImportExportProps> = ({
     );
   };
 
+  /** A row as it would be sent, with everything that stops it being sent. */
+  const readRow = (csvRow: (typeof csvData)[number]) => {
+    const { row, errors } = mapPaymentRow(csvRow, fieldMappings);
+    const problems = [...errors, ...validatePaymentData(row).errors];
+    return { row, isValid: problems.length === 0, errors: problems };
+  };
+
   const generatePreview = () => {
-    if (csvData.length === 0) return;
+    const rows = csvData.slice(0, 5).map(readRow);
 
-    const mappedData = csvData.slice(0, 5).map(row => {
-      const mappedRow: Record<string, string | number | boolean> = {};
-      fieldMappings.forEach(mapping => {
-        if (mapping.csvField) {
-          let value = row[mapping.csvField] || '';
-          
-          // Apply transformations
-          if (mapping.dbField === 'amount') {
-            // Handle negative amounts and remove currency symbols
-            value = Math.abs(parseFloat(String(value).replace(/[$,]/g, '')) || 0);
-          } else if (mapping.dbField === 'method') {
-            // Normalize payment method
-            const methodStr = String(value).toLowerCase().replace(/\s+/g, '_');
-            if (PAYMENT_METHODS.includes(methodStr as PaymentMethod)) {
-              value = methodStr;
-            } else {
-              // Try to map common variations
-              if (methodStr.includes('card') || methodStr.includes('credit')) value = 'credit_card';
-              else if (methodStr.includes('bank') || methodStr.includes('transfer')) value = 'bank_transfer';
-              else if (methodStr.includes('paypal')) value = 'paypal';
-              else if (methodStr.includes('check') || methodStr.includes('cheque')) value = 'check';
-              else if (methodStr.includes('cash')) value = 'cash';
-              else value = 'other';
-            }
-          } else if (mapping.dbField === 'status') {
-            // Normalize payment status
-            const statusStr = String(value).toLowerCase();
-            if (PAYMENT_STATUSES.includes(statusStr as PaymentStatus)) {
-              value = statusStr;
-            } else {
-              // Try to map common variations
-              if (statusStr.includes('received') || statusStr.includes('paid') || statusStr.includes('complete')) value = 'received';
-              else if (statusStr.includes('pending') || statusStr.includes('processing')) value = 'pending';
-              else if (statusStr.includes('failed') || statusStr.includes('error') || statusStr.includes('declined')) value = 'failed';
-              else if (statusStr.includes('refund')) value = 'refunded';
-              else value = 'pending'; // Default to pending
-            }
-          } else if (mapping.dbField === 'date') {
-            // Try to normalize date format
-            const dateStr = String(value);
-            try {
-              const parsedDate = parseDisplayDate(dateStr);
-              if (!isNaN(parsedDate.getTime())) {
-                value = toCalendarDay(parsedDate); // YYYY-MM-DD format
-              }
-            } catch {
-              // Keep original value if can't parse
-            }
-          }
-          
-          mappedRow[mapping.dbField] = value;
-        }
-      });
-      
-      // Set defaults for missing required fields
-      if (!mappedRow.method) mappedRow.method = 'other';
-      if (!mappedRow.status) mappedRow.status = 'pending';
-      
-      return mappedRow;
-    });
-
-    const validationResults = mappedData.map(row => validatePaymentData(row));
-    
-    setPreviewData(mappedData);
-    setValidationResults(validationResults);
+    setPreviewData(rows.map(({ row }) => row));
+    setValidationResults(rows.map(({ isValid, errors }) => ({ isValid, errors })));
   };
 
   const handleImport = async () => {
     setIsProcessing(true);
     
     try {
-      const validPayments = [];
+      const validPayments: Array<Record<string, string | number | boolean>> = [];
+      /** The line of the file each sent payment came from; line 1 is the header. */
+      const lines: number[] = [];
+      const skipped: string[] = [];
 
-      for (let i = 0; i < csvData.length; i++) {
-        const row = csvData[i];
-        const mappedRow: Record<string, string | number | boolean> = {};
-        
-        fieldMappings.forEach(mapping => {
-          if (mapping.csvField) {
-            let value = row[mapping.csvField] || '';
-            
-            // Apply same transformations as in preview
-            if (mapping.dbField === 'amount') {
-              value = Math.abs(parseFloat(String(value).replace(/[$,]/g, '')) || 0);
-            } else if (mapping.dbField === 'method') {
-              const methodStr = String(value).toLowerCase().replace(/\s+/g, '_');
-              if (PAYMENT_METHODS.includes(methodStr as PaymentMethod)) {
-                value = methodStr;
-              } else {
-                if (methodStr.includes('card') || methodStr.includes('credit')) value = 'credit_card';
-                else if (methodStr.includes('bank') || methodStr.includes('transfer')) value = 'bank_transfer';
-                else if (methodStr.includes('paypal')) value = 'paypal';
-                else if (methodStr.includes('check') || methodStr.includes('cheque')) value = 'check';
-                else if (methodStr.includes('cash')) value = 'cash';
-                else value = 'other';
-              }
-            } else if (mapping.dbField === 'status') {
-              const statusStr = String(value).toLowerCase();
-              if (PAYMENT_STATUSES.includes(statusStr as PaymentStatus)) {
-                value = statusStr;
-              } else {
-                if (statusStr.includes('received') || statusStr.includes('paid') || statusStr.includes('complete')) value = 'received';
-                else if (statusStr.includes('pending') || statusStr.includes('processing')) value = 'pending';
-                else if (statusStr.includes('failed') || statusStr.includes('error') || statusStr.includes('declined')) value = 'failed';
-                else if (statusStr.includes('refund')) value = 'refunded';
-                else value = 'pending';
-              }
-            } else if (mapping.dbField === 'date') {
-              const dateStr = String(value);
-              try {
-                const parsedDate = parseDisplayDate(dateStr);
-                if (!isNaN(parsedDate.getTime())) {
-                  value = toCalendarDay(parsedDate);
-                }
-              } catch {
-                // Keep original value
-              }
-            }
-            
-            mappedRow[mapping.dbField] = value;
-          }
-        });
-
-        // Set defaults
-        if (!mappedRow.method) mappedRow.method = 'other';
-        if (!mappedRow.status) mappedRow.status = 'pending';
-
-        const validation = validatePaymentData(mappedRow);
-        if (validation.isValid) {
-          validPayments.push(mappedRow);
+      csvData.forEach((csvRow, index) => {
+        const { row, isValid, errors } = readRow(csvRow);
+        if (isValid) {
+          validPayments.push(row);
+          lines.push(index + 2);
+        } else {
+          skipped.push(`Row ${index + 2}: ${errors.join(' ')}`);
         }
-      }
+      });
 
       if (validPayments.length === 0) {
-        toast.error('No valid payments to import');
+        setImportOutcome({ imported: 0, failed: skipped.length, errors: skipped, span: null });
         setIsProcessing(false);
         return;
       }
@@ -297,7 +187,10 @@ export const PaymentImportExport: React.FC<ImportExportProps> = ({
       }
 
       const outcome: ImportOutcome = result.data;
-      setImportOutcome(outcome);
+      // The server counts the payments it was sent; the user counts lines.
+      const refused = outcome.errors.map(error =>
+        error.replace(/^Payment (\d+):/, (text, sent: string) => `Row ${lines[Number(sent) - 1] ?? text}:`));
+      setImportOutcome({ ...outcome, failed: outcome.failed + skipped.length, errors: [...skipped, ...refused] });
       setHiddenCount(countHidden(validPayments));
       onImportComplete();
     } catch (error) {
@@ -392,9 +285,9 @@ export const PaymentImportExport: React.FC<ImportExportProps> = ({
               <p className="text-sm text-muted-foreground">
                 <strong>Payment Method:</strong> Valid methods are: {PAYMENT_METHODS.join(', ')}. Common variations will be automatically mapped.
                 <br />
-                <strong>Status:</strong> Valid statuses are: {PAYMENT_STATUSES.join(', ')}. Default is "pending" if not specified.
+                <strong>Status:</strong> Valid statuses are: {PAYMENT_STATUSES.join(', ')}. A status that is missing or not recognised is imported as "pending".
                 <br />
-                <strong>Amount:</strong> Currency symbols will be removed and negative amounts will be converted to positive.
+                <strong>Amount:</strong> Currency symbols will be removed. A negative amount is only accepted on a refunded row.
               </p>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

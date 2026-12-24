@@ -26,11 +26,15 @@ export class InvoiceNumberService {
       // Get user's invoice numbering settings
       const settings = await this.getInvoiceNumberSettings();
 
-      // Get and increment counter
-      const counter = await databaseService.getNextSequence('invoice_counter');
+      // Numbers typed by hand or imported can sit ahead of the counter. Issuing
+      // one fails the insert, which rolls the counter back to issue it again.
+      let invoiceNumber: string;
+      do {
+        const counter = await databaseService.getNextSequence('invoice_counter');
+        invoiceNumber = this.formatInvoiceNumber(counter, settings.prefix);
+      } while (await this.isTaken(invoiceNumber));
 
-      // Format invoice number based on settings
-      return this.formatInvoiceNumber(counter, settings.prefix);
+      return invoiceNumber;
     } catch (error) {
       console.error('Error generating invoice number:', error);
       throw new Error('Failed to generate invoice number', { cause: error });
@@ -71,6 +75,10 @@ export class InvoiceNumberService {
     return `${prefix}-${year}${month}-${paddedCounter}`;
   }
 
+  private async isTaken(invoiceNumber: string): Promise<boolean> {
+    return !!await databaseService.getOne('SELECT id FROM invoices WHERE invoice_number = ?', [invoiceNumber]);
+  }
+
   /**
    * Check if invoice number already exists
    */
@@ -98,8 +106,12 @@ export class InvoiceNumberService {
         ['invoice_counter']
       );
 
-      const nextNumber = counter ? counter.value + 1 : 1;
-      return this.formatInvoiceNumber(nextNumber, settings.prefix);
+      let nextNumber = counter ? counter.value + 1 : 1;
+      let invoiceNumber = this.formatInvoiceNumber(nextNumber, settings.prefix);
+      while (await this.isTaken(invoiceNumber)) {
+        invoiceNumber = this.formatInvoiceNumber(++nextNumber, settings.prefix);
+      }
+      return invoiceNumber;
     } catch (error) {
       console.error('Error getting next invoice number:', error);
       throw new Error('Failed to get next invoice number', { cause: error });

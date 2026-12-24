@@ -57,6 +57,24 @@ suite('MySQLDatabase', () => {
     `);
   });
 
+  it('sends a binary value as its own bytes, within the size the server accepts', async () => {
+    // Written into the SQL as hex, a file doubles in size: a 10 MB receipt
+    // became 20 MB and MariaDB, which accepts 16 MB by default, refused it.
+    const limit = Number((await db.getOne<{ size: number }>('SELECT @@max_allowed_packet AS size'))!.size);
+    const file = Buffer.alloc(Math.floor(limit * 0.75), 7);
+    await db.executeQuery('DROP TABLE IF EXISTS widget_files');
+    await db.executeQuery('CREATE TABLE widget_files (data LONGBLOB NOT NULL) ENGINE=InnoDB');
+
+    try {
+      await db.executeQuery('INSERT INTO widget_files (data) VALUES (?)', [file]);
+
+      const row = await db.getOne<{ data: Buffer }>('SELECT data FROM widget_files');
+      expect(row!.data.equals(file)).toBe(true);
+    } finally {
+      await db.executeQuery('DROP TABLE widget_files');
+    }
+  }, 120_000);
+
   describe('deadlocks', () => {
     const bump = (name: string) => db.executeQuery('UPDATE widgets SET qty = qty + 1 WHERE name = ?', [name]);
     const quantities = async () =>

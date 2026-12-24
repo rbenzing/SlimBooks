@@ -137,7 +137,12 @@ export class MySQLDatabase implements IDatabase {
   async executeQuery(query: string, params: unknown[] = []): Promise<QueryResult> {
     try {
       this.queryCount++;
-      const run = () => this.executor().query(query, params);
+      // query() writes a Buffer into the SQL as hex, twice its size, which puts a
+      // 10 MB receipt over MariaDB's default max_allowed_packet. execute() sends
+      // the bytes as they are.
+      const run = params.some(Buffer.isBuffer)
+        ? () => this.executor().execute(query, params as mysql.ExecuteValues)
+        : () => this.executor().query(query, params);
       // Inside a transaction the rollback took the earlier statements too, so
       // only transaction() can repeat it.
       const [result] = await (this.pinned.getStore() === undefined ? retryingDeadlocks(run) : run());

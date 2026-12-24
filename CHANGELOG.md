@@ -94,6 +94,8 @@ Upgrade instructions live in
 
 ### Fixed
 
+- On MariaDB, attaching a receipt larger than about 8 MB failed at the default
+  `max_allowed_packet` of 16 MB.
 - `docker compose up` now works on Linux: folders and certificate are readable
   by the container, the scripts are executable, and PDFs render.
 - Scheduled backups include uploaded logos.

@@ -28,7 +28,9 @@ What you have actually been paid, as distinct from what you have invoiced.
 | `failed` | Did not go through |
 | `refunded` | Returned to the client |
 
-`pending` is the honest state for a cheque you are holding but have not banked.
+Record a cheque as `received`, dated the day you got it, even if you bank it
+later: on the cash method, holding a cheque does not move its income to a later
+year. `pending` is for money promised but not yet in your hands.
 The profit & loss report treats cash and accrual differently, so this
 distinction shows up in your numbers — see [reports](reports.md).
 

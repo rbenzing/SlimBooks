@@ -3,6 +3,7 @@
 // Clears a failed-login lockout from the host, for when no administrator can
 // sign in to do it from the Users screen.
 
+import '../runtime/loadEnv.js';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveRuntime } from '../runtime/index.js';

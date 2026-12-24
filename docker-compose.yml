@@ -112,9 +112,9 @@ services:
       # like the application never started.
       - HOST=0.0.0.0
       # This container terminates TLS with the pair bind-mounted below. Set
-      # TLS_MODE=proxy in .env instead if something in front terminates it —
-      # and set TRUST_PROXY_HOPS with it.
-      - TLS_MODE=self
+      # DOCKER_TLS_MODE=proxy in .env if something in front terminates it, and
+      # set TRUST_PROXY_HOPS and DOCKER_CLIENT_URL with it.
+      - TLS_MODE=${DOCKER_TLS_MODE:-self}
       - TLS_KEY_PATH=certs/server.key
       - TLS_CERT_PATH=certs/server.crt
       # Must match the scheme this container actually serves, which TLS_MODE

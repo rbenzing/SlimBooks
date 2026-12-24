@@ -242,7 +242,9 @@ export const TaxYearReport: React.FC<BaseReportProps> = ({ onBack }) => {
               <ul className={`list-disc pl-5 text-sm space-y-1 ${themeClasses.bodyText}`}>
                 {METHOD_NOTES[report.accountingMethod].map(note => <li key={note}>{note}</li>)}
                 <li>
-                  Sales tax (<FormattedCurrency amount={report.income.salesTax} /> this year) is left out of income.
+                  Sales tax (<FormattedCurrency amount={report.income.salesTax} /> this year) is left out of income,
+                  so record paying it over as Sales Tax Remitted, which is not deducted. This assumes the tax is
+                  charged to your buyer; if it is charged to you, ask your preparer.
                 </li>
                 <li>Rejected expenses are not counted. Expenses still awaiting approval are.</li>
                 <li>Meals count at 50%. Entertainment does not count.</li>

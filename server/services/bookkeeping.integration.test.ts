@@ -501,6 +501,45 @@ describe.each(backends)('bookkeeping on %s', backend => {
       expect(rows[2]!.details.before[0]).toMatchObject({ amount: 9, invoice_id: id });
     });
 
+    const spend = (over: Record<string, unknown> = {}) =>
+      expenseService.createExpense({ amount: 5000, date: '2026-02-01', category: 'Travel', ...over } as never);
+
+    it('keeps what a bulk delete removed', async () => {
+      const ids = [await spend(), await spend({ amount: 700 })];
+
+      expect((await call('POST', '/api/expenses/bulk-delete', { expenseIds: ids })).status).toBe(200);
+
+      const [row] = await trail(1);
+      expect(row).toMatchObject({ action: 'expense.delete', details: { before: [{ amount: 5000 }, { amount: 700 }] } });
+    });
+
+    it('records a bulk edit as an update, with what each row said before', async () => {
+      const id = await spend({ vendor: 'Old vendor' });
+
+      await call('POST', '/api/expenses/bulk-update', { expenseIds: [id], updates: { vendor: 'New vendor' } });
+
+      const [row] = await trail(1);
+      expect(row).toMatchObject({
+        action: 'expense.update',
+        details: { before: [{ vendor: 'Old vendor' }], sent: { updates: { vendor: 'New vendor' } } }
+      });
+    });
+
+    // As many rows as one request may delete, which is more than one record holds.
+    it('loses no earlier values when a bulk delete is too big for one record', async () => {
+      const ids: number[] = [];
+      for (let n = 0; n < 500; n++) ids.push(await spend({ description: 'x'.repeat(200) }));
+
+      expect(await call('POST', '/api/expenses/bulk-delete', { expenseIds: ids })).toMatchObject({ status: 200 });
+
+      await vi.waitFor(async () => {
+        const rows = await auditService.list({ limit: 200 });
+        const kept = rows.flatMap(row => (JSON.parse(row.details!) as { before?: { id: number }[] }).before ?? []);
+        expect(kept.map(before => before.id).sort((a, b) => a - b)).toEqual(ids);
+        expect(rows.every(row => row.details!.length <= 65_535)).toBe(true);
+      }, { timeout: 10_000 });
+    }, 60_000);
+
     it('records nothing for a refused change', async () => {
       const id = await bill();
 
@@ -587,6 +626,34 @@ describe.each(backends)('bookkeeping on %s', backend => {
       }
       expect((await reportService.generateInvoiceData('2026-01-01', '2026-12-31')).totalAmount).toBe(115);
       expect((await reportService.generateClientData('2026-01-01', '2026-12-31')).totalRevenue).toBe(115);
+    });
+  });
+
+  // Sales tax collected is never counted as income, so paying it over is not a cost.
+  describe('sales tax paid to the state', () => {
+    const collectAndRemit = async () => {
+      const invoice = await bill({ issue_date: '2026-03-01' });
+      await money(invoice, 110);
+      await expenseService.createExpense({ amount: 10, date: '2026-04-15', category: 'Sales Tax Remitted' } as never);
+    };
+
+    it('is not deducted on the tax year summary', async () => {
+      await collectAndRemit();
+
+      const report = (await call('POST', '/api/reports/generate/tax-year', { year: 2026, accountingMethod: 'cash' }))
+        .body.data as TaxYearReportData;
+
+      expect(report.totalDeductible).toBe(0);
+      expect(report.incomeLessExpenses).toBe(100);
+      expect(report.notDeductible).toMatchObject({ amount: 10, deductible: 0 });
+    });
+
+    it('does not reduce profit', async () => {
+      await collectAndRemit();
+
+      const report = await reportService.generateProfitLossData('2026-01-01', '2026-12-31', 1, 'cash');
+
+      expect(report.profit.net).toBe(100);
     });
   });
 

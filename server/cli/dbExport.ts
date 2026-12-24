@@ -3,6 +3,7 @@
 // Writes a dialect-neutral dump of the configured database. Operator tool,
 // compiled with the server so every installed artifact carries it.
 
+import '../runtime/loadEnv.js';
 import { writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';

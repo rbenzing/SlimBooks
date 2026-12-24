@@ -87,3 +87,24 @@ describe('DashboardOverview custom range', () => {
     });
   });
 });
+
+// The tax was never counted as revenue, so passing it on is not a cost.
+describe('DashboardOverview expenses', () => {
+  it('leaves sales tax paid to the state out of the total', async () => {
+    const date = new Date().toLocaleDateString('en-CA');
+    authenticatedFetch.mockImplementation((url: string) => Promise.resolve({
+      ok: true,
+      json: async () => url.includes('/api/expenses')
+        ? { data: { data: [
+          { id: 1, date, amount: 100, category: 'Travel', status: 'approved' },
+          { id: 2, date, amount: 23, category: 'Sales Tax Remitted', status: 'approved' }
+        ] } }
+        : { data: url.includes('/api/invoices') ? { invoices: [] } : [] }
+    }));
+
+    render(<DashboardOverview />);
+
+    expect((await screen.findAllByText('$100.00')).length).toBeGreaterThan(0);
+    expect(screen.queryByText('$123.00')).toBeNull();
+  });
+});

@@ -56,7 +56,12 @@ The numbers are from the 2026 form.
 | Software & Subscriptions | 27b, Other expenses |
 | Other | 27b |
 | Entertainment | **Not deductible** |
+| Sales Tax Remitted | **Not deductible**, and left out of profit |
 | Equipment | Your preparer decides: depreciate (line 13) or deduct |
+
+**Paying sales tax to your state:** use **Sales Tax Remitted**. The tax on your
+invoices is never counted as income, so deducting the payment would count it
+twice. Earlier entries filed under Taxes & Licenses should be changed to it.
 
 This is record-keeping, not tax advice. Confirm the treatment with whoever
 prepares your return.

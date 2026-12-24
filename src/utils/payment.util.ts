@@ -1,6 +1,7 @@
 // Utility functions for payment-related operations
 import { toast } from 'sonner';
 import { authenticatedFetch } from './api';
+import { toCalendarDay } from './data/period.util';
 import { type Invoice } from '@/types';
 
 /**
@@ -13,7 +14,8 @@ export const markInvoicePaid = async (invoice: Invoice): Promise<boolean> => {
       headers: {
         'Content-Type': 'application/json'
       },
-      body: JSON.stringify({ status: 'paid' })
+      // Dated by the day it is here; the server's UTC day can be tomorrow, or next year.
+      body: JSON.stringify({ status: 'paid', date: toCalendarDay(new Date()) })
     });
 
     const result = await response.json();

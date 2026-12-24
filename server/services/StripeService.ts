@@ -475,33 +475,14 @@ export class StripeService {
     let booked = false;
     const today = todayAsCalendarDay();
     // The webhook retires the link itself, outside its transaction.
-    const quietly = { retireLinks: false };
+    const quietly = { retireLinks: false, fromStripe: true };
 
     for (const receipt of receipts) {
       if (owed <= MONEY_TOLERANCE) break;
       const amount = Number(receipt.amount);
       const taken = Math.min(amount, owed);
 
-      if (taken >= amount - MONEY_TOLERANCE) {
-        await paymentService.updatePayment(
-          receipt.id,
-          { status: 'refunded', refunded_date: today, reference, description },
-          quietly
-        );
-      } else {
-        await paymentService.updatePayment(receipt.id, { amount: toCents(amount - taken) }, quietly);
-        await paymentService.createPayment({
-          date: receipt.date,
-          client_name: receipt.client_name,
-          ...(receipt.invoice_id && { invoice_id: receipt.invoice_id }),
-          amount: taken,
-          method: 'stripe',
-          status: 'refunded',
-          refunded_date: today,
-          reference,
-          description
-        }, quietly);
-      }
+      await paymentService.refundPayment(receipt.id, { amount: taken, date: today, reference, description }, quietly);
 
       owed = toCents(owed - taken);
       invoiceId = receipt.invoice_id ?? invoiceId;
@@ -531,7 +512,7 @@ export class StripeService {
       status: 'received',
       reference: intent,
       description: 'Stripe dispute won'
-    }, { retireLinks: false });
+    }, { retireLinks: false, alreadyTaken: true });
 
     return {
       received: true,

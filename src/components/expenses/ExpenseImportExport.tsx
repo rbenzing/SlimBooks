@@ -10,6 +10,7 @@ import { parseDisplayDate } from '@/utils/formatting';
 import { useFiscalSettings } from '@/hooks/useFiscalSettings.hook';
 import { ImportResult } from '@/components/ui/ImportResult.cpt';
 import { FormattedCurrency } from '@/components/ui/FormattedCurrency';
+import { nothingSent, readRows, withSkipped } from '@/utils/data/importRows.util';
 import {
   type FieldMapping,
   type ImportExportProps,
@@ -44,6 +45,8 @@ export const ExpenseImportExport: React.FC<ImportExportProps> = ({
   const [isProcessing, setIsProcessing] = useState(false);
   const [importOutcome, setImportOutcome] = useState<ImportOutcome | null>(null);
   const [hiddenCount, setHiddenCount] = useState(0);
+  /** The sign that means money spent, once the person has said. */
+  const [moneyOut, setMoneyOut] = useState<'positive' | 'negative' | null>(null);
 
   const { fiscalYearStartMonth } = useFiscalSettings();
 
@@ -110,6 +113,7 @@ export const ExpenseImportExport: React.FC<ImportExportProps> = ({
         }
 
         setCsvData(parsedData);
+        setMoneyOut(null);
         setCsvHeaders(Object.keys(parsedData[0]));
         
         // Initialize field mappings
@@ -153,8 +157,9 @@ export const ExpenseImportExport: React.FC<ImportExportProps> = ({
       let value: string | number = raw;
 
       if (mapping.dbField === 'amount') {
-        // Handle negative amounts and remove currency symbols
-        value = Math.abs(parseFloat(raw.replace(/[$,]/g, '')) || 0);
+        // Accountants write a negative as (12.00).
+        const written = raw.replace(/[$,\s]/g, '').replace(/^\((.*)\)$/, '-$1');
+        value = parseFloat(written) || 0;
       } else if (mapping.dbField === 'category') {
         // Allow any category, don't restrict to predefined list
         value = raw || 'Other';
@@ -178,10 +183,31 @@ export const ExpenseImportExport: React.FC<ImportExportProps> = ({
     return mappedRow;
   };
 
+  // A bank export writes money going out as negative, a list of expenses as
+  // positive. Whichever most rows carry is the guess; the person can overrule it.
+  const signs = csvData.map(row => Math.sign(Number(mapRowToExpense(row).amount)));
+  const negatives = signs.filter(sign => sign < 0).length;
+  const positives = signs.filter(sign => sign > 0).length;
+  const spentAs = moneyOut ?? (negatives > positives ? 'negative' : 'positive');
+
+  const readExpenses = () => readRows(csvData.map(mapRowToExpense), expense => {
+    const amount = Number(expense.amount);
+    const spent = spentAs === 'negative' && amount !== 0 ? -amount : amount;
+    const row = { ...expense, amount: spent };
+    const errors = spent < 0
+      ? ['Money coming in, such as a deposit, credit or refund, was not imported as an expense.']
+      : validateExpenseData(row).errors;
+    return { row, errors };
+  });
+
   const generatePreview = () => {
     if (csvData.length === 0) return;
 
-    const mappedData = csvData.slice(0, 5).map(mapRowToExpense);
+    const read = readExpenses();
+    const mappedData = csvData.slice(0, 5).map((row, index) => {
+      const sent = read.lines.indexOf(index + 2);
+      return sent >= 0 ? read.rows[sent]! : mapRowToExpense(row);
+    });
 
     const validationResults = mappedData.map(row => validateExpenseData(row));
     
@@ -193,17 +219,11 @@ export const ExpenseImportExport: React.FC<ImportExportProps> = ({
     setIsProcessing(true);
     
     try {
-      // Map all CSV data to expense format
-      const mappedExpenses = csvData.map(mapRowToExpense);
-
-      // Filter out invalid expenses before sending to bulk import
-      const validExpenses = mappedExpenses.filter(expense => {
-        const validation = validateExpenseData(expense);
-        return validation.isValid;
-      });
+      const read = readExpenses();
+      const validExpenses = read.rows;
 
       if (validExpenses.length === 0) {
-        toast.error('No valid expenses to import');
+        setImportOutcome(nothingSent(read));
         setIsProcessing(false);
         return;
       }
@@ -223,8 +243,7 @@ export const ExpenseImportExport: React.FC<ImportExportProps> = ({
         throw new Error(result.error || 'Import failed');
       }
 
-      const outcome: ImportOutcome = result.data;
-      setImportOutcome(outcome);
+      setImportOutcome(withSkipped(result.data as ImportOutcome, read));
       setHiddenCount(countHidden(validExpenses));
       onImportComplete();
     } catch (error) {
@@ -337,6 +356,23 @@ export const ExpenseImportExport: React.FC<ImportExportProps> = ({
                 </div>
               ))}
             </div>
+            {negatives > 0 && positives > 0 && (
+              <div className="mt-4">
+                <label htmlFor="moneyOut" className={themeClasses.label}>Money spent is written as</label>
+                <select
+                  id="moneyOut"
+                  value={spentAs}
+                  onChange={(e) => {
+                    setMoneyOut(e.target.value === 'negative' ? 'negative' : 'positive');
+                    setPreviewData([]);
+                  }}
+                  className={themeClasses.select}
+                >
+                  <option value="positive">Positive amounts</option>
+                  <option value="negative">Negative amounts</option>
+                </select>
+              </div>
+            )}
             <button
               onClick={generatePreview}
               className={`${getButtonClasses('primary')} mt-4`}

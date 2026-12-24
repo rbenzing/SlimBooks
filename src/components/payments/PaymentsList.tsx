@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Edit, CreditCard, Eye, Trash2, Delete, Receipt, Building } from 'lucide-react';
+import { Edit, CreditCard, Eye, Trash2, Delete, Receipt, Building, Undo2 } from 'lucide-react';
 import { getStatusColor } from '@/utils/themeUtils.util';
 import { formatDateSync } from '@/components/ui/FormattedDate';
 import { FormattedCurrency } from '@/components/ui/FormattedCurrency';
@@ -10,6 +10,7 @@ export const PaymentsList: React.FC<PaymentsListProps> = ({
   onEditPayment, 
   onDeletePayment, 
   onViewPayment,
+  onRefundPayment,
   onBulkDelete,
   onBulkChangeStatus,
   onBulkChangeMethod
@@ -284,6 +285,15 @@ export const PaymentsList: React.FC<PaymentsListProps> = ({
                     >
                       <Eye className="h-4 w-4" />
                     </button>
+                    {onRefundPayment && payment.status === 'received' && (
+                      <button
+                        onClick={() => onRefundPayment(payment)}
+                        className="p-1 text-muted-foreground hover:text-orange-600"
+                        title="Refund payment"
+                      >
+                        <Undo2 className="h-4 w-4" />
+                      </button>
+                    )}
                     <button
                       onClick={() => handleDelete(payment.id, payment.client_name)}
                       className="p-1 text-muted-foreground hover:text-red-600"

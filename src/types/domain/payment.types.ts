@@ -14,6 +14,10 @@ export interface Payment {
   status: PaymentStatus;
   /** The day a refunded payment went back, `YYYY-MM-DD`. */
   refunded_date?: string;
+  /** Stored as 0 or 1: received money that is not a sale. */
+  not_income?: boolean | number;
+  /** Set when Stripe took the money. */
+  stripe_payment_id?: string | null;
   created_at: number;
   updated_at?: number;
 }
@@ -28,6 +32,7 @@ export interface PaymentFormData {
   description?: string;
   status: PaymentStatus;
   refunded_date?: string;
+  not_income?: boolean;
 }
 
 // For payment statistics and reports
@@ -85,6 +90,7 @@ export interface PaymentsListProps {
   onEditPayment: (payment: Payment) => void;
   onDeletePayment: (id: number) => void;
   onViewPayment: (payment: Payment) => void;
+  onRefundPayment?: (payment: Payment) => void;
   onBulkDelete?: (ids: number[]) => void;
   onBulkChangeStatus?: (ids: number[], status: string) => void;
   onBulkChangeMethod?: (ids: number[], method: string) => void;

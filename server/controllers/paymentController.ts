@@ -177,7 +177,31 @@ export const deletePayment = asyncHandler(async (req: Request, res: Response): P
     if (errorMessage === 'Payment not found') {
       throw new NotFoundError('Payment');
     }
+    if (error instanceof AppError) throw error;
     throw new AppError(errorMessage, 500);
+  }
+});
+
+/**
+ * Refund all or part of a received payment
+ */
+export const refundPayment = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+  const paymentId = Number(routeParam(req, 'id'));
+  const { amount, date } = req.body as { amount?: unknown; date?: unknown };
+
+  if (!Number.isInteger(paymentId) || paymentId <= 0) {
+    throw new ValidationError('Invalid payment ID');
+  }
+
+  try {
+    await paymentService.refundPayment(paymentId, { amount: amount as number, date: date as string });
+    res.json({ success: true, message: 'Refund recorded' });
+  } catch (error) {
+    const errorMessage = (error as Error).message;
+    if (errorMessage === 'Payment not found') {
+      throw new NotFoundError('Payment');
+    }
+    throw new ValidationError(errorMessage);
   }
 });
 

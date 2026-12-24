@@ -8,12 +8,13 @@ import { type ServiceOptions, type InvoiceWithClient, type InvoiceStatus } from 
 import { type PublicInvoiceDisplay, type PublicInvoiceTokenPayload } from '../types/invoice.types.js';
 import { invoiceNumberService } from './InvoiceNumberService.js';
 import { stripeService } from './StripeService.js';
-import { amountReceived, balanceOwed } from './invoiceSettlement.util.js';
+import { amountReceived, balanceOwed, lockInvoice } from './invoiceSettlement.util.js';
+import { assertOpen, paymentFigures, saleFigures } from './closedBooks.util.js';
 import { paymentService } from './PaymentService.js';
 import { asDocument, asListed } from './billedClient.util.js';
 import { invoiceFigures, MONEY_TOLERANCE } from '../utils/invoiceRules.util.js';
 import { isDeepStrictEqual } from 'node:util';
-import { epochToCalendarDay, toEpochMillis, utcCalendarDay, utcNow } from '../utils/utcTime.util.js';
+import { epochToCalendarDay, isCalendarDay, toEpochMillis, utcCalendarDay, utcNow } from '../utils/utcTime.util.js';
 
 /**
  * `key` is a reserved word in MySQL, so the column is backticked — a quoting
@@ -61,6 +62,13 @@ const assertStatusChange = (from: InvoiceStatus, to: InvoiceStatus, received: nu
   }
   if (to === 'cancelled' && received > MONEY_TOLERANCE) {
     throw new Error('Refund or remove the payments before cancelling this invoice');
+  }
+};
+
+/** Days are compared as text, so only one spelling of a day may be stored. */
+const assertDays = (dates: { issue_date?: string; due_date?: string }): void => {
+  for (const day of [dates.issue_date, dates.due_date]) {
+    if (day && !isCalendarDay(day)) throw new Error('Invalid date format; use YYYY-MM-DD');
   }
 };
 
@@ -304,6 +312,7 @@ export class InvoiceService {
     if (!invoiceData || !invoiceData.client_id || !invoiceData.amount) {
       throw new Error('Invalid invoice data - client_id and amount are required');
     }
+    assertDays(invoiceData);
 
     // Validate required fields
     if (typeof invoiceData.amount !== 'number' || invoiceData.amount < 0) {
@@ -322,6 +331,11 @@ export class InvoiceService {
 
     // Checked before a number is taken, so a refusal does not use one up.
     const figures = invoiceFigures(invoiceData);
+    await assertOpen([], saleFigures({
+      ...figures,
+      status: invoiceData.status || 'draft',
+      issue_date: invoiceData.issue_date || epochToCalendarDay(utcNow())
+    }));
 
     // Auto-generate invoice number if not provided
     let invoiceNumber = invoiceData.invoice_number;
@@ -422,6 +436,8 @@ export class InvoiceService {
     status: InvoiceStatus;
     due_date: string;
     issue_date: string;
+    /** The day the balance arrived, when this change marks the invoice paid. */
+    paid_date: string;
     description: string;
     items: string;
     notes: string;
@@ -478,6 +494,11 @@ export class InvoiceService {
       throw new Error('Client not found');
     }
 
+    assertDays(invoiceData);
+    if (invoiceData.status === 'paid' && existingInvoice.status === 'cancelled') {
+      throw new Error('A cancelled invoice cannot be marked paid');
+    }
+
     const received = await amountReceived(id);
     if (invoiceData.status) {
       assertStatusChange(existingInvoice.status, invoiceData.status, received);
@@ -515,7 +536,7 @@ export class InvoiceService {
     });
 
     if (Object.keys(updateData).length === 0) {
-      if (becomesPaid) return this.updateInvoiceStatus(id, 'paid');
+      if (becomesPaid) return this.updateInvoiceStatus(id, 'paid', invoiceData.paid_date);
       throw new Error('No valid fields to update');
     }
 
@@ -536,6 +557,11 @@ export class InvoiceService {
     // Saving an unpaid invoice again bills the client as they are now.
     if (invoiceData.client_id !== undefined && !locked) updateData.billed_to = null;
 
+    await assertOpen(
+      saleFigures(existingInvoice),
+      saleFigures({ ...existingInvoice, ...updateData, ...(invoiceData.status && { status: invoiceData.status }) })
+    );
+
     const success = await databaseService.updateRecord('invoices', id, updateData);
 
     const changed = { ...existingInvoice, ...updateData } as InvoiceWithClient;
@@ -544,7 +570,7 @@ export class InvoiceService {
       await stripeService.retirePaymentLink(id);
     }
 
-    if (becomesPaid) await this.updateInvoiceStatus(id, 'paid');
+    if (becomesPaid) await this.updateInvoiceStatus(id, 'paid', invoiceData.paid_date);
 
     return success ? 1 : 0;
   }
@@ -642,7 +668,7 @@ export class InvoiceService {
   /**
    * Update invoice status
    */
-  async updateInvoiceStatus(id: number, status: InvoiceStatus): Promise<number> {
+  async updateInvoiceStatus(id: number, status: InvoiceStatus, paidOn?: string): Promise<number> {
     if (!id || typeof id !== 'number') {
       throw new Error('Valid invoice ID is required');
     }
@@ -660,9 +686,12 @@ export class InvoiceService {
     if (status === 'paid' && invoice.status === 'cancelled') {
       throw new Error('A cancelled invoice cannot be marked paid');
     }
+    await assertOpen(saleFigures(invoice), saleFigures({ ...invoice, status }));
+    if (paidOn) assertDays({ issue_date: paidOn });
 
     const changes = status === 'paid'
-      ? await this.payBalance(invoice)
+      // The browser sends its own day; UTC's is already tomorrow on an American evening.
+      ? await this.payBalance(invoice, paidOn || utcCalendarDay(new Date()))
       : (await databaseService.executeQuery(`
           UPDATE invoices
           SET status = ?, updated_at = ${databaseService.dialect.now()}
@@ -682,21 +711,27 @@ export class InvoiceService {
    * The status is claimed first, so of several requests at once only one finds
    * the invoice unpaid and the money is booked once.
    */
-  private async payBalance(invoice: InvoiceWithClient): Promise<number> {
-    const today = utcCalendarDay(new Date());
-
+  private async payBalance(invoice: InvoiceWithClient, day: string): Promise<number> {
     return databaseService.withTransaction(async () => {
+      // Before any read, so a receipt landing at the same moment is waited for
+      // and then counted.
+      await lockInvoice(invoice.id);
+      if (invoice.status !== 'paid') {
+        const owing = await balanceOwed(invoice);
+        await assertOpen([], paymentFigures({ date: day, amount: owing, invoice_id: invoice.id }));
+      }
+
       const claimed = await databaseService.executeQuery(`
         UPDATE invoices
         SET status = 'paid', paid_date = ?, updated_at = ${databaseService.dialect.now()}
         WHERE id = ? AND status != 'paid'
-      `, [today, invoice.id]);
+      `, [day, invoice.id]);
       if (claimed.changes === 0) return 1;
 
       const owed = await balanceOwed(invoice);
       if (owed > MONEY_TOLERANCE) {
         await paymentService.createPayment({
-          date: today,
+          date: day,
           client_name: invoice.client_name || 'Unknown Client',
           invoice_id: invoice.id,
           amount: Math.round(owed * 100) / 100,
@@ -721,9 +756,15 @@ export class InvoiceService {
     // this column compares wrongly against every other timestamp in it.
     const sentAt = toEpochMillis(emailSentAt) ?? utcNow();
 
+    // Sending a draft is what makes it a sale.
+    const invoice = await this.getInvoiceById(id);
+    if (invoice?.status === 'draft') {
+      await assertOpen([], saleFigures({ ...invoice, status: 'sent' }));
+    }
+
     const result = await databaseService.executeQuery(`
       UPDATE invoices
-      SET status = CASE WHEN status IN ('paid', 'overdue') THEN status ELSE 'sent' END, email_status = 'sent', email_sent_at = ?, updated_at = ${databaseService.dialect.now()}
+      SET status = CASE WHEN status IN ('paid', 'overdue', 'cancelled') THEN status ELSE 'sent' END, email_status = 'sent', email_sent_at = ?, updated_at = ${databaseService.dialect.now()}
       WHERE id = ?
     `, [sentAt, id]);
 

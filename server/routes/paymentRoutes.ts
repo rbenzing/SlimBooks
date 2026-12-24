@@ -7,6 +7,7 @@ import {
   getAllPayments,
   getPaymentById,
   createPayment,
+  refundPayment,
   updatePayment,
   deletePayment,
   getPaymentStats,
@@ -37,6 +38,9 @@ router.post('/',
   validateRequest,
   createPayment
 );
+
+// POST /api/payments/:id/refund - Refund all or part of a received payment
+router.post('/:id/refund', refundPayment);
 
 // POST /api/payments/bulk-delete - Bulk delete payments
 router.post('/bulk-delete',

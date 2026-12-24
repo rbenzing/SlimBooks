@@ -34,6 +34,32 @@ year. `pending` is for money promised but not yet in your hands.
 The profit & loss report treats cash and accrual differently, so this
 distinction shows up in your numbers — see [reports](reports.md).
 
+## Money that is not a sale
+
+Your own money put into the business, a loan, or a transfer between accounts:
+tick **Not a sale** on the payment. It is kept but counted as income nowhere.
+Only a payment without an invoice can be marked this way.
+
+## Refunds
+
+Use **Refund** on a received payment, enter how much went back and the day. The
+payment stays in the year it arrived, the refund counts in the year you paid it,
+and the invoice shows the balance owed again. Refunding part of a payment splits
+it in two.
+
+Refund a card payment taken through Stripe in Stripe itself. It is recorded here
+for you, so there is nothing to enter.
+
+On the accrual basis, a refund reduces the sale only when it leaves the invoice
+short of its total. Handing back money paid twice reduces nothing, and if the
+client pays again, the sale counts again on that day.
+
+## What is refused
+
+- More than an invoice still owes. Record any extra as a separate payment.
+- A payment on a cancelled invoice.
+- Anything that would change a figure in [closed books](reports.md#closing-a-year).
+
 ## Bulk actions
 
 - **Import/Export** — CSV, for a bank export

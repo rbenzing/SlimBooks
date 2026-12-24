@@ -312,6 +312,7 @@ All require authentication.
 | POST | `/api/payments` | Record a payment |
 | PUT | `/api/payments/:id` | Update |
 | DELETE | `/api/payments/:id` | Delete |
+| POST | `/api/payments/:id/refund` | Refund all or part: `{ amount, date }`. Refused for a payment Stripe took |
 | POST | `/api/payments/bulk-delete` | Delete several |
 | POST | `/api/payments/bulk-import` | CSV import |
 
@@ -319,7 +320,13 @@ Methods: `cash`, `check`, `bank_transfer`, `credit_card`, `paypal`, `other`.
 Statuses: `received`, `pending`, `failed`, `refunded`.
 
 A refunded payment carries `refunded_date` (`YYYY-MM-DD`, not before `date`). It
-defaults to today when a received payment is refunded.
+defaults to today (UTC) when a received payment is refunded.
+
+`not_income: true` records money that is not a sale; it is ignored when the
+payment names an invoice.
+
+`PATCH /api/invoices/:id/status` with `paid` accepts `date` (`YYYY-MM-DD`), the
+day the money was received; without it the UTC day is used.
 `stripe` is also accepted as the method when updating a payment Stripe created.
 
 ## Reports — `/api/reports`

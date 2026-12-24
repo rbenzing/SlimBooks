@@ -106,7 +106,7 @@ the money itself. Rejected expenses are listed with nothing counted.
 | Method | Income counts | A refund |
 |---|---|---|
 | Cash | when received | on the day it was paid back |
-| Accrual | on the invoice's issue date; payments without an invoice are left out | is not deducted — cancel or correct the invoice |
+| Accrual | on the invoice's issue date; payments without an invoice are left out | on the day it was paid back, when it leaves the invoice short of its total. Money received again counts again. Cancelling the invoice instead removes the sale from the year it was issued |
 
 On both, an expense counts on its date.
 
@@ -115,6 +115,15 @@ deduction (line 30), cost of goods sold, the standard mileage rate,
 self-employment or estimated tax, the self-employed health insurance deduction,
 1099 forms, state and local returns, or partnerships and corporations. It is a
 summary of your records, not tax advice or a completed return.
+
+## Closing a year
+
+After you file, set **Settings > Company > Books closed through** to the last day
+of that year. From then on nothing that would change a figure dated on or before
+it can be added, edited or deleted: expenses, payments, and invoices counted as
+sales. Notes and receipts can still be added, and money received then can still
+be refunded today. A draft dated in a closed year cannot be sent; give it a later
+issue date. Clear the date to reopen.
 
 ## Saving a report
 

@@ -228,4 +228,6 @@ export interface CompanySettings {
   fiscalYearStartMonth: number;
   /** Cash or accrual basis. A fact about the business, not a per-report choice. */
   accountingMethod: 'cash' | 'accrual';
+  /** No figure dated on or before this day may change. Empty while nothing is closed. */
+  booksClosedThrough: string;
 }

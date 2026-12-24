@@ -65,6 +65,19 @@ describe.each(['sendInvoiceEmail', 'sendInvoiceReminder'] as const)('%s', method
   });
 });
 
+describe('a draft dated in a closed year', () => {
+  it('is not emailed, since it could not then be marked as sent', async () => {
+    getSetting.mockImplementation(async (key: string) =>
+      key === 'company_settings' ? { companyName: 'Co', email: 'a@b.co', booksClosedThrough: '2025-12-31' } : null);
+    authenticatedFetch.mockResolvedValue({ json: async () => ({ success: true, data: { status: 'draft', issue_date: '2025-06-01' } }) });
+
+    const result = await invoiceService.sendInvoiceEmail(invoice);
+
+    expect(result).toEqual({ success: false, message: expect.stringMatching(/books are closed through 2025-12-31/) });
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+});
+
 describe('reminder wording', () => {
   it('does not call an invoice overdue on the day it is due', async () => {
     const now = new Date();

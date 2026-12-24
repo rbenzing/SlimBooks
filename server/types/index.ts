@@ -160,6 +160,9 @@ export interface Payment extends BaseEntity {
   description?: string;
   status: string;
   refunded_date?: string;
+  not_income?: boolean | number;
+  /** Set when Stripe took the money. */
+  stripe_payment_id?: string | null;
 }
 
 // Additional server-specific database types

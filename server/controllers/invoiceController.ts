@@ -162,6 +162,7 @@ export const generatePublicInvoiceToken = asyncHandler(async (req: Request, res:
     if (errorMessage === 'Invoice not found') {
       throw new NotFoundError('Invoice');
     }
+    if (error instanceof AppError) throw error;
     throw new AppError(errorMessage, 500);
   }
 });
@@ -288,9 +289,9 @@ export const getInvoiceStats = asyncHandler(async (req: Request, res: Response):
 /**
  * Update invoice status
  */
-export const updateInvoiceStatus = asyncHandler(async (req: Request<{ id: string }, Record<string, unknown>, { status: InvoiceStatus }>, res: Response): Promise<void> => {
+export const updateInvoiceStatus = asyncHandler(async (req: Request<{ id: string }, Record<string, unknown>, { status: InvoiceStatus; date?: string }>, res: Response): Promise<void> => {
   const { id } = req.params;
-  const { status } = req.body;
+  const { status, date } = req.body;
   const invoiceId = parseInt(id, 10);
 
   if (isNaN(invoiceId)) {
@@ -302,7 +303,7 @@ export const updateInvoiceStatus = asyncHandler(async (req: Request<{ id: string
   }
 
   try {
-    const changes = await invoiceService.updateInvoiceStatus(invoiceId, status);
+    const changes = await invoiceService.updateInvoiceStatus(invoiceId, status, date);
     
     res.json({ 
       success: true, 

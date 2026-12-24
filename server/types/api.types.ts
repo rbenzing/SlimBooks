@@ -451,6 +451,9 @@ export interface PaymentRequest {
   reference?: string;
   description?: string;
   status?: PaymentStatus;
+  refunded_date?: string;
+  /** Received money that is not a sale; ignored when an invoice is named. */
+  not_income?: boolean;
 }
 
 /**

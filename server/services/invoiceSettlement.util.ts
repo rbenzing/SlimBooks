@@ -17,6 +17,46 @@ export const amountReceived = async (invoiceId: number): Promise<number> => {
 export const balanceOwed = async (invoice: { id: number; amount: number; total_amount?: number }): Promise<number> =>
   Number(invoice.total_amount || invoice.amount) - await amountReceived(invoice.id);
 
+/** Hold the invoice's row until the transaction ends. */
+export const lockInvoice = async (invoiceId: number): Promise<void> => {
+  await databaseService.executeQuery('UPDATE invoices SET updated_at = updated_at WHERE id = ?', [invoiceId]);
+};
+
+/**
+ * Refuse money an invoice cannot take. Call it first inside the transaction
+ * that records it: the write holds the row, so two receipts cannot both fit.
+ */
+export const assertPayable = async (invoiceId: number, amount: number, excludingPaymentId = 0): Promise<void> => {
+  await lockInvoice(invoiceId);
+  const invoice = await databaseService.getOne<{ status: InvoiceStatus; amount: number; total_amount: number }>(
+    'SELECT status, amount, total_amount FROM invoices WHERE id = ?', [invoiceId]
+  );
+  if (!invoice) return;
+  if (invoice.status === 'cancelled') {
+    throw new Error('This invoice is cancelled, so it cannot take a payment');
+  }
+
+  const total = Number(invoice.total_amount || invoice.amount);
+  if (total <= 0) return;
+  const others = await databaseService.getOne<{ total: number | null }>(
+    `SELECT SUM(amount) as total FROM payments
+     WHERE invoice_id = ? AND id != ? AND status = 'received' AND deleted_at IS NULL`,
+    [invoiceId, excludingPaymentId]
+  );
+  const received = Number(others?.total ?? 0);
+
+  // Paid with nothing on record: this receipt becomes all of the invoice's
+  // income, so a part of the total would lose the rest.
+  if (invoice.status === 'paid' && received === 0 && Math.abs(amount - total) > MONEY_TOLERANCE) {
+    throw new Error(`This invoice is already marked paid; record the whole ${total.toFixed(2)} or nothing`);
+  }
+  if (amount > total - received + MONEY_TOLERANCE) {
+    throw new Error(
+      `Only ${Math.max(total - received, 0).toFixed(2)} is owed on this invoice; record any extra as a separate payment`
+    );
+  }
+};
+
 /**
  * Make sent and overdue agree with the due date. An invoice is overdue from the
  * day after it is due. Returns how many changed.

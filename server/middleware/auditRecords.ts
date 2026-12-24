@@ -19,7 +19,7 @@ const MAX_DETAILS = 60_000;
 
 const verbFor = (req: Request): 'create' | 'update' | 'delete' | 'import' => {
   if (req.path.includes('bulk-import')) return 'import';
-  if (req.path.includes('bulk-update')) return 'update';
+  if (req.path.includes('bulk-update') || req.path.endsWith('/refund')) return 'update';
   // Attaching or removing a file changes the record; it neither creates nor deletes one.
   if (req.path.includes('/receipts')) return 'update';
   if (req.method === 'DELETE' || req.path.includes('bulk-delete')) return 'delete';

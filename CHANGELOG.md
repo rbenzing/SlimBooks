@@ -14,6 +14,11 @@ Upgrade instructions live in
 
 ### Upgrading
 
+- Accrual figures now deduct refunds. If you adjusted a sale by hand to make up
+  for this, check that year.
+- Mark owner transfers and loans recorded as payments as **Not a sale**.
+- API: expenses and payments are stored to the cent, and unknown expense
+  statuses and dates that are not `YYYY-MM-DD` are refused.
 - Expenses that record paying sales tax to your state should use the new
   **Sales Tax Remitted** category. Filed under Taxes & Licenses they are
   deducted, although the tax was never counted as income.
@@ -70,6 +75,10 @@ Upgrade instructions live in
 
 ### Added
 
+- **Books closed through:** nothing may change a figure dated on or before it.
+- **Refund** all or part of a payment.
+- **Not a sale:** record your own money, loans and transfers without counting
+  them as income.
 - Admins are warned on the dashboard when backups are off, failing or stale.
 - Tax year summary report: income and expenses by Schedule C line, the expenses
   and receipts behind each line, and every transaction as CSV.
@@ -106,6 +115,16 @@ Upgrade instructions live in
 
 ### Fixed
 
+- A payment can no longer exceed what an invoice owes, or be recorded on a
+  cancelled one. Marking a cancelled invoice sent no longer revives it.
+- "Mark as Paid" and refunds are dated by your own day, not the UTC day.
+- Expense and client imports list every row they skip. A credit or deposit in a
+  file of expenses is no longer imported as a cost, and you can say which sign
+  means money spent.
+- Accrual reports deduct a refund in the year it was paid back, unless it only
+  handed back an overpayment or the money arrived again.
+- A draft dated in a closed year is refused before it is emailed.
+- The payments screen says why the server refused a change.
 - Bulk deletes and bulk edits of expenses now keep each row as it was in the
   audit trail, and a bulk edit is recorded as an update.
 - `db:export`, `db:import` and `user:unlock` read `.env`, as the server does.

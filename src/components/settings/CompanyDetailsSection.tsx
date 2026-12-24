@@ -146,6 +146,22 @@ export const CompanyDetailsSection: React.FC<CompanyDetailsSectionProps> = ({
             <option value="cash">Cash — count invoices that have been paid</option>
           </select>
         </div>
+        <div>
+          <label htmlFor="booksClosedThrough" className="block text-sm font-medium text-muted-foreground mb-2">
+            Books closed through
+          </label>
+          <input
+            id="booksClosedThrough"
+            type="date"
+            className={themeClasses.input}
+            value={settings.booksClosedThrough}
+            onChange={(e) => onInputChange('booksClosedThrough', e.target.value)}
+          />
+          <p className={cn(themeClasses.smallText, 'mt-2')}>
+            Once you have filed, set this to the last day of that year. Nothing that would change a figure
+            dated on or before it can be added, edited or deleted. Clear it to reopen.
+          </p>
+        </div>
       </div>
     </>
   );

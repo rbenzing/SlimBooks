@@ -11,7 +11,7 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { CompanyDetailsSection } from '@/components/settings/CompanyDetailsSection';
 import type { CompanySettings } from '@/types';
@@ -28,10 +28,20 @@ const buildSettings = (over: Partial<CompanySettings> = {}): CompanySettings => 
   brandingImage: '',
   fiscalYearStartMonth: 1,
   accountingMethod: 'accrual',
+  booksClosedThrough: '',
   ...over
 });
 
 describe('CompanyDetailsSection fiscal fields', () => {
+  it('lets the books be closed through a date', () => {
+    const onInputChange = vi.fn();
+    render(<CompanyDetailsSection settings={buildSettings()} onInputChange={onInputChange} />);
+
+    fireEvent.change(screen.getByLabelText(/books closed through/i), { target: { value: '2025-12-31' } });
+
+    expect(onInputChange).toHaveBeenCalledWith('booksClosedThrough', '2025-12-31');
+  });
+
   it('offers all twelve months, in calendar order, as the fiscal year start', () => {
     render(<CompanyDetailsSection settings={buildSettings()} onInputChange={vi.fn()} />);
 

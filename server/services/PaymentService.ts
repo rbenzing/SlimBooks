@@ -3,8 +3,11 @@
 
 import { databaseService } from '../core/DatabaseService.js';
 import { type Payment, type ServiceOptions, type PaymentStatus, type PaymentMethod } from '../types/index.js';
-import { utcCalendarDay, utcDayStart, utcNow } from '../utils/utcTime.util.js';
-import { settleInvoice } from './invoiceSettlement.util.js';
+import { isCalendarDay, utcCalendarDay, utcNow } from '../utils/utcTime.util.js';
+import { assertPayable, settleInvoice } from './invoiceSettlement.util.js';
+import { toCents } from '../utils/taxYear.util.js';
+import { MONEY_TOLERANCE } from '../utils/invoiceRules.util.js';
+import { assertOpen, paymentFigures, unrecordedFigures } from './closedBooks.util.js';
 import { stripeService } from './StripeService.js';
 
 const PAYMENT_STATUSES: readonly PaymentStatus[] = ['received', 'pending', 'failed', 'refunded'];
@@ -125,15 +128,21 @@ export class PaymentService {
     status?: PaymentStatus;
     stripe_payment_id?: string;
     refunded_date?: string;
-  }, { retireLinks = !paymentData?.stripe_payment_id }: { retireLinks?: boolean } = {}): Promise<number> {
+    not_income?: boolean;
+  }, { retireLinks = !paymentData?.stripe_payment_id, alreadyTaken = !!paymentData?.stripe_payment_id }: {
+    retireLinks?: boolean;
+    /** Money a processor has already collected is recorded whatever is owed. */
+    alreadyTaken?: boolean;
+  } = {}): Promise<number> {
     if (!paymentData || !paymentData.date || !paymentData.client_name || !paymentData.amount || !paymentData.method) {
       throw new Error('Invalid payment data - date, client_name, amount, and method are required');
     }
 
     // Validate required fields
-    if (typeof paymentData.amount !== 'number' || paymentData.amount <= 0) {
+    if (typeof paymentData.amount !== 'number' || toCents(paymentData.amount) <= 0) {
       throw new Error('Amount must be a positive number');
     }
+    const amount = toCents(paymentData.amount);
 
     if (!paymentData.client_name || typeof paymentData.client_name !== 'string') {
       throw new Error('Valid client name is required');
@@ -158,7 +167,19 @@ export class PaymentService {
       throw new Error('Specified invoice does not exist');
     }
 
+    // Money against an invoice is that sale being paid.
+    const notIncome = !paymentData.invoice_id && !!paymentData.not_income;
+
     const paymentId = await this.settling(async () => {
+    if (paymentData.invoice_id && !alreadyTaken && (paymentData.status ?? 'received') === 'received') {
+      await assertPayable(paymentData.invoice_id, amount);
+    }
+
+    await assertOpen(
+      await unrecordedFigures(paymentData.invoice_id),
+      paymentFigures({ ...paymentData, amount, refunded_date: refundedDate, not_income: notIncome })
+    );
+
     // Get next payment ID
     const nextId = await databaseService.getNextSequence('payments');
 
@@ -169,7 +190,7 @@ export class PaymentService {
       date: paymentData.date,
       client_name: paymentData.client_name,
       invoice_id: paymentData.invoice_id || null,
-      amount: paymentData.amount,
+      amount,
       method: paymentData.method,
       reference: paymentData.reference || null,
       description: paymentData.description || '',
@@ -179,6 +200,7 @@ export class PaymentService {
       // acknowledged, and the same charge must not book twice.
       stripe_payment_id: paymentData.stripe_payment_id || null,
       refunded_date: refundedDate,
+      not_income: notIncome ? 1 : 0,
       created_at: now,
       updated_at: now
     };
@@ -187,13 +209,13 @@ export class PaymentService {
     await databaseService.executeQuery(`
       INSERT INTO payments (
         id, date, client_name, invoice_id, amount, method, reference,
-        description, status, stripe_payment_id, refunded_date, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        description, status, stripe_payment_id, refunded_date, not_income, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `, [
       paymentRecord.id, paymentRecord.date, paymentRecord.client_name,
       paymentRecord.invoice_id, paymentRecord.amount, paymentRecord.method,
       paymentRecord.reference, paymentRecord.description, paymentRecord.status,
-      paymentRecord.stripe_payment_id, paymentRecord.refunded_date,
+      paymentRecord.stripe_payment_id, paymentRecord.refunded_date, paymentRecord.not_income,
       paymentRecord.created_at, paymentRecord.updated_at
     ]);
 
@@ -242,7 +264,8 @@ export class PaymentService {
     description: string;
     status: PaymentStatus;
     refunded_date: string;
-  }>, { retireLinks = true }: { retireLinks?: boolean } = {}): Promise<number> {
+    not_income: boolean;
+  }>, { retireLinks = true, alreadyTaken = false }: { retireLinks?: boolean; alreadyTaken?: boolean } = {}): Promise<number> {
     if (!id || typeof id !== 'number') {
       throw new Error('Valid payment ID is required');
     }
@@ -259,7 +282,7 @@ export class PaymentService {
 
     // Validate amount if provided
     if (paymentData.amount !== undefined && 
-        (typeof paymentData.amount !== 'number' || paymentData.amount <= 0)) {
+        (typeof paymentData.amount !== 'number' || toCents(paymentData.amount) <= 0)) {
       throw new Error('Amount must be a positive number');
     }
 
@@ -287,6 +310,14 @@ export class PaymentService {
         updateData[field] = paymentData[field as keyof typeof paymentData];
       }
     });
+    if (paymentData.amount !== undefined) updateData.amount = toCents(paymentData.amount);
+
+    const againstInvoice = paymentData.invoice_id !== undefined ? paymentData.invoice_id : existingPayment.invoice_id;
+    if (againstInvoice) {
+      if (existingPayment.not_income) updateData.not_income = 0;
+    } else if (paymentData.not_income !== undefined) {
+      updateData.not_income = paymentData.not_income ? 1 : 0;
+    }
 
     const status = paymentData.status ?? existingPayment.status;
     if (status === 'refunded') {
@@ -311,16 +342,92 @@ export class PaymentService {
 
     const invoiceId = paymentData.invoice_id !== undefined ? paymentData.invoice_id : existingPayment.invoice_id;
     const countedBefore = existingPayment.status === 'received' ? Number(existingPayment.amount) : 0;
-    const countedAfter = status === 'received' ? Number(paymentData.amount ?? existingPayment.amount) : 0;
+    const countedAfter = status === 'received' ? toCents(Number(paymentData.amount ?? existingPayment.amount)) : 0;
     const moneyMoved = countedBefore !== countedAfter
       || (countedAfter > 0 && invoiceId !== existingPayment.invoice_id);
 
+    const addsMoney = countedAfter > countedBefore || (countedAfter > 0 && invoiceId !== existingPayment.invoice_id);
+
     return this.settling(async () => {
+      if (invoiceId && addsMoney && !alreadyTaken) await assertPayable(invoiceId, countedAfter, id);
+      const moved = invoiceId === existingPayment.invoice_id ? [] : await unrecordedFigures(invoiceId);
+      await assertOpen(
+        [...paymentFigures(existingPayment), ...moved],
+        paymentFigures({ ...existingPayment, ...updateData })
+      );
       const success = await databaseService.updateRecord('payments', id, updateData);
       return {
         result: success ? 1 : 0,
         invoiceIds: moneyMoved ? [existingPayment.invoice_id, invoiceId] : []
       };
+    }, retireLinks);
+  }
+
+  /**
+   * Record money returned to the client, all of a payment or part of it.
+   *
+   * The receipt stays on the day it arrived and the refund counts on the day it
+   * left, so a part splits the payment and both amounts stay in the books.
+   */
+  async refundPayment(
+    id: number,
+    refund: { amount: number; date: string; reference?: string; description?: string },
+    { retireLinks = true, fromStripe = false }: { retireLinks?: boolean; fromStripe?: boolean } = {}
+  ): Promise<number> {
+    return this.settling(async () => {
+      // Held before it is read, so two refunds cannot both take the same money.
+      await databaseService.executeQuery('UPDATE payments SET updated_at = updated_at WHERE id = ?', [id]);
+      const payment = await this.getPaymentById(id);
+      if (!payment) {
+        throw new Error('Payment not found');
+      }
+      if (payment.status !== 'received') {
+        throw new Error('Only a received payment can be refunded');
+      }
+      // Stripe reports its own refunds, so one entered here would count twice.
+      if (payment.stripe_payment_id && !fromStripe) {
+        throw new Error('Stripe took this payment. Refund it in Stripe, and the refund is recorded here');
+      }
+
+      const held = Number(payment.amount);
+      const amount = typeof refund.amount === 'number' ? toCents(refund.amount) : 0;
+      if (amount <= 0 || amount > held + MONEY_TOLERANCE) {
+        throw new Error(`Refund an amount between 0.01 and ${held.toFixed(2)}`);
+      }
+      if (typeof refund.date !== 'string') {
+        throw new Error('A refund date is required');
+      }
+      this.assertRefundDate(refund.date, payment.date);
+
+      const marked = {
+        status: 'refunded' as const,
+        refunded_date: refund.date,
+        ...(refund.reference && { reference: refund.reference }),
+        ...(refund.description && { description: refund.description })
+      };
+      const kept = toCents(held - amount);
+      await assertOpen(paymentFigures(payment), [
+        ...(kept > MONEY_TOLERANCE ? paymentFigures({ ...payment, amount: kept }) : []),
+        ...paymentFigures({ ...payment, ...marked, amount: held - Math.max(kept, 0) })
+      ]);
+
+      if (kept <= MONEY_TOLERANCE) {
+        await databaseService.updateRecord('payments', id, marked);
+      } else {
+        await databaseService.updateRecord('payments', id, { amount: kept });
+        const now = utcNow();
+        await databaseService.executeQuery(`
+          INSERT INTO payments (
+            id, date, client_name, invoice_id, amount, method, reference,
+            description, status, refunded_date, not_income, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `, [
+          await databaseService.getNextSequence('payments'), payment.date, payment.client_name,
+          payment.invoice_id ?? null, amount, payment.method, refund.reference ?? payment.reference ?? null,
+          refund.description ?? payment.description ?? '', 'refunded', refund.date, payment.not_income ? 1 : 0, now, now
+        ]);
+      }
+      return { result: 1, invoiceIds: [payment.invoice_id] };
     }, retireLinks);
   }
 
@@ -339,6 +446,7 @@ export class PaymentService {
     }
 
     return this.settling(async () => {
+      await assertOpen(paymentFigures(existingPayment), []);
       const success = await databaseService.deleteById('payments', id);
       return {
         result: success ? 1 : 0,
@@ -368,8 +476,8 @@ export class PaymentService {
 
     // Validate all payment IDs exist
     const placeholders = paymentIds.map(() => '?').join(',');
-    const existingPayments = await databaseService.getMany<Pick<Payment, 'id' | 'invoice_id' | 'status'>>(
-      `SELECT id, invoice_id, status FROM payments WHERE id IN (${placeholders})`,
+    const existingPayments = await databaseService.getMany<Payment>(
+      `SELECT * FROM payments WHERE id IN (${placeholders})`,
       paymentIds
     );
 
@@ -379,6 +487,7 @@ export class PaymentService {
 
     // Delete all payments
     return this.settling(async () => {
+      await assertOpen(existingPayments.flatMap(paymentFigures), []);
       const result = await databaseService.executeQuery(
         `DELETE FROM payments WHERE id IN (${placeholders})`,
         paymentIds
@@ -796,8 +905,7 @@ export class PaymentService {
    * Validate date format
    */
   private isValidDate(dateString: string): boolean {
-    // utcDayStart refuses an impossible day such as 30 February.
-    return /^\d{4}-\d{2}-\d{2}$/.test(dateString) && utcDayStart(dateString) !== null;
+    return isCalendarDay(dateString);
   }
 }
 

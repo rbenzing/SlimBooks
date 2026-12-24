@@ -3,8 +3,19 @@
 
 import { databaseService } from '../core/DatabaseService.js';
 import { type Expense, type ExpenseStatus, type ServiceOptions } from '../types/index.js';
-import { utcNow } from '../utils/utcTime.util.js';
+import { isCalendarDay, utcNow } from '../utils/utcTime.util.js';
 import { isLockedExpense } from '../utils/expenseRules.util.js';
+import { toCents } from '../utils/taxYear.util.js';
+import { assertOpen, expenseFigures } from './closedBooks.util.js';
+
+const EXPENSE_STATUS_VALUES: readonly string[] = ['pending', 'approved', 'rejected', 'reimbursed'];
+
+/** A status spelled any other way would count as a cost whatever it meant. */
+const assertKnownStatus = (status: string | undefined): void => {
+  if (status && !EXPENSE_STATUS_VALUES.includes(status)) {
+    throw new Error(`Invalid status. Must be one of: ${EXPENSE_STATUS_VALUES.join(', ')}`);
+  }
+};
 
 const RECEIPT_COUNT =
   '(SELECT COUNT(*) FROM expense_receipts r WHERE r.expense_id = expenses.id) as receipt_count';
@@ -134,13 +145,15 @@ export class ExpenseService {
     }
 
     // Validate required fields
-    if (!expenseData.amount || typeof expenseData.amount !== 'number' || expenseData.amount <= 0) {
+    if (!expenseData.amount || typeof expenseData.amount !== 'number' || toCents(expenseData.amount) <= 0) {
       throw new Error('Valid expense amount is required');
     }
 
     if (!expenseData.date || typeof expenseData.date !== 'string') {
       throw new Error('Expense date is required');
     }
+
+    assertKnownStatus(expenseData.status);
 
     // Validate date format
     if (!this.isValidDate(expenseData.date)) {
@@ -152,6 +165,8 @@ export class ExpenseService {
       throw new Error('Specified client does not exist');
     }
 
+    await assertOpen([], expenseFigures(expenseData));
+
     // Get next expense ID
     const nextId = await databaseService.getNextSequence('expenses');
     
@@ -159,7 +174,7 @@ export class ExpenseService {
     const now = utcNow();
     const expenseRecord = {
       id: nextId,
-      amount: expenseData.amount,
+      amount: toCents(expenseData.amount),
       description: expenseData.description || '',
       category: expenseData.category || null,
       date: expenseData.date,
@@ -223,9 +238,10 @@ export class ExpenseService {
 
     // Validate amount if provided
     if (expenseData.amount !== undefined && 
-        (typeof expenseData.amount !== 'number' || expenseData.amount <= 0)) {
+        (typeof expenseData.amount !== 'number' || toCents(expenseData.amount) <= 0)) {
       throw new Error('Valid expense amount is required');
     }
+    assertKnownStatus(expenseData.status);
 
     // Validate date if provided
     if (expenseData.date && !this.isValidDate(expenseData.date)) {
@@ -256,10 +272,13 @@ export class ExpenseService {
         updateData[field] = value;
       }
     });
+    if (expenseData.amount !== undefined) updateData.amount = toCents(expenseData.amount);
 
     if (Object.keys(updateData).length === 0) {
       throw new Error('No valid fields to update');
     }
+
+    await assertOpen(expenseFigures(existingExpense), expenseFigures({ ...existingExpense, ...updateData }));
 
     const success = await databaseService.updateRecord('expenses', id, updateData);
     return success ? 1 : 0;
@@ -280,6 +299,7 @@ export class ExpenseService {
     }
 
     assertEvidenceStays([existingExpense]);
+    await assertOpen(expenseFigures(existingExpense), []);
 
     const success = await databaseService.deleteById('expenses', id);
     return success ? 1 : 0;
@@ -290,10 +310,12 @@ export class ExpenseService {
    */
   async bulkDeleteExpenses(expenseIds: number[]): Promise<number> {
     const placeholders = await this.requireExpenses(expenseIds);
-    assertEvidenceStays(await databaseService.getMany<Expense>(
+    const doomed = await databaseService.getMany<Expense>(
       `SELECT expenses.*, ${RECEIPT_COUNT} FROM expenses WHERE id IN (${placeholders})`,
       expenseIds
-    ));
+    );
+    assertEvidenceStays(doomed);
+    await assertOpen(doomed.flatMap(expenseFigures), []);
     const result = await databaseService.executeQuery(
       `DELETE FROM expenses WHERE id IN (${placeholders})`,
       expenseIds
@@ -313,6 +335,13 @@ export class ExpenseService {
     }
 
     const placeholders = await this.requireExpenses(expenseIds);
+    const current = await databaseService.getMany<Expense>(
+      `SELECT * FROM expenses WHERE id IN (${placeholders})`, expenseIds
+    );
+    await assertOpen(
+      current.flatMap(expenseFigures),
+      current.flatMap(expense => expenseFigures({ ...expense, ...updates }))
+    );
     const result = await databaseService.executeQuery(
       `UPDATE expenses SET ${fields.map(([field]) => `${field} = ?`).join(', ')}, ` +
         `updated_at = ${databaseService.dialect.now()} WHERE id IN (${placeholders})`,
@@ -575,18 +604,7 @@ export class ExpenseService {
    * Validate date format
    */
   private isValidDate(dateString: string): boolean {
-    if (!dateString) return false;
-    
-    // Check for YYYY-MM-DD format
-    const date = new Date(dateString);
-
-    if (isNaN(date.getTime())) {
-      return false;
-    }
-
-    const result = dateString.match(/^\d{4}-\d{2}-\d{2}$/);
-
-    return Boolean(result);
+    return isCalendarDay(dateString);
   }
 }
 

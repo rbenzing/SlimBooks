@@ -351,6 +351,8 @@ export const EditInvoicePage = () => {
       amount: subtotal,
       total_amount: total,
       status: data.status,
+      // The browser's day; the server's may already be tomorrow.
+      ...(data.status === 'paid' && { paid_date: toCalendarDay(new Date()) }),
       issue_date: data.issue_date || undefined,
       due_date: data.due_date,
       description: lineItems.map((i) => i.description).join(', '),

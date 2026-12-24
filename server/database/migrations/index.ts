@@ -24,6 +24,7 @@ import { up as migration020 } from './020_settle_covered_invoices.js';
 import { up as migration021 } from './021_add_invoice_billed_to.js';
 import { up as migration022 } from './022_report_unstored_receipts.js';
 import { up as migration023 } from './023_add_sessions_revoked_at.js';
+import { up as migration024 } from './024_add_payment_not_income.js';
 
 export interface Migration {
   id: string;
@@ -169,6 +170,13 @@ const migrations: Migration[] = [
     id: '023',
     name: 'add_sessions_revoked_at',
     up: migration023,
+    // A new column, as 019.
+    repairsData: true
+  },
+  {
+    id: '024',
+    name: 'add_payment_not_income',
+    up: migration024,
     // A new column, as 019.
     repairsData: true
   }

@@ -43,7 +43,7 @@ describe('markInvoicePaid', () => {
 
     expect(authenticatedFetch).toHaveBeenCalledTimes(1);
     expect(authenticatedFetch.mock.calls[0][0]).toBe('/api/invoices/2/status');
-    expect(bodyOf(authenticatedFetch.mock.calls[0])).toEqual({ status: 'paid' });
+    expect(bodyOf(authenticatedFetch.mock.calls[0])).toEqual({ status: 'paid', date: new Date().toLocaleDateString('en-CA') });
     expect(toastSuccess).toHaveBeenCalled();
   });
 

@@ -173,7 +173,7 @@ export const InvoicesTab = () => {
       }
     } catch (error) {
       console.error('Error marking invoice as paid:', error);
-      toast.error('Failed to mark invoice as paid');
+      toast.error(error instanceof Error ? error.message : 'Failed to mark invoice as paid');
     }
   };
 

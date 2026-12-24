@@ -50,8 +50,8 @@ const DDL_TIMEOUT_MS = 60_000;
 
 const url = process.env.TEST_MYSQL_URL;
 
-/** The three real tables this suite needs, without their cross-table foreign keys. */
-const OWNED_TABLES = ['clients', 'invoices', 'expenses'] as const;
+/** The real tables this suite needs, without their cross-table foreign keys. */
+const OWNED_TABLES = ['clients', 'invoices', 'expenses', 'settings', 'payments'] as const;
 
 const schemaFor = (name: string): TableSchema => {
   const original = tableSchemas.find(schema => schema.name === name);

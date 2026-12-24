@@ -351,11 +351,15 @@ describe.each(backends)('bookkeeping on %s', backend => {
   });
 
   describe('invoice status follows the money', () => {
+    // Only a processor can take more than is owed; a hand entry is refused.
     it('keeps the day it was settled when more money arrives', async () => {
       const id = await bill();
       await money(id, 110, { date: '2026-03-10' });
 
-      await money(id, 5, { date: '2026-04-01' });
+      await paymentService.createPayment(
+        { date: '2026-04-01', client_name: 'Acme Ltd', invoice_id: id, amount: 5, method: 'stripe' },
+        { alreadyTaken: true }
+      );
 
       expect((await invoiceRow(id))!.paid_date).toBe('2026-03-10');
     });
@@ -654,6 +658,389 @@ describe.each(backends)('bookkeeping on %s', backend => {
       const report = await reportService.generateProfitLossData('2026-01-01', '2026-12-31', 1, 'cash');
 
       expect(report.profit.net).toBe(100);
+    });
+  });
+
+  describe('what an invoice will accept', () => {
+    const post = (invoiceId: number, amount: number) => call('POST', '/api/payments', {
+      paymentData: { date: '2026-03-10', client_name: 'Acme Ltd', invoice_id: invoiceId, amount, method: 'check' }
+    });
+    const status = async (id: number) => (await invoiceService.getInvoiceById(id))!.status;
+
+    it('takes no more than is owed, however many ask at once', async () => {
+      const id = await bill();
+
+      const replies = await Promise.all([post(id, 110), post(id, 110), post(id, 110)]);
+
+      expect(replies.map(reply => reply.status).sort()).toEqual([201, 400, 400]);
+      expect(await paid(id)).toBe(110);
+    });
+
+    it('refuses to raise a payment above what is owed', async () => {
+      const id = await bill();
+      await post(id, 50);
+      const [payment] = await paymentService.getPaymentsByInvoiceId(id);
+
+      expect((await call('PUT', `/api/payments/${payment!.id}`, { paymentData: { amount: 111 } })).status).toBe(400);
+      expect((await call('PUT', `/api/payments/${payment!.id}`, { paymentData: { amount: 110 } })).status).toBe(200);
+    });
+
+    // Books kept before payments settled invoices: a part of the total would
+    // replace the whole of it as this invoice's income.
+    it('takes only the whole amount for a paid invoice with no payment on record', async () => {
+      const id = await bill();
+      await databaseService.executeQuery("UPDATE invoices SET status = 'paid', paid_date = '2026-03-01' WHERE id = ?", [id]);
+
+      expect((await post(id, 1)).status).toBe(400);
+      expect((await post(id, 110)).status).toBe(201);
+    });
+
+    it('takes no payment once cancelled, and stays cancelled when marked sent', async () => {
+      const id = await bill();
+      await call('PATCH', `/api/invoices/${id}/status`, { status: 'cancelled' });
+
+      expect((await post(id, 110)).status).toBe(400);
+      await call('PATCH', `/api/invoices/${id}/sent`, {});
+      expect(await status(id)).toBe('cancelled');
+    });
+
+    it('saves nothing from an edit that asks a cancelled invoice to be paid', async () => {
+      const id = await bill({ notes: 'before' });
+      await call('PATCH', `/api/invoices/${id}/status`, { status: 'cancelled' });
+
+      const reply = await call('PUT', `/api/invoices/${id}`, { invoiceData: { status: 'paid', notes: 'after' } });
+
+      expect(reply.status).toBe(400);
+      expect((await invoiceService.getInvoiceById(id))!.notes).toBe('before');
+    });
+  });
+
+  describe('figures as they are stored', () => {
+    it('keeps expenses and payments to the cent', async () => {
+      await expenseService.createExpense({ amount: 1.016, date: '2026-02-01' } as never);
+      await paymentService.createPayment({ date: '2026-02-01', client_name: 'A', amount: 10.004, method: 'cash' });
+
+      expect((await databaseService.getOne<{ amount: number }>('SELECT amount FROM expenses'))!.amount).toBe(1.02);
+      expect((await databaseService.getOne<{ amount: number }>('SELECT amount FROM payments'))!.amount).toBe(10);
+    });
+
+    it.each([
+      ['a day that does not exist', { date: '2026-02-30' }],
+      ['a status nothing reads', { status: 'Rejected' }],
+      ['an amount under half a cent', { amount: 0.001 }]
+    ])('refuses an expense with %s', async (_name, over) => {
+      await expect(expenseService.createExpense({ amount: 5, date: '2026-02-01', ...over } as never)).rejects.toThrow();
+      expect(await count('expenses')).toBe(0);
+    });
+
+    it.each(['20260615', '2026-06-15T23:00:00-05:00', '2026-02-30'])('refuses an invoice issued on %s', async issue_date => {
+      await expect(bill({ issue_date })).rejects.toThrow(/date/i);
+    });
+  });
+
+  describe('books closed through a date', () => {
+    const close = () => settingsService.saveSetting('company_settings', { booksClosedThrough: '2025-12-31' }, 'company');
+    const expense = (date = '2025-05-01') =>
+      expenseService.createExpense({ amount: 400, date, category: 'Travel', vendor: 'Rail' } as never);
+    const oldSale = async () => {
+      const id = await bill({ issue_date: '2025-11-01' });
+      await money(id, 110, { date: '2025-11-20' });
+      return { id, payment: (await paymentService.getPaymentsByInvoiceId(id))[0]!.id };
+    };
+    const refused = async (change: Promise<Reply>) => {
+      const reply = await change;
+      expect(reply.status).toBe(400);
+      expect(reply.body.error ?? (reply.body as { message?: string }).message).toMatch(/closed through 2025-12-31/);
+    };
+    const income = async () =>
+      (await reportService.generateProfitLossData('2025-01-01', '2025-12-31', 1, 'cash')).profit.net;
+
+    it('refuses to add, change or remove a closed expense', async () => {
+      const id = await expense();
+      await close();
+
+      await refused(call('POST', '/api/expenses', { expenseData: { amount: 5, date: '2025-06-01', vendor: 'V', category: 'Travel' } }));
+      await refused(call('PUT', `/api/expenses/${id}`, { expenseData: { amount: 4000 } }));
+      await refused(call('PUT', `/api/expenses/${id}`, { expenseData: { date: '2026-01-05' } }));
+      await refused(call('DELETE', `/api/expenses/${id}`));
+      await refused(call('POST', '/api/expenses/bulk-delete', { expenseIds: [id] }));
+      await refused(call('POST', '/api/expenses/bulk-update', { expenseIds: [id], updates: { category: 'Rent' } }));
+      expect(await count('expenses')).toBe(1);
+    });
+
+    it('still allows a change that leaves the figures alone, and the open year', async () => {
+      const id = await expense();
+      await close();
+
+      expect((await call('PUT', `/api/expenses/${id}`, { expenseData: { notes: 'filed', amount: 400 } })).status).toBe(200);
+      await expect(expense('2026-01-01')).resolves.toBeGreaterThan(0);
+    });
+
+    it('refuses to move money into, out of or within a closed year', async () => {
+      const { payment } = await oldSale();
+      await close();
+
+      await refused(call('DELETE', `/api/payments/${payment}`));
+      await refused(call('POST', '/api/payments/bulk-delete', { payment_ids: [payment] }));
+      await refused(call('PUT', `/api/payments/${payment}`, { paymentData: { amount: 10 } }));
+      await refused(call('PUT', `/api/payments/${payment}`, { paymentData: { date: '2026-02-01' } }));
+      await refused(call('POST', '/api/payments', {
+        paymentData: { date: '2025-12-31', client_name: 'A', amount: 5, method: 'cash' }
+      }));
+      expect(await income()).toBe(100);
+    });
+
+    it('lets money from a closed year be refunded in the open one', async () => {
+      const { payment } = await oldSale();
+      await close();
+
+      const reply = await call('PUT', `/api/payments/${payment}`, {
+        paymentData: { status: 'refunded', refunded_date: '2026-02-01' }
+      });
+
+      expect(reply.status).toBe(200);
+      expect(await income()).toBe(100);
+    });
+
+    it('refuses to cancel, re-price, delete into or issue into a closed year', async () => {
+      const issued = await bill({ issue_date: '2025-11-01' });
+      const draft = await bill({ issue_date: '2025-12-01', status: 'draft' });
+      await close();
+
+      await refused(call('PATCH', `/api/invoices/${issued}/status`, { status: 'cancelled' }));
+      await refused(call('PUT', `/api/invoices/${issued}`, { invoiceData: { amount: 1, tax_amount: 0, total_amount: 1 } }));
+      await refused(call('PATCH', `/api/invoices/${draft}/sent`, {}));
+      await refused(call('PATCH', `/api/invoices/${draft}/status`, { status: 'sent' }));
+      await expect(bill({ issue_date: '2025-10-01' })).rejects.toThrow(/closed through/);
+      expect((await call('PUT', `/api/invoices/${issued}`, { invoiceData: { notes: 'chased' } })).status).toBe(200);
+    });
+
+    // Books kept before payments settled invoices: the receipt replaces the
+    // income the invoice already shows for the day it was marked paid.
+    it('refuses to move income out of a closed year by adding the missing payment', async () => {
+      const id = await bill({ issue_date: '2025-11-01' });
+      await databaseService.executeQuery("UPDATE invoices SET status = 'paid', paid_date = '2025-11-20' WHERE id = ?", [id]);
+      await close();
+
+      await expect(money(id, 110, { date: '2026-02-01' })).rejects.toThrow(/closed through/);
+      await expect(money(id, 110, { date: '2025-11-20' })).resolves.toBeGreaterThan(0);
+    });
+  });
+
+  describe('refunding part of a payment', () => {
+    const sale = async () => {
+      const id = await bill({ amount: 1000, tax_amount: 0, total_amount: 1000, issue_date: '2025-03-01' });
+      await money(id, 1000, { date: '2025-03-05' });
+      return { id, payment: (await paymentService.getPaymentsByInvoiceId(id))[0]!.id };
+    };
+    const refund = (payment: number, amount: number, date = '2026-02-01') =>
+      call('POST', `/api/payments/${payment}/refund`, { amount, date });
+    const revenue = async (year: number, method: 'cash' | 'accrual') =>
+      (await reportService.generateProfitLossData(`${year}-01-01`, `${year}-12-31`, 1, method)).revenue.total;
+
+    it('leaves the year it arrived in alone, and takes it out of the year it went back', async () => {
+      const { id, payment } = await sale();
+      await settingsService.saveSetting('company_settings', { booksClosedThrough: '2025-12-31' }, 'company');
+
+      expect((await refund(payment, 200)).status).toBe(200);
+
+      expect(await revenue(2025, 'cash')).toBe(1000);
+      expect(await revenue(2026, 'cash')).toBe(-200);
+      expect(await paid(id)).toBe(800);
+      expect((await invoiceService.getInvoiceById(id))!.status).not.toBe('paid');
+    });
+
+    it('is deducted on the accrual basis in the year it was paid back', async () => {
+      const { payment } = await sale();
+
+      await refund(payment, 200);
+
+      expect(await revenue(2025, 'accrual')).toBe(1000);
+      expect(await revenue(2026, 'accrual')).toBe(-200);
+      const tax = (await call('POST', '/api/reports/generate/tax-year', { year: 2026, accountingMethod: 'accrual' }))
+        .body.data as TaxYearReportData;
+      expect(tax.income).toMatchObject({ grossReceipts: 0, returns: 200 });
+    });
+
+    // Cancelling takes the sale itself out, so deducting the refund too would count it twice.
+    it('is not deducted again once the invoice is cancelled', async () => {
+      const { id, payment } = await sale();
+      await refund(payment, 1000);
+
+      await call('PATCH', `/api/invoices/${id}/status`, { status: 'cancelled' });
+
+      expect(await revenue(2025, 'accrual')).toBe(0);
+      expect(await revenue(2026, 'accrual')).toBe(0);
+    });
+
+    it.each([
+      ['more than was received', 1000.01, '2026-02-01'],
+      ['nothing', 0, '2026-02-01'],
+      ['a day before the money arrived', 200, '2025-03-04']
+    ])('refuses %s', async (_name, amount, date) => {
+      const { payment } = await sale();
+
+      expect((await refund(payment, amount, date)).status).toBe(400);
+      expect(await count('payments')).toBe(1);
+    });
+
+    it('refuses a refund dated inside closed books', async () => {
+      const { payment } = await sale();
+      await settingsService.saveSetting('company_settings', { booksClosedThrough: '2025-12-31' }, 'company');
+
+      expect((await refund(payment, 200, '2025-12-01')).status).toBe(400);
+    });
+
+    it('records what the payment said before', async () => {
+      const { payment } = await sale();
+
+      await refund(payment, 200);
+
+      await vi.waitFor(async () => {
+        const [row] = await auditService.list();
+        expect(row!.action).toBe('payment.update');
+        expect(JSON.parse(row!.details!)).toMatchObject({ before: [{ amount: 1000 }] });
+      });
+    });
+  });
+
+  describe('the day money is marked as received', () => {
+    const markPaid = (id: number, date: string) => call('PATCH', `/api/invoices/${id}/status`, { status: 'paid', date });
+
+    it('is the day the person gives, not the day it is in UTC', async () => {
+      const id = await bill();
+
+      expect((await markPaid(id, '2026-03-09')).status).toBe(200);
+
+      expect((await invoiceRow(id))!.paid_date).toBe('2026-03-09');
+      expect((await paymentService.getPaymentsByInvoiceId(id))[0]!.date).toBe('2026-03-09');
+    });
+
+    it('cannot be one inside closed books, or one that does not exist', async () => {
+      const id = await bill({ issue_date: '2025-11-01' });
+      await settingsService.saveSetting('company_settings', { booksClosedThrough: '2025-12-31' }, 'company');
+
+      expect((await markPaid(id, '2025-12-01')).status).toBe(400);
+      expect((await markPaid(id, '2026-02-30')).status).toBe(400);
+      expect((await invoiceRow(id))!.status).toBe('sent');
+      expect(await count('payments')).toBe(0);
+    });
+  });
+
+  describe('money that is not a sale', () => {
+    const transfer = (over: Record<string, unknown> = {}) => paymentService.createPayment({
+      date: '2026-03-01', client_name: 'Owner', amount: 5000, method: 'bank_transfer', not_income: true, ...over
+    } as never);
+    const cash = async () =>
+      (await reportService.generateProfitLossData('2026-01-01', '2026-12-31', 1, 'cash')).revenue.total;
+
+    it('is kept but counted as income nowhere', async () => {
+      await transfer();
+
+      expect(await cash()).toBe(0);
+      expect((await reportService.generateTaxYearData(2026, 'cash')).income.grossReceipts).toBe(0);
+      expect(await count('payments')).toBe(1);
+    });
+
+    it('can be marked so, and back again', async () => {
+      const id = await transfer({ not_income: false });
+      expect(await cash()).toBe(5000);
+
+      await paymentService.updatePayment(id, { not_income: true } as never);
+
+      expect(await cash()).toBe(0);
+    });
+
+    it('is never money paid against an invoice', async () => {
+      const invoiceId = await bill();
+      await transfer({ invoice_id: invoiceId, amount: 110 });
+
+      expect(await cash()).toBe(100);
+    });
+
+    it('cannot be re-labelled inside closed books', async () => {
+      const id = await transfer({ date: '2025-06-01', not_income: false });
+      await settingsService.saveSetting('company_settings', { booksClosedThrough: '2025-12-31' }, 'company');
+
+      await expect(paymentService.updatePayment(id, { not_income: true } as never)).rejects.toThrow(/closed through/);
+    });
+  });
+
+  describe('refunds that are not a smaller sale', () => {
+    const accrual = async (year: number) =>
+      (await reportService.generateProfitLossData(`${year}-01-01`, `${year}-12-31`, 1, 'accrual')).revenue.total;
+    const sale = async () => bill({ amount: 100, tax_amount: 0, total_amount: 100, issue_date: '2025-03-01' });
+    const only = async (id: number) => (await paymentService.getPaymentsByInvoiceId(id))[0]!.id;
+    const back = (payment: number, amount: number, date: string) =>
+      paymentService.refundPayment(payment, { amount, date });
+
+    it('keeps the sale when the money arrives again, as after a dispute that was won', async () => {
+      const id = await sale();
+      await money(id, 100, { date: '2025-03-05' });
+      await back(await only(id), 100, '2025-04-01');
+      await money(id, 100, { date: '2026-01-10' });
+
+      expect(await accrual(2025)).toBe(0);
+      expect(await accrual(2026)).toBe(100);
+    });
+
+    it('does not deduct money that was paid twice and handed back', async () => {
+      const id = await sale();
+      await money(id, 100, { date: '2025-03-05' });
+      await paymentService.createPayment(
+        { date: '2025-03-06', client_name: 'Acme Ltd', invoice_id: id, amount: 100, method: 'stripe' } as never,
+        { alreadyTaken: true }
+      );
+      await back(await only(id), 100, '2025-04-01');
+
+      expect(await accrual(2025)).toBe(100);
+    });
+
+    it('will not let a closed accrual year change by deleting a same-day receipt and refund', async () => {
+      const id = await sale();
+      await money(id, 100, { date: '2025-06-01' });
+      const payment = await only(id);
+      await back(payment, 100, '2025-06-01');
+      await settingsService.saveSetting('company_settings', { booksClosedThrough: '2025-12-31' }, 'company');
+
+      await expect(paymentService.deletePayment(payment)).rejects.toThrow(/books are closed/);
+    });
+
+    it('cannot refund the same money twice at once', async () => {
+      const id = await sale();
+      await money(id, 100, { date: '2025-03-05' });
+      const payment = await only(id);
+
+      await Promise.allSettled([back(payment, 60, '2025-04-01'), back(payment, 60, '2025-04-01')]);
+
+      const rows = await paymentService.getPaymentsByInvoiceId(id);
+      expect(rows.reduce((sum, row) => sum + Number(row.amount), 0)).toBe(100);
+    });
+
+    it('leaves a Stripe receipt to be refunded in Stripe, so it is not booked twice', async () => {
+      const id = await sale();
+      await deliver('checkout.session.completed', session(id, 'pi_manual'), 'evt_manual');
+
+      const reply = await call('POST', `/api/payments/${await only(id)}/refund`, { amount: 40, date: '2099-01-01' });
+
+      expect(reply.status).toBe(400);
+      expect(await paid(id)).toBe(100);
+    });
+
+    it('books a receipt and "mark paid" arriving together only up to what is owed', async () => {
+      const id = await sale();
+
+      await Promise.allSettled([money(id, 40), invoiceService.updateInvoiceStatus(id, 'paid', '2026-03-10')]);
+
+      expect(await paid(id)).toBe(100);
+    });
+
+    it('dates money marked paid from the edit form by the day the browser sends', async () => {
+      const id = await sale();
+
+      await invoiceService.updateInvoice(id, { status: 'paid', paid_date: '2025-12-31' });
+
+      expect((await paymentService.getPaymentsByInvoiceId(id))[0]!.date).toBe('2025-12-31');
     });
   });
 

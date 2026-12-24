@@ -179,7 +179,9 @@ const paymentsSchema: TableSchema = {
     { name: 'updated_at', type: 'TIMESTAMP', constraints: [TIMESTAMP_DEFAULT] },
     { name: 'deleted_at', type: 'TIMESTAMP' },
     // The day the money went back; only a refunded payment has one.
-    { name: 'refunded_date', type: 'TEXT' }
+    { name: 'refunded_date', type: 'TEXT' },
+    // An owner's money, a loan or a transfer: received, but not income.
+    { name: 'not_income', type: 'INTEGER', constraints: ['NOT NULL', 'DEFAULT 0'] }
   ],
   constraints: [
     'FOREIGN KEY (invoice_id) REFERENCES invoices (id) ON DELETE SET NULL'

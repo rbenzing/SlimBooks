@@ -1,6 +1,7 @@
 
 import React, { useState } from 'react';
 import Modal from '@/components/ui/modal.cpt';
+import { useSingleFlight } from '@/hooks/useSingleFlight.hook';
 import { type ManagedUser, type UserFormData, type UserSubmission } from '@/types';
 
 /**
@@ -23,7 +24,7 @@ interface UserFormProps {
   isLastAdmin: boolean;
   /** The account being edited is the one signed in. */
   isSelf?: boolean;
-  onSave: (userData: UserSubmission, currentPassword?: string) => void;
+  onSave: (userData: UserSubmission, currentPassword?: string) => void | Promise<void>;
   onCancel: () => void;
 }
 
@@ -61,13 +62,15 @@ export const UserForm: React.FC<UserFormProps> = ({ user, isLastAdmin, isSelf = 
   // The server refuses to move your own account to a new address without it.
   const needsPassword = isSelf && Boolean(user) && formData.email.trim() !== user?.email;
 
+  const [save, isSaving] = useSingleFlight(onSave);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
     const { name, email, username, role, password } = formData;
 
     if (!user) {
-      onSave({ name, email, username, role, password });
+      save({ name, email, username, role, password });
       return;
     }
 
@@ -84,7 +87,7 @@ export const UserForm: React.FC<UserFormProps> = ({ user, isLastAdmin, isSelf = 
       submissionData.role = role;
     }
 
-    onSave(submissionData, needsPassword ? currentPassword : undefined);
+    save(submissionData, needsPassword ? currentPassword : undefined);
   };
 
   return (
@@ -182,7 +185,8 @@ export const UserForm: React.FC<UserFormProps> = ({ user, isLastAdmin, isSelf = 
           </button>
           <button
             type="submit"
-            className="px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90"
+            disabled={isSaving}
+            className="px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 disabled:opacity-50"
           >
             {user ? 'Update User' : 'Create User'}
           </button>

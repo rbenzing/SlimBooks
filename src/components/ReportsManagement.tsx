@@ -7,11 +7,13 @@ import { InvoiceReport } from './reports/InvoiceReport';
 import { ClientReport } from './reports/ClientReport';
 import { TaxYearReport } from './reports/TaxYearReport';
 import { authenticatedFetch } from '@/utils/api';
+import { useSingleFlight } from '@/hooks/useSingleFlight.hook';
 import { themeClasses } from '@/utils/themeUtils.util';
 import { toast } from 'sonner';
 import { formatDateSync, formatDateRangeSync } from '@/utils/formatting';
 import { type Report, type ReportType } from '@/types';
 import { type ReportDateRange, type SavedReport } from '@/types';
+import { LoadError } from '@/components/ui/LoadError.cpt';
 
 export type { ReportType };
 
@@ -19,18 +21,18 @@ export const ReportsManagement: React.FC = () => {
   const [selectedReport, setSelectedReport] = useState<ReportType | 'tax-year' | null>(null);
   const [savedReports, setSavedReports] = useState<Report[]>([]);
 
+  const [loadFailed, setLoadFailed] = useState(false);
+
   const loadSavedReports = async () => {
     try {
       const response = await authenticatedFetch('/api/reports');
       const result = await response.json();
-      if (result.success) {
-        setSavedReports(result.data);
-      } else {
-        setSavedReports([]);
-      }
+      if (!result.success) throw new Error(result.error);
+      setSavedReports(result.data);
+      setLoadFailed(false);
     } catch (error) {
       console.error('Error loading saved reports:', error);
-      setSavedReports([]);
+      setLoadFailed(true);
     }
   };
 
@@ -80,7 +82,7 @@ export const ReportsManagement: React.FC = () => {
     }
   ];
 
-  const handleSaveReport = async (reportData: SavedReport['data'], reportType: ReportType, dateRange: ReportDateRange) => {
+  const saveReport = async (reportData: SavedReport['data'], reportType: ReportType, dateRange: ReportDateRange) => {
     try {
       const reportName = `${reportTypes.find(r => r.id === reportType)?.name} - ${formatDateRangeSync(dateRange.start, dateRange.end)}`;
       const response = await authenticatedFetch('/api/reports', {
@@ -107,6 +109,8 @@ export const ReportsManagement: React.FC = () => {
       console.error('Error saving report:', error);
     }
   };
+
+  const [handleSaveReport] = useSingleFlight(saveReport);
 
   const handleDeleteReport = async (id: number, name: string) => {
     if (window.confirm(`Are you sure you want to delete "${name}"?`)) {
@@ -193,7 +197,9 @@ export const ReportsManagement: React.FC = () => {
             <h3 className={themeClasses.cardTitle}>Saved Reports</h3>
           </div>
           <div>
-            {savedReports.length > 0 ? (
+            {loadFailed ? (
+              <LoadError title="Saved Reports" what="your saved reports" />
+            ) : savedReports.length > 0 ? (
               <div className="space-y-4">
                 {savedReports.map((report) => (
                   <div key={report.id} className="flex items-center justify-between p-4 border border-border rounded-lg">

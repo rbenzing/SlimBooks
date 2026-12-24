@@ -13,7 +13,7 @@ export interface ExpenseViewModalProps {
 export interface ExpenseFormProps {
   expense?: Expense | null;
   /** `receipts` are the newly chosen files, to attach once the expense exists. */
-  onSave: (expenseData: ExpenseFormData, receipts: File[]) => void;
+  onSave: (expenseData: ExpenseFormData, receipts: File[]) => void | Promise<void>;
   onCancel: () => void;
 }
 

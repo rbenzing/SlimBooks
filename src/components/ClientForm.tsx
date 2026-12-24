@@ -1,12 +1,13 @@
 
 import React, { useState } from 'react';
 import Modal from '@/components/ui/modal.cpt';
+import { useSingleFlight } from '@/hooks/useSingleFlight.hook';
 import { type Client, type ClientFormData } from '@/types';
 
 interface ClientFormProps {
   isOpen?: boolean;
   onClose?: () => void;
-  onSave: (client: ClientFormData) => void;
+  onSave: (client: ClientFormData) => void | Promise<void>;
   onCancel: () => void;
   client?: Client | null;
 }
@@ -35,16 +36,15 @@ export const ClientForm: React.FC<ClientFormProps> = ({ isOpen = true, onClose, 
     setFormData(buildFormData(client));
   }
 
+  const [save, isSaving] = useSingleFlight(onSave);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
-    // Ensure we have a name field - combine first and last name if needed
-    const submissionData = { ...formData };
-    if (!submissionData.name && (submissionData.first_name || submissionData.last_name)) {
-      submissionData.name = `${submissionData.first_name || ''} ${submissionData.last_name || ''}`.trim();
-    }
+    // The displayed name follows the two fields; the form has no other for it.
+    const fullName = `${formData.first_name || ''} ${formData.last_name || ''}`.trim();
 
-    onSave(submissionData);
+    save({ ...formData, name: fullName || formData.name });
     if (onClose) onClose();
   };
 
@@ -177,7 +177,8 @@ export const ClientForm: React.FC<ClientFormProps> = ({ isOpen = true, onClose, 
           </button>
           <button
             type="submit"
-            className="px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90"
+            disabled={isSaving}
+            className="px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 disabled:opacity-50"
           >
             {client ? 'Update Client' : 'Create Client'}
           </button>

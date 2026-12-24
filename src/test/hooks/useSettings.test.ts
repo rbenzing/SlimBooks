@@ -158,20 +158,32 @@ describe('loading', () => {
     expect(result.current.isLoading).toBe(false);
   });
 
-  it('does not retry a failed load on remount', async () => {
-    // Caching the failure is what stops a retry loop against a sick backend.
+  it('does not count a failed load as loaded', async () => {
     getSetting.mockRejectedValue(new Error('database locked'));
-    const key = freshKey();
 
-    const first = renderHook(() => useSettings<Prefs>({ settingsKey: key, defaultSettings: defaults }));
+    const { result } = renderHook(() => useSettings<Prefs>({
+      settingsKey: freshKey(), defaultSettings: defaults
+    }));
+    await settle();
+
+    expect(result.current.isLoaded).toBe(false);
+  });
+
+  it('reads again on the next mount after a failure', async () => {
+    // Remembering the failure as "nothing stored" put defaults on the next
+    // visit, ready to be saved over the real values.
+    getSetting.mockRejectedValueOnce(new Error('database locked'))
+      .mockResolvedValue({ theme: 'dark', perPage: 50 });
+    const settingsKey = freshKey();
+    const first = renderHook(() => useSettings<Prefs>({ settingsKey, defaultSettings: defaults }));
     await settle();
     first.unmount();
-    const afterFirst = getSetting.mock.calls.length;
 
-    renderHook(() => useSettings<Prefs>({ settingsKey: key, defaultSettings: defaults }));
+    const later = renderHook(() => useSettings<Prefs>({ settingsKey, defaultSettings: defaults }));
     await settle();
 
-    expect(getSetting.mock.calls.length).toBe(afterFirst);
+    expect(later.result.current.settings).toEqual({ theme: 'dark', perPage: 50 });
+    expect(later.result.current.isLoaded).toBe(true);
   });
 });
 
@@ -313,13 +325,16 @@ describe('saving', () => {
   });
 
   it('refuses to save before the load has finished', async () => {
-    // Saving early would persist the defaults over the user's stored values.
+    // Saving early would persist the defaults over the user's stored values,
+    // and returning quietly would let the page report success.
     const settingsKey = freshKey();
     const { result } = renderHook(() => useSettings<Prefs>({
       settingsKey, defaultSettings: defaults
     }));
 
-    await act(async () => { await result.current.saveSettings(); });
+    await act(async () => {
+      await expect(result.current.saveSettings()).rejects.toThrow(/not loaded/i);
+    });
 
     expect(setSetting).not.toHaveBeenCalled();
   });
@@ -432,26 +447,25 @@ describe('the API endpoint path', () => {
     expect(result.current.settings).toEqual({ theme: 'dark', perPage: 50 });
   });
 
-  it('falls back to the service when the endpoint fails', async () => {
-    // A failing endpoint must not leave the tab showing defaults.
-    fetchMock.mockRejectedValue(new Error('offline'));
-    getSetting.mockResolvedValue({ theme: 'dark', perPage: 50 });
-
-    const { result } = await renderSettings({ apiEndpoint });
-
-    expect(getSetting).toHaveBeenCalled();
-    expect(result.current.settings).toEqual({ theme: 'dark', perPage: 50 });
-  });
-
-  it('falls back when the endpoint answers with a failure envelope', async () => {
-    fetchMock.mockResolvedValue({
+  it.each([
+    ['cannot be reached', () => fetchMock.mockRejectedValue(new Error('offline'))],
+    ['answers with an error', () => fetchMock.mockResolvedValue({
+      ok: false, status: 500, json: async () => ({ success: false })
+    } as Response)],
+    ['answers with a failure envelope', () => fetchMock.mockResolvedValue({
       ok: true, status: 200, json: async () => ({ success: false })
-    } as Response);
-    getSetting.mockResolvedValue({ theme: 'dark', perPage: 50 });
+    } as Response)]
+  ])('reports a failed load when the endpoint %s', async (_case, arrange) => {
+    arrange();
 
-    const { result } = await renderSettings({ apiEndpoint });
+    const { result } = renderHook(() => useSettings<Prefs>({
+      settingsKey: freshKey(), defaultSettings: defaults, apiEndpoint
+    }));
+    await settle();
 
-    expect(result.current.settings).toEqual({ theme: 'dark', perPage: 50 });
+    expect(result.current.error).toMatch(/failed to load settings/i);
+    expect(result.current.isLoaded).toBe(false);
+    expect(getSetting).not.toHaveBeenCalled();
   });
 
   it('posts to the endpoint when saving', async () => {

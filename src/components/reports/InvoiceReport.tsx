@@ -1,51 +1,26 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { ArrowLeft, Download, Save, Calendar } from 'lucide-react';
 import { getStatusColor, themeClasses, getButtonClasses } from '@/utils/themeUtils.util';
 import { StatCard, StatCardGrid } from '@/components/ui/StatCard';
-import { authenticatedFetch } from '@/utils/api';
 import { formatDateSync, formatDateRangeSync } from '@/utils/formatting';
 import { FormattedCurrency } from '@/components/ui/FormattedCurrency';
 import { useFiscalSettings } from '@/hooks/useFiscalSettings.hook';
 import { getDateRangeForPeriod, toCalendarDay, dateRangeFilterOptions,
   formatDateRangeLabel, type DateRangePeriod } from '@/utils/data';
 import { type InvoiceReportData, type InvoiceReportProps, type ReportDateRange } from '@/types';
+import { useGeneratedReport } from '@/hooks/useGeneratedReport.hook';
+import { LoadError } from '@/components/ui/LoadError.cpt';
 
 export const InvoiceReport: React.FC<InvoiceReportProps> = ({ onBack, onSave }) => {
   const { fiscalYearStartMonth } = useFiscalSettings();
-  const [reportData, setReportData] = useState<InvoiceReportData | null>(null);
-  const [loading, setLoading] = useState(false);
   const [dateRange, setDateRange] = useState<ReportDateRange>(() => {
     const range = getDateRangeForPeriod('this_month', fiscalYearStartMonth, new Date());
     return { start: toCalendarDay(range.start), end: toCalendarDay(range.end), preset: 'this_month' };
   });
 
 
-  useEffect(() => {
-    const generateReportData = async () => {
-      setLoading(true);
-      try {
-        const response = await authenticatedFetch('/api/reports/generate/invoice', {
-          method: 'POST',
-          body: JSON.stringify({
-            startDate: dateRange.start,
-            endDate: dateRange.end
-          })
-        });
-        const result = await response.json();
-        if (result.success) {
-          setReportData(result.data);
-        } else {
-          console.error('Error generating report:', result.error);
-        }
-      } catch (error) {
-        console.error('Error generating invoice report data:', error);
-      } finally {
-        setLoading(false);
-      }
-    };
-    generateReportData();
-  }, [dateRange.start, dateRange.end]);
+  const { reportData, loading, failed } = useGeneratedReport<InvoiceReportData>('invoice', { startDate: dateRange.start, endDate: dateRange.end });
 
   const handleDatePresetChange = (preset: DateRangePeriod): void => {
     if (preset === 'custom') {
@@ -165,6 +140,7 @@ export const InvoiceReport: React.FC<InvoiceReportProps> = ({ onBack, onSave }) 
           </div>
         </div>
 
+        {failed && <LoadError title="Invoice Report" what="this report" />}
         {reportData && (
           <>
             {/* Summary */}

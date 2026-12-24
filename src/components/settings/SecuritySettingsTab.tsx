@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { type ProjectSettings, type EmailConfigStatus } from '@/types';
 import { useFormNavigation } from '@/hooks/useFormNavigation';
 import { getEmailConfigurationStatus } from '@/utils/emailConfig.util';
+import { LoadError } from '@/components/ui/LoadError.cpt';
 
 export interface SecuritySettingsRef {
   saveSettings: () => Promise<void>;
@@ -117,6 +118,8 @@ export const SecuritySettingsTab = ({ ref }: SecuritySettingsTabProps) => {
   };
 
   const saveSettings = async () => {
+    if (!originalSettings) throw new Error('Settings have not loaded, so nothing was saved');
+
     try {
       const { sqliteService } = await import('@/services/sqlite.svc');
 
@@ -129,7 +132,8 @@ export const SecuritySettingsTab = ({ ref }: SecuritySettingsTabProps) => {
       toast.success('Security settings saved successfully');
     } catch (error) {
       console.error('Error saving security settings:', error);
-      toast.error('Failed to save security settings');
+      // The page's Save button reports it, and needs to know.
+      throw error;
     }
   };
 
@@ -148,6 +152,8 @@ export const SecuritySettingsTab = ({ ref }: SecuritySettingsTabProps) => {
       </div>
     );
   }
+
+  if (!originalSettings) return <LoadError title="Security" />;
 
   return (
     <>

@@ -4,7 +4,7 @@ import type { Client, ClientFormData } from '@/types';
 
 export interface ClientFormProps {
   client?: Client | null;
-  onSave: (clientData: ClientFormData) => void;
+  onSave: (clientData: ClientFormData) => void | Promise<void>;
   onCancel: () => void;
 }
 

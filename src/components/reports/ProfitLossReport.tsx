@@ -1,7 +1,6 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { ArrowLeft, Download, TrendingUp, TrendingDown, Save, Calendar } from 'lucide-react';
-import { authenticatedFetch } from '@/utils/api';
 import { themeClasses, getButtonClasses } from '@/utils/themeUtils.util';
 import { StatCard, StatCardGrid } from '@/components/ui/StatCard';
 import { formatDateRangeSync } from '@/utils/formatting';
@@ -11,11 +10,11 @@ import { useFiscalSettings } from '@/hooks/useFiscalSettings.hook';
 import { getDateRangeForPeriod, toCalendarDay, dateRangeFilterOptions,
   formatDateRangeLabel, type DateRangePeriod } from '@/utils/data';
 import { type ProfitLossReportProps, type ProfitLossReportData, type ReportDateRange, type AccountingMethod, type BreakdownPeriod } from '@/types';
+import { useGeneratedReport } from '@/hooks/useGeneratedReport.hook';
+import { LoadError } from '@/components/ui/LoadError.cpt';
 
 export const ProfitLossReport: React.FC<ProfitLossReportProps> = ({ onBack, onSave }) => {
   const { fiscalYearStartMonth, accountingMethod: defaultMethod } = useFiscalSettings();
-  const [reportData, setReportData] = useState<ProfitLossReportData | null>(null);
-  const [loading, setLoading] = useState(false);
   const [accountingMethod, setAccountingMethod] = useState<AccountingMethod>(defaultMethod);
   const [prevDefaultMethod, setPrevDefaultMethod] = useState(defaultMethod);
   if (defaultMethod !== prevDefaultMethod) {
@@ -34,35 +33,14 @@ export const ProfitLossReport: React.FC<ProfitLossReportProps> = ({ onBack, onSa
 
   const { currency, format: formatAmountSync } = useCurrency();
 
-  useEffect(() => {
-    const generateReportData = async () => {
-      setLoading(true);
-      try {
-        const response = await authenticatedFetch('/api/reports/generate/profit-loss', {
-          method: 'POST',
-          body: JSON.stringify({
-            startDate: dateRange.start,
-            endDate: dateRange.end,
-            accountingMethod,
-            preset: dateRange.preset,
-            breakdownPeriod,
-            fiscalYearStartMonth
-          })
-        });
-        const result = await response.json();
-        if (result.success) {
-          setReportData(result.data);
-        } else {
-          console.error('Error generating report:', result.error);
-        }
-      } catch (error) {
-        console.error('Error generating report data:', error);
-      } finally {
-        setLoading(false);
-      }
-    };
-    generateReportData();
-  }, [dateRange.start, dateRange.end, dateRange.preset, accountingMethod, breakdownPeriod, fiscalYearStartMonth]);
+  const { reportData, loading, failed } = useGeneratedReport<ProfitLossReportData>('profit-loss', {
+    startDate: dateRange.start,
+    endDate: dateRange.end,
+    accountingMethod,
+    preset: dateRange.preset,
+    breakdownPeriod,
+    fiscalYearStartMonth
+  });
 
   const handleDatePresetChange = (preset: DateRangePeriod): void => {
     if (preset === 'custom') {
@@ -214,6 +192,7 @@ export const ProfitLossReport: React.FC<ProfitLossReportProps> = ({ onBack, onSa
           </div>
         </div>
 
+        {failed && <LoadError title="Profit & Loss Report" what="this report" />}
         {reportData && (
           <>
             {/* Summary Cards */}

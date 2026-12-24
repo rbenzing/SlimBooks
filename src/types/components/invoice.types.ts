@@ -85,7 +85,7 @@ export interface CreateRecurringInvoicePageProps {
 export interface TemplateFormProps {
   isOpen: boolean;
   onClose: () => void;
-  onSave: (templateData: InvoiceTemplateFormData) => void;
+  onSave: (templateData: InvoiceTemplateFormData) => void | Promise<void>;
   template?: InvoiceTemplate | null;
 }
 

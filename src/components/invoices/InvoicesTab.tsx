@@ -16,6 +16,7 @@ import { useFiscalSettings } from '@/hooks/useFiscalSettings.hook';
 import { useRememberedPeriod } from '@/hooks/useRememberedPeriod.hook';
 import { toast } from 'sonner';
 import { type Invoice } from '@/types';
+import { LoadError } from '@/components/ui/LoadError.cpt';
 
 export const InvoicesTab = () => {
   const navigate = useNavigate();
@@ -29,6 +30,8 @@ export const InvoicesTab = () => {
   const [dateFilter, customDateRange, setDateFilter] = useRememberedPeriod('invoices');
   const [viewMode, setViewMode] = useState<'panel' | 'table'>('panel');
 
+  const [loadFailed, setLoadFailed] = useState(false);
+
   const loadInvoices = async () => {
     try {
       const response = await authenticatedFetch('/api/invoices');
@@ -36,13 +39,13 @@ export const InvoicesTab = () => {
         const data = await response.json();
         // Invoice service returns { invoices: [...], pagination: {...} }
         setInvoices(data.data?.invoices || []);
+        setLoadFailed(false);
       } else {
-        console.error('Failed to load invoices');
-        setInvoices([]);
+        throw new Error('Failed to load invoices');
       }
     } catch (error) {
       console.error('Error loading invoices:', error);
-      setInvoices([]);
+      setLoadFailed(true);
     }
   };
 
@@ -290,6 +293,8 @@ export const InvoicesTab = () => {
       </div>
     </div>
   );
+
+  if (loadFailed) return <LoadError title="Invoices" what="your invoices" />;
 
   return (
     <div>

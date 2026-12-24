@@ -4,19 +4,16 @@ import { toast } from 'sonner';
 import { Calendar, Clock, FileText, DollarSign, List } from 'lucide-react';
 import { themeClasses } from '@/utils/themeUtils.util';
 import {
-  getDateTimeSettings,
   DATE_FORMAT_OPTIONS,
   TIME_FORMAT_OPTIONS,
   getDateFormatPreview,
   getTimeFormatPreview
 } from '@/utils/formatting';
 import {
-  getInvoiceNumberSettings,
   getInvoiceNumberPreview,
   getSuggestedPrefixes
 } from '@/utils/business/numbering.util';
 import {
-  getCurrencySettings,
   CURRENCY_OPTIONS,
   SYMBOL_POSITION_OPTIONS,
   DECIMAL_PLACES_OPTIONS,
@@ -24,7 +21,6 @@ import {
   DECIMAL_SEPARATOR_OPTIONS,
   getCurrencyFormatPreview
 } from '@/utils/formatting';
-import { getPaginationSettingsAsync } from '@/utils/pagination.util';
 import {
   DEFAULT_ITEMS_PER_PAGE_OPTIONS,
   MAX_ITEMS_PER_PAGE_OPTIONS,
@@ -35,6 +31,7 @@ import { validatePaginationSettings } from '@/utils/settingsValidation';
 import { getToken } from '@/utils/api';
 import type { DateTimeSettings, InvoiceNumberSettings, PaginationSettings, CurrencySettings } from '@/types';
 import type { SettingsTabRef } from '@/types';
+import { LoadError } from '@/components/ui/LoadError.cpt';
 
 interface GeneralSettingsTabProps {
   ref?: React.Ref<SettingsTabRef>;
@@ -60,6 +57,7 @@ export const GeneralSettingsTab = ({ ref }: GeneralSettingsTabProps) => {
   });
   const [timeZone, setTimeZone] = useState('America/New_York');
   const [isLoaded, setIsLoaded] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   useEffect(() => {
     const loadSettings = async () => {
@@ -71,49 +69,29 @@ export const GeneralSettingsTab = ({ ref }: GeneralSettingsTabProps) => {
           await sqliteService.initialize();
         }
 
-        // Use the new bulk settings API for better efficiency
-        try {
-          const allSettings = await sqliteService.getAllSettings('general');
+        const allSettings = await sqliteService.getAllSettings('general');
 
-          // Load settings from bulk response with proper type checking
-          if (allSettings && typeof allSettings.default_timezone === 'string') {
-            setTimeZone(allSettings.default_timezone);
-          }
-          if (allSettings && allSettings.currency_format_settings && typeof allSettings.currency_format_settings === 'object') {
-            setCurrencySettings(allSettings.currency_format_settings as CurrencySettings);
-          }
-          if (allSettings && allSettings.date_time_settings && typeof allSettings.date_time_settings === 'object') {
-            setDateTimeSettings(allSettings.date_time_settings as DateTimeSettings);
-          }
-          if (allSettings && allSettings.invoice_number_settings && typeof allSettings.invoice_number_settings === 'object') {
-            setInvoiceSettings(allSettings.invoice_number_settings as InvoiceNumberSettings);
-          }
-          if (allSettings && allSettings.pagination_settings && typeof allSettings.pagination_settings === 'object') {
-            setPaginationSettings(allSettings.pagination_settings as PaginationSettings);
-          }
-        } catch (bulkError) {
-          console.warn('Bulk settings API failed, falling back to individual calls:', bulkError);
-
-          // Fallback to individual calls if bulk API fails
-          const savedTimeZone = await sqliteService.getSetting('default_timezone', 'general');
-          const savedInvoiceSettings = await getInvoiceNumberSettings();
-          const savedDateTimeSettings = await getDateTimeSettings();
-          const savedCurrencySettings = await getCurrencySettings();
-          const savedPaginationSettings = await getPaginationSettingsAsync();
-
-          if (savedTimeZone && typeof savedTimeZone === 'string') {
-            setTimeZone(savedTimeZone);
-          }
-          setInvoiceSettings(savedInvoiceSettings);
-          setDateTimeSettings(savedDateTimeSettings);
-          setCurrencySettings(savedCurrencySettings);
-          setPaginationSettings(savedPaginationSettings);
+        // Load settings from bulk response with proper type checking
+        if (allSettings && typeof allSettings.default_timezone === 'string') {
+          setTimeZone(allSettings.default_timezone);
+        }
+        if (allSettings && allSettings.currency_format_settings && typeof allSettings.currency_format_settings === 'object') {
+          setCurrencySettings(allSettings.currency_format_settings as CurrencySettings);
+        }
+        if (allSettings && allSettings.date_time_settings && typeof allSettings.date_time_settings === 'object') {
+          setDateTimeSettings(allSettings.date_time_settings as DateTimeSettings);
+        }
+        if (allSettings && allSettings.invoice_number_settings && typeof allSettings.invoice_number_settings === 'object') {
+          setInvoiceSettings(allSettings.invoice_number_settings as InvoiceNumberSettings);
+        }
+        if (allSettings && allSettings.pagination_settings && typeof allSettings.pagination_settings === 'object') {
+          setPaginationSettings(allSettings.pagination_settings as PaginationSettings);
         }
 
         setIsLoaded(true);
       } catch (error) {
         console.error('Error loading general settings:', error);
-        setIsLoaded(true);
+        setLoadFailed(true);
       }
     };
 
@@ -122,7 +100,7 @@ export const GeneralSettingsTab = ({ ref }: GeneralSettingsTabProps) => {
 
   // Manual save function for Save button
   const saveSettings = useCallback(async () => {
-    if (!isLoaded) return;
+    if (!isLoaded) throw new Error('Settings have not loaded, so nothing was saved');
 
     try {
       // Use bulk save for better efficiency
@@ -179,6 +157,8 @@ export const GeneralSettingsTab = ({ ref }: GeneralSettingsTabProps) => {
   const handleCurrencyChange = (field: keyof CurrencySettings, value: string | number) => {
     setCurrencySettings(prev => ({ ...prev, [field]: value }));
   };
+
+  if (loadFailed) return <LoadError title="General Settings" />;
 
   return (
     <div className="bg-card rounded-lg shadow-xs border border-border p-6">

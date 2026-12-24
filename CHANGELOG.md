@@ -86,6 +86,18 @@ Upgrade instructions live in
 
 ### Fixed
 
+- A settings screen that fails to load says so and will not save, instead of
+  showing defaults that replaced the stored values.
+- A refused save is reported as a failure, not as "saved".
+- A second click no longer saves a second client, expense, payment, invoice,
+  template, user or report.
+- Sending an invoice that fails after saving it opens the saved invoice, so a
+  retry does not create another.
+- A screen or report that fails to load says so, instead of showing zeroes, an
+  empty list or the figures for another date range.
+- Changing a client's first or last name changes the displayed name.
+- The Clients screen no longer shows invented "Active This Month" and "Response
+  Rate" figures, and "New This Month" is counted from the records.
 - PDF was reported as unavailable on every install.
 - A public invoice PDF link worked only once.
 - The Docker image did not build, and had no usable browser for PDF.

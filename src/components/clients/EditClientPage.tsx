@@ -6,6 +6,8 @@ import { authenticatedFetch } from '@/utils/api';
 import { useFormNavigation } from '@/hooks/useFormNavigation';
 import { InternationalAddressForm } from '@/components/ui/InternationalAddressForm';
 import { type ClientFormData } from '@/types';
+import { PageLoadError } from '@/components/ui/LoadError.cpt';
+import { toast } from 'sonner';
 
 export const EditClientPage = () => {
   const navigate = useNavigate();
@@ -30,6 +32,7 @@ export const EditClientPage = () => {
   });
   
   const [isLoading, setIsLoading] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [originalFormData, setOriginalFormData] = useState<ClientFormData | null>(null);
 
@@ -49,32 +52,33 @@ export const EditClientPage = () => {
           const response = await authenticatedFetch(`/api/clients/${id}`);
           const data = response.ok ? await response.json() : null;
           const client = data?.data;
-          if (client) {
-            // Use existing first_name and last_name if available, otherwise parse name field
-            const first_name = client.first_name || (client.name ? client.name.split(' ')[0] : '') || '';
-            const last_name = client.last_name || (client.name ? client.name.split(' ').slice(1).join(' ') : '') || '';
+          if (!client) throw new Error('Client not found');
 
-            const clientData = {
-              name: client.name || '',
-              first_name,
-              last_name,
-              email: client.email || '',
-              phone: client.phone || '',
-              company: client.company || '',
-              companyEmail: '',
-              companyPhone: '',
-              address: client.address || '',
-              address2: '',
-              city: client.city || '',
-              state: client.state || '',
-              zipCode: client.zipCode || '',
-              country: client.country || 'USA'
-            };
-            setFormData(clientData);
-            setOriginalFormData(clientData);
-          }
+          // Use existing first_name and last_name if available, otherwise parse name field
+          const first_name = client.first_name || (client.name ? client.name.split(' ')[0] : '') || '';
+          const last_name = client.last_name || (client.name ? client.name.split(' ').slice(1).join(' ') : '') || '';
+
+          const clientData = {
+            name: client.name || '',
+            first_name,
+            last_name,
+            email: client.email || '',
+            phone: client.phone || '',
+            company: client.company || '',
+            companyEmail: '',
+            companyPhone: '',
+            address: client.address || '',
+            address2: '',
+            city: client.city || '',
+            state: client.state || '',
+            zipCode: client.zipCode || '',
+            country: client.country || 'USA'
+          };
+          setFormData(clientData);
+          setOriginalFormData(clientData);
         } catch (error) {
           console.error('Error loading client data:', error);
+          setLoadFailed(true);
         }
       } else {
         // For new clients, set original data after initial load
@@ -156,6 +160,7 @@ export const EditClientPage = () => {
       navigate('/clients');
     } catch (error) {
       console.error('Error saving client:', error);
+      toast.error('Failed to save client');
     } finally {
       setIsLoading(false);
     }
@@ -168,6 +173,8 @@ export const EditClientPage = () => {
       setErrors({ ...errors, [field]: '' });
     }
   };
+
+  if (loadFailed) return <PageLoadError title="Edit Client" what="this client" />;
 
   return (
     <div className="min-h-screen bg-background">

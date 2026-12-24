@@ -1,7 +1,6 @@
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import { ArrowLeft, Download, Save, Calendar } from 'lucide-react';
-import { authenticatedFetch } from '@/utils/api';
 import { themeClasses, getButtonClasses } from '@/utils/themeUtils.util';
 import { StatCard, StatCardGrid } from '@/components/ui/StatCard';
 import { formatDateSync, formatDateRangeSync } from '@/utils/formatting';
@@ -11,16 +10,18 @@ import { getDateRangeForPeriod, toCalendarDay, dateRangeFilterOptions,
   formatDateRangeLabel, type DateRangePeriod } from '@/utils/data';
 import { type Expense } from '@/types';
 import { type ExpenseReportData, type ExpenseReportProps, type ReportDateRange } from '@/types';
+import { useGeneratedReport } from '@/hooks/useGeneratedReport.hook';
+import { LoadError } from '@/components/ui/LoadError.cpt';
 
 export const ExpenseReport: React.FC<ExpenseReportProps> = ({ onBack, onSave }) => {
   const { fiscalYearStartMonth } = useFiscalSettings();
-  const [reportData, setReportData] = useState<ExpenseReportData | null>(null);
-  const [loading, setLoading] = useState(false);
   const [dateRange, setDateRange] = useState<ReportDateRange>(() => {
     const range = getDateRangeForPeriod('this_month', fiscalYearStartMonth, new Date());
     return { start: toCalendarDay(range.start), end: toCalendarDay(range.end), preset: 'this_month' };
   });
 
+
+  const { reportData, loading, failed } = useGeneratedReport<ExpenseReportData>('expense', { startDate: dateRange.start, endDate: dateRange.end });
 
   /**
    * Grouped client-side from the expenses the API returns. Expenses have no
@@ -36,32 +37,6 @@ export const ExpenseReport: React.FC<ExpenseReportProps> = ({ onBack, onSave }) 
       return acc;
     }, {});
   }, [reportData]);
-
-  useEffect(() => {
-    const generateReportData = async () => {
-      setLoading(true);
-      try {
-        const response = await authenticatedFetch('/api/reports/generate/expense', {
-          method: 'POST',
-          body: JSON.stringify({
-            startDate: dateRange.start,
-            endDate: dateRange.end
-          })
-        });
-        const result = await response.json();
-        if (result.success) {
-          setReportData(result.data);
-        } else {
-          console.error('Error generating report:', result.error);
-        }
-      } catch (error) {
-        console.error('Error generating expense report data:', error);
-      } finally {
-        setLoading(false);
-      }
-    };
-    generateReportData();
-  }, [dateRange.start, dateRange.end]);
 
   const handleDatePresetChange = (preset: DateRangePeriod): void => {
     if (preset === 'custom') {
@@ -181,6 +156,7 @@ export const ExpenseReport: React.FC<ExpenseReportProps> = ({ onBack, onSave }) 
           </div>
         </div>
 
+        {failed && <LoadError title="Expense Report" what="this report" />}
         {reportData && (
           <>
             {/* Summary */}

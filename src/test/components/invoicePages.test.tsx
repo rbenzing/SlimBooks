@@ -4,7 +4,7 @@
  * create it a second time.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
 const { authenticatedFetch, getSetting, sendInvoiceEmail, markInvoiceAsSent, updateEmailStatus } = vi.hoisted(() => ({
@@ -109,6 +109,35 @@ describe('CreateInvoicePage', () => {
     expect(await screen.findByText('editing saved invoice')).toBeInTheDocument();
   });
 
+  it('cannot be saved or sent again while the first save is in flight', async () => {
+    authenticatedFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') return new Promise<Response>(() => {});
+      return json({ success: true, data: [] });
+    });
+    renderCreate();
+    await fillForm();
+    await waitFor(() => expect(screen.getByRole('button', { name: /send invoice/i })).toBeEnabled());
+
+    fireEvent.click(screen.getByRole('button', { name: /save invoice/i }));
+    fireEvent.click(screen.getByRole('button', { name: /saving/i }));
+    fireEvent.click(screen.getByRole('button', { name: /send invoice/i }));
+
+    await act(async () => {});
+    expect(authenticatedFetch.mock.calls.filter(c => (c[1] as RequestInit | undefined)?.method === 'POST')).toHaveLength(1);
+  });
+
+  it('moves to the saved invoice when sending it fails, so a retry cannot create another', async () => {
+    updateEmailStatus.mockRejectedValueOnce(new Error('offline'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    renderCreate();
+    await fillForm();
+    await waitFor(() => expect(screen.getByRole('button', { name: /send invoice/i })).toBeEnabled());
+
+    fireEvent.click(screen.getByRole('button', { name: /send invoice/i }));
+
+    expect(await screen.findByText('editing saved invoice')).toBeInTheDocument();
+  });
+
   it('stays a draft until the email has gone, and quotes the real number', async () => {
     renderCreate();
     await fillForm();
@@ -135,6 +164,28 @@ describe('CreateInvoicePage', () => {
 });
 
 describe('CreateRecurringInvoicePage', () => {
+  it('creates one template however often Save is clicked', async () => {
+    authenticatedFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') return new Promise<Response>(() => {});
+      return json({ success: true, data: [] });
+    });
+    render(
+      <MemoryRouter>
+        <CreateRecurringInvoicePage onBack={() => {}} />
+      </MemoryRouter>
+    );
+    fireEvent.change(await screen.findByPlaceholderText(/template name/i), { target: { value: 'Retainer' } });
+    await fillForm();
+    const button = screen.getByRole('button', { name: /save template/i });
+    await waitFor(() => expect(button).toBeEnabled());
+
+    fireEvent.click(button);
+    fireEvent.click(button);
+
+    await act(async () => {});
+    expect(authenticatedFetch.mock.calls.filter(c => (c[1] as RequestInit | undefined)?.method === 'POST')).toHaveLength(1);
+  });
+
   it('offers the tax and shipping rates saved on the server', async () => {
     render(
       <MemoryRouter>

@@ -351,11 +351,15 @@ describe.each(backends)('bookkeeping on %s', backend => {
   });
 
   describe('invoice status follows the money', () => {
+    // Only a processor can take more than is owed; a hand entry is refused.
     it('keeps the day it was settled when more money arrives', async () => {
       const id = await bill();
       await money(id, 110, { date: '2026-03-10' });
 
-      await money(id, 5, { date: '2026-04-01' });
+      await paymentService.createPayment(
+        { date: '2026-04-01', client_name: 'Acme Ltd', invoice_id: id, amount: 5, method: 'stripe' },
+        { alreadyTaken: true }
+      );
 
       expect((await invoiceRow(id))!.paid_date).toBe('2026-03-10');
     });
@@ -654,6 +658,83 @@ describe.each(backends)('bookkeeping on %s', backend => {
       const report = await reportService.generateProfitLossData('2026-01-01', '2026-12-31', 1, 'cash');
 
       expect(report.profit.net).toBe(100);
+    });
+  });
+
+  describe('what an invoice will accept', () => {
+    const post = (invoiceId: number, amount: number) => call('POST', '/api/payments', {
+      paymentData: { date: '2026-03-10', client_name: 'Acme Ltd', invoice_id: invoiceId, amount, method: 'check' }
+    });
+    const status = async (id: number) => (await invoiceService.getInvoiceById(id))!.status;
+
+    it('takes no more than is owed, however many ask at once', async () => {
+      const id = await bill();
+
+      const replies = await Promise.all([post(id, 110), post(id, 110), post(id, 110)]);
+
+      expect(replies.map(reply => reply.status).sort()).toEqual([201, 400, 400]);
+      expect(await paid(id)).toBe(110);
+    });
+
+    it('refuses to raise a payment above what is owed', async () => {
+      const id = await bill();
+      await post(id, 50);
+      const [payment] = await paymentService.getPaymentsByInvoiceId(id);
+
+      expect((await call('PUT', `/api/payments/${payment!.id}`, { paymentData: { amount: 111 } })).status).toBe(400);
+      expect((await call('PUT', `/api/payments/${payment!.id}`, { paymentData: { amount: 110 } })).status).toBe(200);
+    });
+
+    // Books kept before payments settled invoices: a part of the total would
+    // replace the whole of it as this invoice's income.
+    it('takes only the whole amount for a paid invoice with no payment on record', async () => {
+      const id = await bill();
+      await databaseService.executeQuery("UPDATE invoices SET status = 'paid', paid_date = '2026-03-01' WHERE id = ?", [id]);
+
+      expect((await post(id, 1)).status).toBe(400);
+      expect((await post(id, 110)).status).toBe(201);
+    });
+
+    it('takes no payment once cancelled, and stays cancelled when marked sent', async () => {
+      const id = await bill();
+      await call('PATCH', `/api/invoices/${id}/status`, { status: 'cancelled' });
+
+      expect((await post(id, 110)).status).toBe(400);
+      await call('PATCH', `/api/invoices/${id}/sent`, {});
+      expect(await status(id)).toBe('cancelled');
+    });
+
+    it('saves nothing from an edit that asks a cancelled invoice to be paid', async () => {
+      const id = await bill({ notes: 'before' });
+      await call('PATCH', `/api/invoices/${id}/status`, { status: 'cancelled' });
+
+      const reply = await call('PUT', `/api/invoices/${id}`, { invoiceData: { status: 'paid', notes: 'after' } });
+
+      expect(reply.status).toBe(400);
+      expect((await invoiceService.getInvoiceById(id))!.notes).toBe('before');
+    });
+  });
+
+  describe('figures as they are stored', () => {
+    it('keeps expenses and payments to the cent', async () => {
+      await expenseService.createExpense({ amount: 1.016, date: '2026-02-01' } as never);
+      await paymentService.createPayment({ date: '2026-02-01', client_name: 'A', amount: 10.004, method: 'cash' });
+
+      expect((await databaseService.getOne<{ amount: number }>('SELECT amount FROM expenses'))!.amount).toBe(1.02);
+      expect((await databaseService.getOne<{ amount: number }>('SELECT amount FROM payments'))!.amount).toBe(10);
+    });
+
+    it.each([
+      ['a day that does not exist', { date: '2026-02-30' }],
+      ['a status nothing reads', { status: 'Rejected' }],
+      ['an amount under half a cent', { amount: 0.001 }]
+    ])('refuses an expense with %s', async (_name, over) => {
+      await expect(expenseService.createExpense({ amount: 5, date: '2026-02-01', ...over } as never)).rejects.toThrow();
+      expect(await count('expenses')).toBe(0);
+    });
+
+    it.each(['20260615', '2026-06-15T23:00:00-05:00', '2026-02-30'])('refuses an invoice issued on %s', async issue_date => {
+      await expect(bill({ issue_date })).rejects.toThrow(/date/i);
     });
   });
 

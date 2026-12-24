@@ -3,8 +3,18 @@
 
 import { databaseService } from '../core/DatabaseService.js';
 import { type Expense, type ExpenseStatus, type ServiceOptions } from '../types/index.js';
-import { utcNow } from '../utils/utcTime.util.js';
+import { isCalendarDay, utcNow } from '../utils/utcTime.util.js';
 import { isLockedExpense } from '../utils/expenseRules.util.js';
+import { toCents } from '../utils/taxYear.util.js';
+
+const EXPENSE_STATUS_VALUES: readonly string[] = ['pending', 'approved', 'rejected', 'reimbursed'];
+
+/** A status spelled any other way would count as a cost whatever it meant. */
+const assertKnownStatus = (status: string | undefined): void => {
+  if (status && !EXPENSE_STATUS_VALUES.includes(status)) {
+    throw new Error(`Invalid status. Must be one of: ${EXPENSE_STATUS_VALUES.join(', ')}`);
+  }
+};
 
 const RECEIPT_COUNT =
   '(SELECT COUNT(*) FROM expense_receipts r WHERE r.expense_id = expenses.id) as receipt_count';
@@ -134,13 +144,15 @@ export class ExpenseService {
     }
 
     // Validate required fields
-    if (!expenseData.amount || typeof expenseData.amount !== 'number' || expenseData.amount <= 0) {
+    if (!expenseData.amount || typeof expenseData.amount !== 'number' || toCents(expenseData.amount) <= 0) {
       throw new Error('Valid expense amount is required');
     }
 
     if (!expenseData.date || typeof expenseData.date !== 'string') {
       throw new Error('Expense date is required');
     }
+
+    assertKnownStatus(expenseData.status);
 
     // Validate date format
     if (!this.isValidDate(expenseData.date)) {
@@ -159,7 +171,7 @@ export class ExpenseService {
     const now = utcNow();
     const expenseRecord = {
       id: nextId,
-      amount: expenseData.amount,
+      amount: toCents(expenseData.amount),
       description: expenseData.description || '',
       category: expenseData.category || null,
       date: expenseData.date,
@@ -223,9 +235,10 @@ export class ExpenseService {
 
     // Validate amount if provided
     if (expenseData.amount !== undefined && 
-        (typeof expenseData.amount !== 'number' || expenseData.amount <= 0)) {
+        (typeof expenseData.amount !== 'number' || toCents(expenseData.amount) <= 0)) {
       throw new Error('Valid expense amount is required');
     }
+    assertKnownStatus(expenseData.status);
 
     // Validate date if provided
     if (expenseData.date && !this.isValidDate(expenseData.date)) {
@@ -256,6 +269,7 @@ export class ExpenseService {
         updateData[field] = value;
       }
     });
+    if (expenseData.amount !== undefined) updateData.amount = toCents(expenseData.amount);
 
     if (Object.keys(updateData).length === 0) {
       throw new Error('No valid fields to update');
@@ -575,18 +589,7 @@ export class ExpenseService {
    * Validate date format
    */
   private isValidDate(dateString: string): boolean {
-    if (!dateString) return false;
-    
-    // Check for YYYY-MM-DD format
-    const date = new Date(dateString);
-
-    if (isNaN(date.getTime())) {
-      return false;
-    }
-
-    const result = dateString.match(/^\d{4}-\d{2}-\d{2}$/);
-
-    return Boolean(result);
+    return isCalendarDay(dateString);
   }
 }
 

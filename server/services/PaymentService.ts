@@ -3,8 +3,9 @@
 
 import { databaseService } from '../core/DatabaseService.js';
 import { type Payment, type ServiceOptions, type PaymentStatus, type PaymentMethod } from '../types/index.js';
-import { utcCalendarDay, utcDayStart, utcNow } from '../utils/utcTime.util.js';
-import { settleInvoice } from './invoiceSettlement.util.js';
+import { isCalendarDay, utcCalendarDay, utcNow } from '../utils/utcTime.util.js';
+import { assertPayable, settleInvoice } from './invoiceSettlement.util.js';
+import { toCents } from '../utils/taxYear.util.js';
 import { stripeService } from './StripeService.js';
 
 const PAYMENT_STATUSES: readonly PaymentStatus[] = ['received', 'pending', 'failed', 'refunded'];
@@ -125,15 +126,20 @@ export class PaymentService {
     status?: PaymentStatus;
     stripe_payment_id?: string;
     refunded_date?: string;
-  }, { retireLinks = !paymentData?.stripe_payment_id }: { retireLinks?: boolean } = {}): Promise<number> {
+  }, { retireLinks = !paymentData?.stripe_payment_id, alreadyTaken = !!paymentData?.stripe_payment_id }: {
+    retireLinks?: boolean;
+    /** Money a processor has already collected is recorded whatever is owed. */
+    alreadyTaken?: boolean;
+  } = {}): Promise<number> {
     if (!paymentData || !paymentData.date || !paymentData.client_name || !paymentData.amount || !paymentData.method) {
       throw new Error('Invalid payment data - date, client_name, amount, and method are required');
     }
 
     // Validate required fields
-    if (typeof paymentData.amount !== 'number' || paymentData.amount <= 0) {
+    if (typeof paymentData.amount !== 'number' || toCents(paymentData.amount) <= 0) {
       throw new Error('Amount must be a positive number');
     }
+    const amount = toCents(paymentData.amount);
 
     if (!paymentData.client_name || typeof paymentData.client_name !== 'string') {
       throw new Error('Valid client name is required');
@@ -159,6 +165,10 @@ export class PaymentService {
     }
 
     const paymentId = await this.settling(async () => {
+    if (paymentData.invoice_id && !alreadyTaken && (paymentData.status ?? 'received') === 'received') {
+      await assertPayable(paymentData.invoice_id, amount);
+    }
+
     // Get next payment ID
     const nextId = await databaseService.getNextSequence('payments');
 
@@ -169,7 +179,7 @@ export class PaymentService {
       date: paymentData.date,
       client_name: paymentData.client_name,
       invoice_id: paymentData.invoice_id || null,
-      amount: paymentData.amount,
+      amount,
       method: paymentData.method,
       reference: paymentData.reference || null,
       description: paymentData.description || '',
@@ -242,7 +252,7 @@ export class PaymentService {
     description: string;
     status: PaymentStatus;
     refunded_date: string;
-  }>, { retireLinks = true }: { retireLinks?: boolean } = {}): Promise<number> {
+  }>, { retireLinks = true, alreadyTaken = false }: { retireLinks?: boolean; alreadyTaken?: boolean } = {}): Promise<number> {
     if (!id || typeof id !== 'number') {
       throw new Error('Valid payment ID is required');
     }
@@ -259,7 +269,7 @@ export class PaymentService {
 
     // Validate amount if provided
     if (paymentData.amount !== undefined && 
-        (typeof paymentData.amount !== 'number' || paymentData.amount <= 0)) {
+        (typeof paymentData.amount !== 'number' || toCents(paymentData.amount) <= 0)) {
       throw new Error('Amount must be a positive number');
     }
 
@@ -287,6 +297,7 @@ export class PaymentService {
         updateData[field] = paymentData[field as keyof typeof paymentData];
       }
     });
+    if (paymentData.amount !== undefined) updateData.amount = toCents(paymentData.amount);
 
     const status = paymentData.status ?? existingPayment.status;
     if (status === 'refunded') {
@@ -311,11 +322,14 @@ export class PaymentService {
 
     const invoiceId = paymentData.invoice_id !== undefined ? paymentData.invoice_id : existingPayment.invoice_id;
     const countedBefore = existingPayment.status === 'received' ? Number(existingPayment.amount) : 0;
-    const countedAfter = status === 'received' ? Number(paymentData.amount ?? existingPayment.amount) : 0;
+    const countedAfter = status === 'received' ? toCents(Number(paymentData.amount ?? existingPayment.amount)) : 0;
     const moneyMoved = countedBefore !== countedAfter
       || (countedAfter > 0 && invoiceId !== existingPayment.invoice_id);
 
+    const addsMoney = countedAfter > countedBefore || (countedAfter > 0 && invoiceId !== existingPayment.invoice_id);
+
     return this.settling(async () => {
+      if (invoiceId && addsMoney && !alreadyTaken) await assertPayable(invoiceId, countedAfter, id);
       const success = await databaseService.updateRecord('payments', id, updateData);
       return {
         result: success ? 1 : 0,
@@ -796,8 +810,7 @@ export class PaymentService {
    * Validate date format
    */
   private isValidDate(dateString: string): boolean {
-    // utcDayStart refuses an impossible day such as 30 February.
-    return /^\d{4}-\d{2}-\d{2}$/.test(dateString) && utcDayStart(dateString) !== null;
+    return isCalendarDay(dateString);
   }
 }
 

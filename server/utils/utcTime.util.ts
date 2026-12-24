@@ -56,6 +56,10 @@ export const utcCalendarDay = (moment: Date): string => moment.toISOString().sli
  * here: a due date is the 12th everywhere, not just for whichever timezone
  * happened to compute it.
  */
+/** A real day written `YYYY-MM-DD`; 30 February is not one. */
+export const isCalendarDay = (value: string): boolean =>
+  /^\d{4}-\d{2}-\d{2}$/.test(value) && utcDayStart(value) !== null;
+
 export const epochToCalendarDay = (epochMillis: number): string => utcCalendarDay(new Date(epochMillis));
 
 const MILLIS_PER_DAY = 24 * 60 * 60 * 1000;

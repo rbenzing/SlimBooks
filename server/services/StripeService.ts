@@ -531,7 +531,7 @@ export class StripeService {
       status: 'received',
       reference: intent,
       description: 'Stripe dispute won'
-    }, { retireLinks: false });
+    }, { retireLinks: false, alreadyTaken: true });
 
     return {
       received: true,

@@ -13,7 +13,7 @@ import { paymentService } from './PaymentService.js';
 import { asDocument, asListed } from './billedClient.util.js';
 import { invoiceFigures, MONEY_TOLERANCE } from '../utils/invoiceRules.util.js';
 import { isDeepStrictEqual } from 'node:util';
-import { epochToCalendarDay, toEpochMillis, utcCalendarDay, utcNow } from '../utils/utcTime.util.js';
+import { epochToCalendarDay, isCalendarDay, toEpochMillis, utcCalendarDay, utcNow } from '../utils/utcTime.util.js';
 
 /**
  * `key` is a reserved word in MySQL, so the column is backticked — a quoting
@@ -61,6 +61,13 @@ const assertStatusChange = (from: InvoiceStatus, to: InvoiceStatus, received: nu
   }
   if (to === 'cancelled' && received > MONEY_TOLERANCE) {
     throw new Error('Refund or remove the payments before cancelling this invoice');
+  }
+};
+
+/** Days are compared as text, so only one spelling of a day may be stored. */
+const assertDays = (dates: { issue_date?: string; due_date?: string }): void => {
+  for (const day of [dates.issue_date, dates.due_date]) {
+    if (day && !isCalendarDay(day)) throw new Error('Invalid date format; use YYYY-MM-DD');
   }
 };
 
@@ -304,6 +311,7 @@ export class InvoiceService {
     if (!invoiceData || !invoiceData.client_id || !invoiceData.amount) {
       throw new Error('Invalid invoice data - client_id and amount are required');
     }
+    assertDays(invoiceData);
 
     // Validate required fields
     if (typeof invoiceData.amount !== 'number' || invoiceData.amount < 0) {
@@ -476,6 +484,11 @@ export class InvoiceService {
     // If client_id is being updated, check if client exists
     if (invoiceData.client_id && !(await databaseService.exists('clients', 'id', invoiceData.client_id))) {
       throw new Error('Client not found');
+    }
+
+    assertDays(invoiceData);
+    if (invoiceData.status === 'paid' && existingInvoice.status === 'cancelled') {
+      throw new Error('A cancelled invoice cannot be marked paid');
     }
 
     const received = await amountReceived(id);
@@ -723,7 +736,7 @@ export class InvoiceService {
 
     const result = await databaseService.executeQuery(`
       UPDATE invoices
-      SET status = CASE WHEN status IN ('paid', 'overdue') THEN status ELSE 'sent' END, email_status = 'sent', email_sent_at = ?, updated_at = ${databaseService.dialect.now()}
+      SET status = CASE WHEN status IN ('paid', 'overdue', 'cancelled') THEN status ELSE 'sent' END, email_status = 'sent', email_sent_at = ?, updated_at = ${databaseService.dialect.now()}
       WHERE id = ?
     `, [sentAt, id]);
 

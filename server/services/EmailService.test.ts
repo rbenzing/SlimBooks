@@ -338,4 +338,4 @@ describe('EmailNotConfiguredError', () => {
     expect(new EmailNotConfiguredError('x').name).toBe('EmailNotConfiguredError');
   });
 });
-
+

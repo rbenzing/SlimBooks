@@ -14,6 +14,7 @@
 
 import Stripe from 'stripe';
 import { databaseService } from '../core/DatabaseService.js';
+import { auditService } from './AuditService.js';
 import { settingsService, type StripeCredentials } from './SettingsService.js';
 import { paymentService } from './PaymentService.js';
 import { balanceOwed } from './invoiceSettlement.util.js';
@@ -413,6 +414,20 @@ export class StripeService {
           return { received: true, type: event.type, handled: false };
       }
     });
+
+    // After the commit, so a change that was rolled back leaves no record. A
+    // second event for a booked payment writes nothing and has no payment id.
+    const takenBack = event.type === 'charge.refunded' || event.type === 'charge.dispute.funds_withdrawn';
+    const returned = event.type === 'charge.dispute.funds_reinstated';
+    if (outcome.handled && (takenBack || returned || outcome.payment_id !== undefined)) {
+      await auditService.record({
+        action: takenBack ? 'payment.update' : 'payment.create',
+        outcome: 'success',
+        targetType: 'invoice',
+        targetId: outcome.invoice_id ?? null,
+        details: { source: 'stripe', event: event.id, type: event.type }
+      });
+    }
 
     // Outside the transaction: it calls Stripe.
     if (outcome.invoice_id !== undefined) {

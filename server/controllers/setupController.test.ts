@@ -21,6 +21,7 @@ import { setupCode } from '../utils/setupCode.util.js';
 import { createAuthRoutes } from '../routes/authRoutes.js';
 import type { Runtime } from '../runtime/types.js';
 import { errorHandler, notFoundHandler } from '../middleware/index.js';
+import { settingsService } from '../services/SettingsService.js';
 
 interface Fetched {
   status: number;
@@ -134,6 +135,13 @@ describe('POST /api/setup', () => {
 
     const status = await getJson(`${origin}/api/setup/status`);
     expect(status.body).toMatchObject({ data: { needsSetup: false } });
+  });
+
+  // Most sole proprietors file on cash; the company step then shows it selected.
+  it('starts a new install on the cash basis', async () => {
+    await postJson(`${origin}/api/setup`, validPayload);
+
+    expect(await settingsService.getSettingByKey('company.company_settings')).toMatchObject({ accountingMethod: 'cash' });
   });
 
   it('refuses a second submission rather than creating a second admin', async () => {

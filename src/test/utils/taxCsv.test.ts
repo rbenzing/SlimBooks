@@ -6,7 +6,7 @@ import { type TaxTransaction } from '@/types';
 const refund: TaxTransaction = {
   date: '2026-04-05', kind: 'refund', party: '=HYPERLINK("x")', category: '', line: '2', group: null,
   description: '@cmd', reference: '+1', amount: -110, counted: -100, salesTax: -10, status: '',
-  expense_id: null, receipts: 0
+  expense_id: null, receipts: 0, payment_method: '', receipt_files: []
 };
 
 describe('taxTransactionRows', () => {
@@ -26,6 +26,6 @@ describe('exportToCSV', () => {
 
     exportToCSV([{ notes: 'one\ntwo' }], 'x.csv');
 
-    expect(await written!.text()).toBe('notes\n"one\ntwo"');
+    expect(await written!.text()).toBe('\uFEFFnotes\n"one\ntwo"');
   });
 });

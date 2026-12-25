@@ -31,7 +31,8 @@ range in progress always ends today, never in the future.
 ## Dashboard
 
 The dashboard's period selector offers the same eleven presets, and its
-totals honour whichever one you pick.
+totals honour whichever one you pick. Revenue is counted on your accounting
+method, without sales tax and net of refunds, as in the reports.
 
 **Known limitation:** its revenue chart does not. The chart only knows how to
 draw five of the eleven: `last_week`, `last_month`, `last_year`, `this_year`
@@ -48,8 +49,8 @@ The main report. Income minus expenses over the period.
 
 | Basis | Counts income |
 |---|---|
-| **Accrual** (default) | When you invoiced it |
-| **Cash** | When you were paid |
+| **Cash** (new installs) | When you were paid |
+| **Accrual** | When you invoiced it |
 
 The two answer different questions and will disagree whenever an invoice
 crosses a period boundary — which is the point. Accrual tells you what you
@@ -90,9 +91,10 @@ which have amounts outstanding.
 ## Tax year summary
 
 For a sole proprietor or single-member LLC filing Schedule C. Pick a calendar
-year and your accounting method. It shows:
+year, 2023 or later, and your accounting method. It shows:
 
-- gross receipts (line 1) and returns and allowances (line 2), without sales tax;
+- gross receipts (line 1) and returns and allowances (line 2), without sales
+  tax. Open a line to see what is in it;
 - expenses totalled by [Schedule C line](expenses.md), with meals at 50%.
   Open a line to see its expenses and download their receipts;
 - what is not deductible, and what still needs a decision, both outside the
@@ -101,7 +103,8 @@ year and your accounting method. It shows:
 
 **Download CSV** gives one row per income, refund and expense. The `Counted`
 column is what went into the totals, so it adds up to the report; `Amount` is
-the money itself. Rejected expenses are listed with nothing counted.
+the money itself. It also names each expense's receipt files and how each
+payment was received. Rejected expenses are listed with nothing counted.
 
 | Method | Income counts | A refund |
 |---|---|---|

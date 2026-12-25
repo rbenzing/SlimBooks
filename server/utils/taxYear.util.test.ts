@@ -8,7 +8,7 @@ const income = (over: Partial<IncomeEntry> = {}): IncomeEntry => ({
 let nextId = 0;
 const expense = (over: Partial<TaxExpense> = {}): TaxExpense => ({
   id: ++nextId, date: '2026-03-02', amount: 50, category: 'Office Supplies',
-  vendor: 'Staples', status: 'approved', receipt_count: 1, ...over
+  vendor: 'Staples', status: 'approved', receipt_files: ['r.pdf'], ...over
 });
 
 const build = (entries: IncomeEntry[], expenses: TaxExpense[]) =>
@@ -30,7 +30,7 @@ describe('buildTaxYear', () => {
       expense({ category: 'Meals', amount: 40.25 }),
       expense({ category: 'Marketing', amount: 30 }),
       expense({ category: 'Office Supplies', amount: 5 }),
-      expense({ category: 'Office Supplies', amount: 6, receipt_count: 0 })
+      expense({ category: 'Office Supplies', amount: 6, receipt_files: [] })
     ]);
 
     expect(report.lines.map(l => [l.key, l.amount, l.deductible, l.count, l.withoutReceipt])).toEqual([

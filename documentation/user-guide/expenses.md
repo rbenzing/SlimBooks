@@ -32,7 +32,8 @@ Changing the status back is recorded in the audit trail.
 
 Each category belongs to a line of **Schedule C**, the return a US sole
 proprietor files. The form shows the line under the category as you choose it.
-The numbers are from the 2026 form.
+The numbers are from the 2026 form. "Other expenses" was 27a on the 2024 and
+2025 forms, and the report prints the number for the year you pick.
 
 | Category | Schedule C line |
 |---|---|
@@ -57,11 +58,18 @@ The numbers are from the 2026 form.
 | Other | 27b |
 | Entertainment | **Not deductible** |
 | Sales Tax Remitted | **Not deductible**, and left out of profit |
+| Owner's Draw / Personal | **Not deductible**, and left out of profit |
+| Income Tax Payment | **Not deductible**, and left out of profit |
 | Equipment | Your preparer decides: depreciate (line 13) or deduct |
 
 **Paying sales tax to your state:** use **Sales Tax Remitted**. The tax on your
 invoices is never counted as income, so deducting the payment would count it
 twice. Earlier entries filed under Taxes & Licenses should be changed to it.
+
+**Paying yourself or your taxes:** money you take for yourself is **Owner's
+Draw / Personal**, not Wages, and federal or state income tax is **Income Tax
+Payment**, not Taxes & Licenses. Your home's rent and utilities do not go here
+either; ask your preparer about business use of your home (line 30).
 
 This is record-keeping, not tax advice. Confirm the treatment with whoever
 prepares your return.

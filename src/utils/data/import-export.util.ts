@@ -26,7 +26,8 @@ export const exportToCSV = (data: CSVRecord[], filename: string) => {
     )
   ].join('\n');
 
-  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  // Without the mark a spreadsheet reads UTF-8 as the system code page.
+  const blob = new Blob(['\uFEFF', csvContent], { type: 'text/csv;charset=utf-8;' });
   const link = document.createElement('a');
   const url = URL.createObjectURL(blob);
   link.setAttribute('href', url);
@@ -54,7 +55,9 @@ export const taxTransactionRows = (transactions: TaxTransaction[]): CSVRecord[] 
     Counted: t.counted.toFixed(2),
     'Sales tax': t.salesTax.toFixed(2),
     Status: t.status,
-    Receipts: String(t.receipts)
+    Receipts: String(t.receipts),
+    'Receipt files': asText(t.receipt_files.join('; ')),
+    'Payment method': t.payment_method
   }));
 
 const parseCSVLine = (line: string): string[] => {

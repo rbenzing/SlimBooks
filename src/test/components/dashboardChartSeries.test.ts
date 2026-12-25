@@ -1,13 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import { buildMonthlyRevenueSeries } from '@/components/DashboardChart';
 import { getDateRangeForPeriod } from '@/utils/data/period.util';
-import { type Invoice } from '@/types';
+import { type RevenueEntry } from '@/types';
 
 /** Fixed "today" so no test mocks the clock. Sun 15 Feb 2026. */
 const TODAY = new Date(2026, 1, 15, 12, 0, 0);
 
-const invoice = (issue_date: string, total_amount: number): Invoice =>
-  ({ issue_date, total_amount } as Invoice);
+const invoice = (date: string, amount: number): RevenueEntry => ({ date, amount });
 
 /**
  * Defect: the dashboard chart plotted calendar months (January onward) while

@@ -12,7 +12,24 @@ Upgrade instructions live in
 
 ## [Unreleased]
 
+### Added
+
+- Expense categories **Owner's Draw / Personal** and **Income Tax Payment**,
+  neither deducted nor counted against profit, with hints on Wages, Rent and
+  Utilities.
+- The tax year summary opens lines 1 and 2 to show what is in them, and its CSV
+  names receipt files and payment methods.
+- The audit log records payments Stripe books or takes back and invoices raised
+  by recurring billing.
+
 ### Changed
+
+- New installs start on the cash basis. Existing installs keep their setting.
+- Saving changed amounts on a sent or overdue invoice asks first.
+- The dashboard's revenue follows your accounting method, without sales tax and
+  net of refunds, as the reports count it.
+- The tax year summary offers 2023 onward. Earlier forms number lines
+  differently and had another limit on meals.
 
 - A payment can no longer be saved as refunded without a refund date, unless it
   was received, when today is used. This includes CSV imports.
@@ -21,6 +38,11 @@ Upgrade instructions live in
 
 ### Fixed
 
+- The tax year summary printed "other expenses" as line 27b for 2024 and 2025,
+  where the form has 27a.
+- A part-paid invoice counted as wholly unpaid in the profit and loss, invoice
+  and client reports.
+- CSV exports of accented text opened garbled in some spreadsheets.
 - The due date of an invoice with money against it could not be changed,
   including on invoices saved with "No Tax" or "No Shipping".
 - Adding a pending or failed payment to an invoice marked paid with no payment

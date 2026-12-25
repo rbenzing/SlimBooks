@@ -8,15 +8,16 @@ import { authenticatedFetch } from '@/utils/api';
 import { themeClasses, getIconColorClasses, getStatusColor } from '@/utils/themeUtils.util';
 import { StatCard, StatCardGrid } from '@/components/ui/StatCard';
 import { FormattedCurrency } from '@/components/ui/FormattedCurrency';
-import { getInvoiceTotal, invoiceRevenue, isBillableInvoice } from '@/utils/business/invoice.util';
+import { getInvoiceTotal } from '@/utils/business/invoice.util';
 import { useFiscalSettings } from '@/hooks/useFiscalSettings.hook';
-import { getDateRangeForPeriod, filterByDateRange, type DateRangePeriod } from '@/utils/data';
-import { type DateRange, type Invoice, type Expense } from '@/types';
+import { getDateRangeForPeriod, filterByDateRange, toCalendarDay, type DateRangePeriod } from '@/utils/data';
+import { type DateRange, type Invoice, type Expense, type RevenueEntry } from '@/types';
 import { PageLoadError } from '@/components/ui/LoadError.cpt';
 import { isProfitCost } from '@shared/scheduleC.util';
 
 export const DashboardOverview = () => {
-  const { fiscalYearStartMonth } = useFiscalSettings();
+  const { fiscalYearStartMonth, accountingMethod, isLoading: settingsLoading } = useFiscalSettings();
+  const [revenue, setRevenue] = useState<RevenueEntry[]>([]);
   const [selectedPeriod, setSelectedPeriod] = useState<DateRangePeriod>('this_year');
   const [customRange, setCustomRange] = useState<DateRange | undefined>(undefined);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -48,12 +49,32 @@ export const DashboardOverview = () => {
     [loadedData.allExpenses, dateRange]
   );
 
+  // Revenue comes from the server, so it is counted as the reports count it.
+  const startDate = toCalendarDay(dateRange.start);
+  const endDate = toCalendarDay(dateRange.end);
+  useEffect(() => {
+    if (settingsLoading) return;
+    let current = true;
+    const loadRevenue = async () => {
+      try {
+        const response = await authenticatedFetch('/api/reports/generate/revenue', {
+          method: 'POST',
+          body: JSON.stringify({ startDate, endDate, accountingMethod })
+        });
+        if (!response.ok) throw new Error('The server refused a dashboard request');
+        const body = await response.json();
+        if (current) setRevenue(body.data || []);
+      } catch (error) {
+        console.error('Error loading dashboard revenue:', error);
+        if (current) setLoadFailed(true);
+      }
+    };
+    loadRevenue();
+    return () => { current = false; };
+  }, [startDate, endDate, accountingMethod, settingsLoading]);
+
   const stats = useMemo(() => {
-    const billed = filteredInvoices.filter(isBillableInvoice);
-    const totalRevenue = billed.reduce((sum, invoice) => {
-      const amount = invoiceRevenue(invoice);
-      return amount > 0 ? sum + amount : sum;
-    }, 0);
+    const totalRevenue = revenue.reduce((sum, entry) => sum + entry.amount, 0);
 
     // 'pending' is not an InvoiceStatus, so this tile always read 0. It counts
     // invoices that are out with the client and still unpaid.
@@ -65,10 +86,8 @@ export const DashboardOverview = () => {
     const overdueInvoices = filteredInvoices.filter(invoice => invoice.status === 'overdue').length;
     const draftInvoices = filteredInvoices.filter(invoice => invoice.status === 'draft').length;
 
-    const creditsRefunds = Math.abs(billed.reduce((sum, invoice) => {
-      const amount = invoiceRevenue(invoice);
-      return amount < 0 ? sum + amount : sum;
-    }, 0));
+    const creditsRefunds = Math.abs(revenue.reduce(
+      (sum, entry) => entry.amount < 0 ? sum + entry.amount : sum, 0));
 
     const totalExpenses = filteredExpenses.filter(isProfitCost).reduce((sum, expense) => sum + expense.amount, 0);
     const recentInvoices = filteredInvoices.slice(0, 5);
@@ -86,7 +105,7 @@ export const DashboardOverview = () => {
       creditsRefunds,
       recentInvoices
     };
-  }, [filteredInvoices, filteredExpenses, loadedData.totalClients]);
+  }, [filteredInvoices, filteredExpenses, loadedData.totalClients, revenue]);
 
   useEffect(() => {
     const loadDashboardData = async () => {
@@ -244,7 +263,7 @@ export const DashboardOverview = () => {
         {/* Chart and Recent Invoices */}
         <div className={themeClasses.contentGrid}>
           <div className={themeClasses.card}>
-            <DashboardChart invoices={filteredInvoices.filter(isBillableInvoice)} title="Revenue Trend" selectedPeriod={selectedPeriod} dateRange={dateRange} />
+            <DashboardChart revenue={revenue} title="Revenue Trend" selectedPeriod={selectedPeriod} dateRange={dateRange} />
           </div>
 
           <div className={themeClasses.card}>

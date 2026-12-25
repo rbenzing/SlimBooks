@@ -66,6 +66,18 @@ describe('Schedule C treatment of a category', () => {
     expect(undecided).toEqual(['Equipment']);
   });
 
+  // IRS prior-year forms: f1040sc--2023.pdf to f1040sc--2025.pdf.
+  it.each([[2023, '27b'], [2024, '27a'], [2025, '27a'], [2026, '27b']])(
+    'prints other expenses for %i on line %s', (year, line) => {
+      expect(describeTaxTreatment('Other', year)).toContain(`line ${line}, Other expenses`);
+    });
+
+  it('warns where people tend to record what is not deductible', () => {
+    expect(describeTaxTreatment('Wages')).toContain("Owner's Draw");
+    expect(describeTaxTreatment('Rent')).toContain('home');
+    expect(describeTaxTreatment('Utilities')).toContain('home');
+  });
+
   it('says it in words', () => {
     expect(describeTaxTreatment('Travel')).toBe('Schedule C line 24a, Travel.');
     expect(describeTaxTreatment('Meals')).toBe('Schedule C line 24b, Deductible meals. 50% deductible.');

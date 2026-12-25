@@ -327,6 +327,14 @@ export const EditInvoicePage = () => {
   // Actions
   // ─────────────────────────────────────────────────────────
 
+  // Figures go only when they were edited. Rebuilding them from the screen
+  // differs from what is stored (a "No Tax" rate, an invoice without lines),
+  // which an invoice with money against it refuses.
+  const figuresEdited = () => originalSnapshot === null ||
+    (selectedTaxRate?.id ?? null) !== originalSnapshot.taxRateId ||
+    (selectedShippingRate?.id ?? null) !== originalSnapshot.shippingRateId ||
+    !areLineItemsEqual(lineItems, originalSnapshot.lineItems);
+
   const buildPayload = () => {
     if (!selectedClient || !invoice) return null;
 
@@ -343,13 +351,6 @@ export const EditInvoicePage = () => {
     );
     const shippingAmount = selectedShippingRate ? selectedShippingRate.amount : 0;
 
-    // Figures go only when they were edited. Rebuilding them from the screen
-    // differs from what is stored (a "No Tax" rate, an invoice without lines),
-    // which an invoice with money against it refuses.
-    const figuresEdited = originalSnapshot === null ||
-      (selectedTaxRate?.id ?? null) !== originalSnapshot.taxRateId ||
-      (selectedShippingRate?.id ?? null) !== originalSnapshot.shippingRateId ||
-      !areLineItemsEqual(lineItems, originalSnapshot.lineItems);
     const figures = {
       amount: subtotal,
       total_amount: total,
@@ -367,7 +368,7 @@ export const EditInvoicePage = () => {
       client_id: selectedClient.id,
       design_template_id: invoice.design_template_id,
       recurring_template_id: invoice.recurring_template_id,
-      ...(figuresEdited && figures),
+      ...(figuresEdited() && figures),
       status: data.status,
       // The browser's day; the server's may already be tomorrow.
       ...(data.status === 'paid' && { paid_date: toCalendarDay(new Date()) }),
@@ -405,6 +406,11 @@ export const EditInvoicePage = () => {
     try {
       const payload = buildPayload();
       if (!payload) return;
+
+      // The client holds a copy of what was sent.
+      if ((invoice?.status === 'sent' || invoice?.status === 'overdue') && figuresEdited() && !window.confirm(
+        'This invoice has already been sent. Save the changes? Send it again so the client\'s copy matches your books.'
+      )) return;
 
       await saveInvoice(payload);
 

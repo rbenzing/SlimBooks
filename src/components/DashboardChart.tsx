@@ -2,13 +2,11 @@
 import React from 'react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { themeClasses } from '@/utils/themeUtils.util';
-import { parseDisplayDate } from '@/utils/formatting/date.util';
 import { toCalendarDay, type DateRangePeriod } from '@/utils/data';
-import { invoiceRevenue } from '@/utils/business/invoice.util';
-import { type DateRange, type Invoice } from '@/types';
+import { type DateRange, type RevenueEntry } from '@/types';
 
 interface DashboardChartProps {
-  invoices: Invoice[];
+  revenue: RevenueEntry[];
   title?: string;
   selectedPeriod: DateRangePeriod;
   /** The same fiscal-aware range the dashboard's stat cards already total. */
@@ -26,15 +24,14 @@ interface DashboardChartProps {
  * year, so months the stat cards counted had no bar on the chart.
  */
 export const buildMonthlyRevenueSeries = (
-  invoices: Invoice[],
+  revenue: RevenueEntry[],
   range: DateRange
 ): { period: string; revenue: number }[] => {
   const monthlyData: { [key: string]: number } = {};
 
-  invoices.forEach(invoice => {
-    const date = parseDisplayDate(invoice.issue_date);
-    const monthKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
-    monthlyData[monthKey] = (monthlyData[monthKey] || 0) + invoiceRevenue(invoice);
+  revenue.forEach(({ date, amount }) => {
+    const monthKey = date.slice(0, 7);
+    monthlyData[monthKey] = (monthlyData[monthKey] || 0) + amount;
   });
 
   const months: { period: string; revenue: number }[] = [];
@@ -61,7 +58,11 @@ export const buildMonthlyRevenueSeries = (
   return months;
 };
 
-const DashboardChart: React.FC<DashboardChartProps> = ({ invoices, title = "Revenue Trend", selectedPeriod, dateRange }) => {
+const DashboardChart: React.FC<DashboardChartProps> = ({ revenue, title = "Revenue Trend", selectedPeriod, dateRange }) => {
+  const dailyData: { [key: string]: number } = {};
+  revenue.forEach(({ date, amount }) => {
+    dailyData[date] = (dailyData[date] || 0) + amount;
+  });
 
   // Generate chart data based on selected time period
   const generateChartData = () => {
@@ -72,25 +73,16 @@ const DashboardChart: React.FC<DashboardChartProps> = ({ invoices, title = "Reve
         return generateLastMonthData();
       case 'last_year':
       case 'this_year':
-        return buildMonthlyRevenueSeries(invoices, dateRange);
+        return buildMonthlyRevenueSeries(revenue, dateRange);
       case 'this_month':
         return generateMonthToDateData();
       default:
-        return buildMonthlyRevenueSeries(invoices, dateRange);
+        return buildMonthlyRevenueSeries(revenue, dateRange);
     }
   };
 
   // Generate data for last 7 days
   const generateWeeklyData = () => {
-    const dailyData: { [key: string]: number } = {};
-
-    // Use the already filtered invoices passed from parent
-    invoices.forEach(invoice => {
-      const date = parseDisplayDate(invoice.issue_date);
-      const dayKey = toCalendarDay(date);
-      dailyData[dayKey] = (dailyData[dayKey] || 0) + invoiceRevenue(invoice);
-    });
-
     const last7Days = [];
     const currentDate = new Date();
 
@@ -111,15 +103,6 @@ const DashboardChart: React.FC<DashboardChartProps> = ({ invoices, title = "Reve
 
   // Generate data for all days in last month
   const generateLastMonthData = () => {
-    const dailyData: { [key: string]: number } = {};
-
-    // Use the already filtered invoices passed from parent
-    invoices.forEach(invoice => {
-      const date = parseDisplayDate(invoice.issue_date);
-      const dayKey = toCalendarDay(date);
-      dailyData[dayKey] = (dailyData[dayKey] || 0) + invoiceRevenue(invoice);
-    });
-
     const currentDate = new Date();
     const lastMonth = new Date(currentDate.getFullYear(), currentDate.getMonth() - 1, 1);
     const lastMonthEnd = new Date(currentDate.getFullYear(), currentDate.getMonth(), 0);
@@ -142,15 +125,6 @@ const DashboardChart: React.FC<DashboardChartProps> = ({ invoices, title = "Reve
 
   // Generate data for days in current month up to today
   const generateMonthToDateData = () => {
-    const dailyData: { [key: string]: number } = {};
-
-    // Use the already filtered invoices passed from parent
-    invoices.forEach(invoice => {
-      const date = parseDisplayDate(invoice.issue_date);
-      const dayKey = toCalendarDay(date);
-      dailyData[dayKey] = (dailyData[dayKey] || 0) + invoiceRevenue(invoice);
-    });
-
     const currentDate = new Date();
     const currentDay = currentDate.getDate();
     const monthToDateDays = [];

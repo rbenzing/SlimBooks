@@ -14,6 +14,7 @@ import { createDatabaseMock, insertColumnsOf, flattenSql } from './databaseMock.
 import { epochToCalendarDay } from '../utils/utcTime.util.js';
 
 const db = createDatabaseMock();
+vi.mock('../utils/companyDay.util.js', () => ({ companyToday: async () => '2026-07-15' }));
 vi.mock('../core/DatabaseService.js', () => ({ databaseService: db }));
 
 const generateInvoiceNumber = vi.fn(async () => 'INV-0042');
@@ -497,7 +498,8 @@ describe('lookups', () => {
 
     const sql = flattenSql(db.getMany.mock.calls[0][0] as string);
     expect(sql).toMatch(/status IN \('sent', 'overdue'\)/);
-    expect(sql).toMatch(/due_date < date\('now'\)/);
+    expect(sql).toContain('due_date < ?');
+    expect(db.getMany.mock.calls[0][1]).toEqual(['2026-07-15']);
   });
 
   it('pages invoices for one client', async () => {

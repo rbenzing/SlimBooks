@@ -114,11 +114,13 @@ export const createApp = async (runtime: Runtime) => {
 };
 
 /**
- * Start the server
+ * Node ends a request after five minutes, which cuts off a large database
+ * restore on an ordinary uplink. Headers still have to arrive within a minute.
  */
-export const startServer = async (runtime: Runtime) => {
-  const app = await createApp(runtime);
+const UPLOAD_TIMEOUT_MS = 30 * 60 * 1000;
 
+/** The HTTP or HTTPS server for this runtime, not yet listening. */
+export const createListener = (runtime: Runtime, app: express.Express) => {
   const server = runtime.listener.tls === 'self'
     ? createHttpsServer(
         {
@@ -128,6 +130,18 @@ export const startServer = async (runtime: Runtime) => {
         app
       )
     : createHttpServer(app);
+
+  server.requestTimeout = UPLOAD_TIMEOUT_MS;
+  return server;
+};
+
+/**
+ * Start the server
+ */
+export const startServer = async (runtime: Runtime) => {
+  const app = await createApp(runtime);
+
+  const server = createListener(runtime, app);
 
   await new Promise<void>((resolve) => {
     if (runtime.listener.host === null) {

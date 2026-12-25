@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { toast } from 'sonner';
+import { TOAST_SETTINGS_SAVED } from '@/utils/toastSettings.util';
 import { getToken as getAuthToken } from '@/utils/api';
 import { debug } from '@/utils/logger.util';
 import type { SmtpSecurity } from '@/types';
@@ -587,7 +588,7 @@ export function useEmailSettings() {
 }
 
 // Default notification settings
-const defaultNotificationSettings = {
+export const defaultNotificationSettings = {
   showToastNotifications: true,
   showSuccessToasts: true,
   showErrorToasts: true,
@@ -631,6 +632,7 @@ export function useNotificationSettings() {
       category: 'general'
     }),
     onSaveSuccess: () => {
+      window.dispatchEvent(new Event(TOAST_SETTINGS_SAVED));
       toast.success('Notification settings saved successfully');
     },
     onSaveError: (error) => {

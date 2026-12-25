@@ -15,12 +15,14 @@ import { fileURLToPath } from 'node:url';
 import { startServer } from './app.js';
 import { assertNoLegacyData, resolveRuntime } from './runtime/index.js';
 import { isChromiumAvailable } from './runtime/pdf.js';
+import { readToggle } from './runtime/env.js';
 
 const moduleDir = dirname(fileURLToPath(import.meta.url));
 
 async function main(): Promise<void> {
   try {
-    const pdfAvailable = await isChromiumAvailable();
+    // Probing starts a browser, which nobody who turned PDF off should pay for.
+    const pdfAvailable = readToggle(process.env, 'FEATURE_PDF') !== 'off' && await isChromiumAvailable();
     const runtime = resolveRuntime(process.env, moduleDir, { pdf: pdfAvailable });
 
     assertNoLegacyData(runtime.paths, undefined, runtime.database.driver);

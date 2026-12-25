@@ -50,9 +50,13 @@ a per-report choice, and the profit & loss report reads it directly — see
 
 ## General
 
-Currency, number formatting, date format and language.
+Currency, number formatting, date format, language and time zone.
 
-**These are honoured everywhere.** Every screen, every report and every invoice
+**Time Zone** decides which day the server writes on a payment or refund that
+arrives without one, such as a card payment, and when invoices fall due, recur
+and are numbered. With none saved, the server's own zone is used.
+
+**The formats are honoured everywhere.** Every screen, every report and every invoice
 formats amounts and dates the way you set them here — there is no screen with
 its own idea of what a date looks like.
 
@@ -78,8 +82,10 @@ Encryption is `tls` (STARTTLS, usually port 587), `ssl` (on connect, usually
 
 ## Notifications
 
-How in-app notifications behave, including where they appear on screen — any of
-the six corners and edge centres.
+The popups that report what happened: whether they appear, which kinds
+(success, error, warning, info), for how long, and where on screen — any of the
+six corners and edge centres. They apply to everyone on this install. Switching
+errors off hides the reason something failed.
 
 ## Appearance
 

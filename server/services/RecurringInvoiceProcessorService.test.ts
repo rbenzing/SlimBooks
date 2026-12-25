@@ -11,6 +11,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { createDatabaseMock, insertColumnsOf, flattenSql } from './databaseMock.test-helper.js';
 
 const db = createDatabaseMock();
+vi.mock('../utils/companyDay.util.js', () => ({ companyToday: async () => '2026-07-15' }));
 vi.mock('../core/DatabaseService.js', () => ({ databaseService: db }));
 
 const generateInvoiceNumber = vi.fn(async () => 'INV-202607-0042');

@@ -28,6 +28,9 @@ Upgrade instructions live in
   overridden by the compose file.
 - Bulk deletes and edits of expenses made before this release kept no earlier
   values in the audit trail.
+- Check **Settings > General > Time Zone**. It was saved but never used, and now
+  decides the day the server writes on money. A saved `America/New_York` may be
+  only the old default.
 - A new install asks for the setup code printed in the server log before it
   creates the administrator. Scripts that call `POST /api/setup` must send it as
   `setupCode`.
@@ -76,6 +79,16 @@ Upgrade instructions live in
 - A Stripe payment link charges the balance owed, and is retired when money
   received against the invoice changes.
 - A recurring invoice caught up late is issued on the date of its period.
+- The server takes "today" from the Time Zone setting, or its own zone when none
+  is saved, for payments and refunds sent without a date, overdue invoices,
+  recurring invoices and invoice numbers.
+- **Settings > Notifications** now controls the popups. Before, it changed
+  nothing.
+- PDF counts as available only if Chromium starts. With `FEATURE_PDF=on`, a
+  browser that cannot start stops the boot.
+- A database restore takes files up to 1 GB (was 100 MB) and says why it refused
+  one. Only the three newest copies of replaced databases are kept; **older ones
+  are deleted at the next restore**.
 - Editing an invoice keeps the tax and shipping it was issued with.
 - A sent invoice is marked overdue the day after it is due.
 

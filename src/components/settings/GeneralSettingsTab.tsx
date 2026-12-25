@@ -57,7 +57,7 @@ export const GeneralSettingsTab = ({ ref }: GeneralSettingsTabProps) => {
     showPageNumbers: true,
     maxPageNumbers: 5
   });
-  const [timeZone, setTimeZone] = useState('America/New_York');
+  const [timeZone, setTimeZone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
   const [isLoaded, setIsLoaded] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
 
@@ -263,21 +263,20 @@ export const GeneralSettingsTab = ({ ref }: GeneralSettingsTabProps) => {
 
         {/* Time Zone Settings */}
         <div>
-          <label className="block text-sm font-medium text-muted-foreground mb-2">Time Zone</label>
+          <label htmlFor="time-zone" className="block text-sm font-medium text-muted-foreground mb-2">Time Zone</label>
           <select
+            id="time-zone"
             className={`w-full ${themeClasses.select}`}
             value={timeZone}
             onChange={(e) => setTimeZone(e.target.value)}
           >
-            <option value="America/New_York">America/New_York (EST/EDT)</option>
-            <option value="America/Los_Angeles">America/Los_Angeles (PST/PDT)</option>
-            <option value="America/Chicago">America/Chicago (CST/CDT)</option>
-            <option value="America/Denver">America/Denver (MST/MDT)</option>
-            <option value="Europe/London">Europe/London (GMT/BST)</option>
-            <option value="Europe/Paris">Europe/Paris (CET/CEST)</option>
-            <option value="Asia/Tokyo">Asia/Tokyo (JST)</option>
-            <option value="Australia/Sydney">Australia/Sydney (AEST/AEDT)</option>
+            {[...new Set([timeZone, 'UTC', ...Intl.supportedValuesOf('timeZone')])].map(zone => (
+              <option key={zone} value={zone}>{zone}</option>
+            ))}
           </select>
+          <p className="text-xs text-muted-foreground mt-1">
+            Decides the day written on payments that arrive without one, and when invoices fall due.
+          </p>
         </div>
 
         {/* Date Format Settings */}

@@ -3,9 +3,10 @@
 
 import { databaseService } from '../core/DatabaseService.js';
 import { type Payment, type ServiceOptions, type PaymentStatus, type PaymentMethod } from '../types/index.js';
-import { isCalendarDay, utcCalendarDay, utcNow } from '../utils/utcTime.util.js';
+import { isCalendarDay, utcNow } from '../utils/utcTime.util.js';
 import { assertPayable, settleInvoice } from './invoiceSettlement.util.js';
 import { toCents } from '../utils/taxYear.util.js';
+import { companyToday } from '../utils/companyDay.util.js';
 import { MONEY_TOLERANCE } from '../utils/invoiceRules.util.js';
 import { assertOpen, paymentFigures, unrecordedFigures } from './closedBooks.util.js';
 import { stripeService } from './StripeService.js';
@@ -323,7 +324,7 @@ export class PaymentService {
     if (status === 'refunded') {
       // Money that was in the books goes out today unless told otherwise.
       const refundedDate = paymentData.refunded_date
-        ?? (existingPayment.status === 'received' ? utcCalendarDay(new Date()) : undefined);
+        ?? (existingPayment.status === 'received' ? await companyToday() : undefined);
       if (refundedDate) updateData.refunded_date = refundedDate;
     } else if (existingPayment.status === 'refunded') {
       updateData.refunded_date = null;

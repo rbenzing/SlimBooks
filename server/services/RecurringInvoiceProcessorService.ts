@@ -4,6 +4,7 @@
 import { databaseService } from '../core/DatabaseService.js';
 import { recurringInvoiceTemplateService } from './RecurringInvoiceTemplateService.js';
 import { invoiceNumberService } from './InvoiceNumberService.js';
+import { companyToday } from '../utils/companyDay.util.js';
 import { utcCalendarDay } from '../utils/utcTime.util.js';
 import { toCents } from '../utils/taxYear.util.js';
 
@@ -320,7 +321,7 @@ export class RecurringInvoiceProcessorService {
     templatesOverdue: number;
     nextProcessingDate?: string | undefined;
   }> {
-    const today = utcCalendarDay(new Date());
+    const today = await companyToday();
 
     const activeTemplates = await databaseService.getOne<{ count: number }>(
       'SELECT COUNT(*) as count FROM recurring_invoice_templates WHERE is_active = 1'

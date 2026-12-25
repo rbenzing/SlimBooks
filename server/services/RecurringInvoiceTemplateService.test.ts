@@ -16,6 +16,7 @@ import { sqliteDialect } from '../database/dialects/sqlite.dialect.js';
 import { createDatabaseMock, insertColumnsOf, flattenSql } from './databaseMock.test-helper.js';
 
 const db = createDatabaseMock();
+vi.mock('../utils/companyDay.util.js', () => ({ companyToday: async () => '2026-07-15' }));
 vi.mock('../core/DatabaseService.js', () => ({ databaseService: db }));
 
 const { recurringInvoiceTemplateService: service } = await import('./RecurringInvoiceTemplateService.js');
@@ -267,7 +268,8 @@ describe('scheduling', () => {
     const sql = flattenSql(db.getMany.mock.calls[0][0] as string);
     expect(sql).toMatch(/FROM recurring_invoice_templates/);
     expect(sql).toMatch(/is_active = 1/);
-    expect(sql).toContain(`next_invoice_date <= ${sqliteDialect.today()}`);
+    expect(sql).toContain('next_invoice_date <= ?');
+    expect(db.getMany.mock.calls[0][1]).toEqual(['2026-07-15']);
   });
 
   it('toggles activity with a 0/1 flag', async () => {

@@ -3,6 +3,7 @@
 
 import { databaseService } from '../core/DatabaseService.js';
 import type { SQLParams } from '../types/database.types.js';
+import { companyToday } from '../utils/companyDay.util.js';
 import { utcCalendarDay } from '../utils/utcTime.util.js';
 
 /**
@@ -88,8 +89,9 @@ export class RecurringInvoiceTemplateService {
       `SELECT rt.* FROM recurring_invoice_templates rt
        JOIN clients c ON rt.client_id = c.id
        WHERE rt.is_active = 1 AND c.deleted_at IS NULL
-         AND rt.next_invoice_date <= ${databaseService.dialect.today()}
-       ORDER BY rt.next_invoice_date ASC`
+         AND rt.next_invoice_date <= ?
+       ORDER BY rt.next_invoice_date ASC`,
+      [await companyToday()]
     );
   }
 

@@ -403,7 +403,13 @@ class SQLiteService {
 
       if (!response.ok) {
         const errorText = await response.text();
-        throw new Error(`Import failed: ${errorText}`);
+        let reason: unknown;
+        try {
+          reason = (JSON.parse(errorText) as { error?: unknown }).error;
+        } catch {
+          // A proxy answers with a page or plain text, not our JSON.
+        }
+        throw new Error(typeof reason === 'string' ? reason : `Import failed: ${errorText}`);
       }
 
       // Reinitialize after import

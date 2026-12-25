@@ -325,6 +325,16 @@ describe('importFromFile', () => {
     expect(sqliteService.isReady()).toBe(true);
   });
 
+  it('reports the server reason alone, not the raw response', async () => {
+    fetchMock.mockResolvedValue({
+      ok: false, status: 400, statusText: 'Bad Request',
+      text: async () => JSON.stringify({ success: false, error: 'The database file is damaged.' })
+    } as unknown as Response);
+
+    await expect(sqliteService.importFromFile(aFile()))
+      .rejects.toThrow(/^The database file is damaged\.$/);
+  });
+
   it('surfaces the server explanation when the import is rejected', async () => {
     fetchMock.mockResolvedValue({
       ok: false, status: 400, statusText: 'Bad Request', text: async () => 'not a database file'

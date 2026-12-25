@@ -295,7 +295,7 @@ that admits a gap.
 
 - **`server/config/index.ts` still reads `UPLOAD_PATH`, `MAX_FILE_SIZE` and
   `DB_BACKUP_PATH`, and nothing uses the values.** Upload limits are fixed: 5 MB
-  for a logo, 100 MB for a database import.
+  for a logo, 1 GB for a database import. A proxy in front may allow less.
 - **`server/config/index.ts` still defines an `enableDebugEndpoints` flag from
   `ENABLE_DEBUG_ENDPOINTS`**, but that variable is rejected at boot, so the
   flag can only ever be false. `FEATURE_DEBUG` is the live control.

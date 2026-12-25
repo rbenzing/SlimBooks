@@ -7,7 +7,7 @@ import { useAuth, ProtectedRoute } from './contexts/AuthContext';
 import { useSetupStatus } from './hooks/useSetupStatus.hook';
 import { useFormattingSettings } from './hooks/useFormattingSettings.hook';
 import { ResponsiveLayout } from './components/ResponsiveLayout';
-import { Toaster } from './components/ui/sonner';
+import { AppToaster } from './components/AppToaster.cpt';
 import { useConnectionMonitor } from './hooks/useConnectionMonitor';
 import { ConnectionLostDialog } from './components/ConnectionLostDialog';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -246,7 +246,7 @@ const AppContent = () => {
           <Route path="*" element={<NotFound />} />
         </Routes>
         </Suspense>
-        <Toaster />
+        <AppToaster signedIn={isAuthenticated} />
 
         {/* Connection Lost Dialog - only show when authenticated and disconnected */}
         <ConnectionLostDialog

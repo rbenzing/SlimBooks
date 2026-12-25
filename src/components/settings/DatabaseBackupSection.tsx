@@ -161,7 +161,9 @@ export const DatabaseBackupSection = () => {
       }, 1000);
     } catch (error) {
       console.error('Import failed:', error);
-      toast.error('Failed to import database. Please check the file format and try again.');
+      toast.error(`Failed to import database: ${error instanceof Error ? error.message : 'unknown error'}`);
+      // Cleared so that choosing the same file again tries again.
+      event.target.value = '';
     } finally {
       setIsImporting(false);
     }

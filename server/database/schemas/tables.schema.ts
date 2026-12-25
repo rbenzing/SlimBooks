@@ -641,6 +641,20 @@ export const createTables = async (db: IDatabase): Promise<void> => {
 };
 
 /**
+ * Columns this build declares that the database does not have. Empty for any
+ * database that setup and the migrations could bring up to date.
+ */
+export const missingColumns = async (db: IDatabase): Promise<string[]> => {
+  const missing: string[] = [];
+  for (const schema of tableSchemas) {
+    const present = new Set(await db.dialect.columnsOf(db, schema.name));
+    missing.push(...schema.columns.filter(column => !present.has(column.name))
+      .map(column => `${schema.name}.${column.name}`));
+  }
+  return missing;
+};
+
+/**
  * Drop all tables (useful for testing / clean rebuild)
  * Reverse order respects the dependency graph so the city can be safely demolished.
  */

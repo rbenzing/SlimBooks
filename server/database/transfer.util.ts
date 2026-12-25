@@ -15,6 +15,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { IDatabase, SQLParameter } from '../types/database.types.js';
 import { tableSchemas } from './schemas/tables.schema.js';
+import { repairImportedBooks } from './migrations/index.js';
 
 /**
  * Format version, so a future change can refuse an incompatible file.
@@ -211,6 +212,15 @@ const BUSINESS_TABLES: readonly string[] = [
 ];
 
 /**
+ * Whether 3.x wrote this dump. Its users have no column that 4.0 added, and
+ * books in use always have a user.
+ */
+const isBefore4 = (dump: TransferDump): boolean => {
+  const user = dump.tables.find(table => table.name === 'users')?.rows[0];
+  return !!user && !('sessions_revoked_at' in user);
+};
+
+/**
  * Load a dump into a database whose schema exists and which holds no books.
  *
  * The carried tables are cleared first, so the result is exactly the dump
@@ -288,6 +298,8 @@ export const importDatabase = async (
           written++;
         }
       }
+
+      if (isBefore4(dump)) await repairImportedBooks(db);
     } finally {
       await db.executeQuery(db.dialect.restoreForeignKeys);
     }

@@ -303,8 +303,8 @@ export const validationSets = {
       .withMessage(`Description must be less than ${validationConfig.maxFieldLengths.description} characters`),
     body('invoiceData.status')
       .optional()
-      .isIn(['draft', 'sent', 'paid', 'overdue', 'cancelled', 'refunded'])
-      .withMessage('Status must be one of: draft, sent, paid, overdue, cancelled, refunded')
+      .isIn(['draft', 'sent', 'paid', 'overdue', 'cancelled'])
+      .withMessage('Status must be one of: draft, sent, paid, overdue, cancelled')
   ] as ValidationChain[],
   
   updateInvoice: [
@@ -316,7 +316,7 @@ export const validationSets = {
     body('invoiceData.due_date').optional().isISO8601({ strict: true }),
     body('invoiceData.issue_date').optional().isISO8601({ strict: true }),
     body('invoiceData.description').optional().trim().isLength({ max: validationConfig.maxFieldLengths.description }),
-    body('invoiceData.status').optional().isIn(['draft', 'sent', 'paid', 'overdue', 'cancelled', 'refunded'])
+    body('invoiceData.status').optional().isIn(['draft', 'sent', 'paid', 'overdue', 'cancelled'])
   ] as ValidationChain[],
   
   // Expense validation sets

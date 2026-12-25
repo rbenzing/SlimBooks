@@ -71,6 +71,14 @@ export const saleFigures = (invoice: {
 };
 
 /**
+ * No money on record against the invoice. A pending or failed payment is not
+ * money, so it leaves the invoice's own income standing.
+ */
+export const noMoneyRecorded = (invoices: string): string =>
+  `NOT EXISTS (SELECT 1 FROM payments p WHERE p.invoice_id = ${invoices}.id AND p.deleted_at IS NULL
+   AND p.status IN ('received', 'refunded'))`;
+
+/**
  * The income a paid invoice shows with no payment behind it, as older books can.
  * Recording any payment replaces it, so it is what stands to be lost.
  */
@@ -79,7 +87,7 @@ export const unrecordedFigures = async (invoiceId: number | null | undefined): P
   const invoice = await databaseService.getOne<{ amount: number; total_amount: number; day: string | null }>(
     `SELECT amount, total_amount, COALESCE(paid_date, issue_date) as day FROM invoices
      WHERE id = ? AND status = 'paid'
-     AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.invoice_id = invoices.id AND p.deleted_at IS NULL)`,
+     AND ${noMoneyRecorded('invoices')}`,
     [invoiceId]
   );
   return invoice?.day

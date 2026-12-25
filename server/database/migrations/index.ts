@@ -307,6 +307,16 @@ export const applyDataRepairsAndMarkMigrationsApplied = async (
 };
 
 /**
+ * The repairs an upgrade makes to rows, for books loaded into a schema that is
+ * already current and so records every migration as done. Each is idempotent.
+ */
+export const repairImportedBooks = async (db: IDatabase): Promise<void> => {
+  for (const id of ['016', '018', '020', '022']) {
+    await migrations.find(migration => migration.id === id)!.up(db);
+  }
+};
+
+/**
  * Get migration status
  */
 export const getMigrationStatus = async (db: IDatabase): Promise<Array<{id: string, name: string, applied: boolean}>> => {

@@ -66,8 +66,10 @@ Remitted**, and mark owner transfers and loans recorded as payments **Not a
 sale**.
 
 **Moving to MySQL, or keeping a JSON backup:** upgrade first and export from
-4.0.0. A dump written by 3.x imports without the upgrade's data repairs, such as
-marking fully paid invoices paid.
+4.0.0. A dump written by 3.x imports into 4.0.0 without the upgrade's data
+repairs, such as marking fully paid invoices paid; 4.1.0 makes them. They also
+decode text that looks escaped, so an `&amp;` typed on purpose in 3.2.0 becomes
+`&`.
 
 **Check `NODE_ENV`.** Older copies of `.env.example` set `development`, which
 seeds sample data and shows stack traces. Set `production`.

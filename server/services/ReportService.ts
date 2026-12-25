@@ -4,6 +4,7 @@
 import { databaseService } from '../core/DatabaseService.js';
 import { buildPeriodBuckets, periodKeyFor } from '../utils/reportPeriods.util.js';
 import { BILLABLE_STATUSES, isBillable, revenueOf } from '../utils/invoiceRules.util.js';
+import { noMoneyRecorded } from './closedBooks.util.js';
 import { utcDayEnd, utcDayStart, utcNow } from '../utils/utcTime.util.js';
 import { buildTaxYear, toCents, type IncomeEntry, type TaxExpense } from '../utils/taxYear.util.js';
 import { isProfitCost } from '../shared/scheduleC.util.js';
@@ -120,7 +121,7 @@ const cashEntries = async (startDate: string, endDate: string): Promise<IncomeEn
       LEFT JOIN clients c ON i.client_id = c.id
       WHERE i.status = 'paid' AND i.deleted_at IS NULL
       AND COALESCE(i.paid_date, i.issue_date) >= ? AND COALESCE(i.paid_date, i.issue_date) <= ?
-      AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.invoice_id = i.id AND p.deleted_at IS NULL)
+      AND ${noMoneyRecorded('i')}
     `, [startDate, endDate])
   ]);
 

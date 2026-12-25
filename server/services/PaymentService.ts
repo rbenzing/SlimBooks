@@ -16,6 +16,11 @@ const PAYMENT_METHODS: readonly PaymentMethod[] = [
   'cash', 'check', 'bank_transfer', 'credit_card', 'paypal', 'stripe', 'other'
 ];
 
+const REFUND_DATE_REQUIRED = 'A refunded payment needs a refund date';
+
+/** Money that arrived, whether or not it was later returned. */
+const isMoney = (status: string): boolean => status === 'received' || status === 'refunded';
+
 /** An import or an API call must not store a value no screen or report reads. */
 const assertKnown = (status: PaymentStatus | undefined, method: PaymentMethod | undefined): void => {
   if (status && !PAYMENT_STATUSES.includes(status)) {
@@ -161,6 +166,7 @@ export class PaymentService {
     assertKnown(paymentData.status, paymentData.method);
 
     const refundedDate = paymentData.status === 'refunded' ? paymentData.refunded_date ?? null : null;
+    if (paymentData.status === 'refunded' && !refundedDate) throw new Error(REFUND_DATE_REQUIRED);
     this.assertRefundDate(refundedDate, paymentData.date);
 
     // Validate invoice exists if invoice_id provided
@@ -177,7 +183,7 @@ export class PaymentService {
     }
 
     await assertOpen(
-      await unrecordedFigures(paymentData.invoice_id),
+      isMoney(paymentData.status ?? 'received') ? await unrecordedFigures(paymentData.invoice_id) : [],
       paymentFigures({ ...paymentData, amount, refunded_date: refundedDate, not_income: notIncome })
     );
 
@@ -326,6 +332,8 @@ export class PaymentService {
       const refundedDate = paymentData.refunded_date
         ?? (existingPayment.status === 'received' ? await companyToday() : undefined);
       if (refundedDate) updateData.refunded_date = refundedDate;
+      // A refund from before this rule may still be edited without one.
+      else if (existingPayment.status !== 'refunded') throw new Error(REFUND_DATE_REQUIRED);
     } else if (existingPayment.status === 'refunded') {
       updateData.refunded_date = null;
     }
@@ -351,9 +359,10 @@ export class PaymentService {
 
     return this.settling(async () => {
       if (invoiceId && addsMoney && !alreadyTaken) await assertPayable(invoiceId, countedAfter, id);
-      const moved = invoiceId === existingPayment.invoice_id ? [] : await unrecordedFigures(invoiceId);
+      // Empty when this payment already counts against that invoice.
+      const replaced = isMoney(status) ? await unrecordedFigures(invoiceId) : [];
       await assertOpen(
-        [...paymentFigures(existingPayment), ...moved],
+        [...paymentFigures(existingPayment), ...replaced],
         paymentFigures({ ...existingPayment, ...updateData })
       );
       const success = await databaseService.updateRecord('payments', id, updateData);

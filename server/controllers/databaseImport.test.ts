@@ -103,6 +103,22 @@ describe('database import', () => {
     expect(readdirSync(dir).filter(name => name.includes('.backup-'))).toEqual([]);
   });
 
+  it('refuses a database that opens but lacks a column, and keeps the old books', async () => {
+    const path = join(dir, 'short.db');
+    await activeDatabase().executeQuery('PRAGMA wal_checkpoint(FULL)');
+    copyFileSync(dbFile, path);
+    const short = new Database(path);
+    short.exec('ALTER TABLE invoices DROP COLUMN payment_terms');
+    short.close();
+
+    const result = await upload(path);
+
+    expect(result.status).toBeGreaterThanOrEqual(400);
+    expect(result.error).toContain('invoices.payment_terms');
+    expect(await clientNames()).toEqual(['Keep me']);
+    expect((await activeDatabase().dialect.columnsOf(activeDatabase(), 'invoices'))).toContain('payment_terms');
+  });
+
   it('imports a SlimBooks backup', async () => {
     const path = join(dir, 'good.db');
     await activeDatabase().executeQuery('PRAGMA wal_checkpoint(FULL)');

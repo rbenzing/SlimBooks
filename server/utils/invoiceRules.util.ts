@@ -1,6 +1,8 @@
 import type { InvoiceStatus } from '../types/index.js';
 import { toCents } from './taxYear.util.js';
 
+export const INVOICE_STATUSES: readonly InvoiceStatus[] = ['draft', 'sent', 'paid', 'overdue', 'cancelled'];
+
 /** Statuses that make an invoice a sale. A draft or a cancellation is not one. */
 export const BILLABLE_STATUSES: readonly InvoiceStatus[] = ['sent', 'paid', 'overdue'];
 

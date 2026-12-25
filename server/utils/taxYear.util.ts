@@ -1,7 +1,7 @@
 // The year's books arranged the way a sole proprietor's Schedule C asks for them.
 // Database-free: ReportService reads the rows, this does the arithmetic.
 
-import { SCHEDULE_C_LINES, taxTreatmentOf } from '../shared/scheduleC.util.js';
+import { printedLine, SCHEDULE_C_LINES, taxTreatmentOf, type ScheduleCLine } from '../shared/scheduleC.util.js';
 import type { TaxGroup, TaxTransaction, TaxYearReportData } from '../types/api.types.js';
 
 export interface IncomeEntry {
@@ -13,6 +13,7 @@ export interface IncomeEntry {
   client_name?: string | null | undefined;
   invoice_number?: string | null | undefined;
   reference?: string | null;
+  method?: string | null;
 }
 
 export interface TaxExpense {
@@ -23,7 +24,7 @@ export interface TaxExpense {
   vendor?: string | null;
   description?: string | null;
   status?: string | null;
-  receipt_count: number;
+  receipt_files: string[];
 }
 
 export const toCents = (amount: number): number => Math.round(amount * 100) / 100;
@@ -50,12 +51,15 @@ const fromIncome = (entry: IncomeEntry): TaxTransaction => {
     salesTax: toCents(amount - counted),
     status: '',
     expense_id: null,
-    receipts: 0
+    receipts: 0,
+    payment_method: entry.method ?? '',
+    receipt_files: []
   };
 };
 
-const fromExpense = (expense: TaxExpense): TaxTransaction => {
-  const { line, deductibleShare } = taxTreatmentOf(expense.category ?? undefined);
+const fromExpense = (expense: TaxExpense, year: number): TaxTransaction => {
+  const { line: onForm, deductibleShare } = taxTreatmentOf(expense.category ?? undefined);
+  const line = onForm && printedLine(onForm, year);
   const amount = toCents(Number(expense.amount) || 0);
   const status = expense.status || 'pending';
   const group = status === 'rejected' ? null : line ?? (deductibleShare === 0 ? 'not-deductible' : 'undecided');
@@ -74,7 +78,9 @@ const fromExpense = (expense: TaxExpense): TaxTransaction => {
     salesTax: 0,
     status,
     expense_id: expense.id,
-    receipts: Number(expense.receipt_count) || 0
+    receipts: expense.receipt_files.length,
+    payment_method: '',
+    receipt_files: expense.receipt_files
   };
 };
 
@@ -102,7 +108,7 @@ export const buildTaxYear = (
   expenses: TaxExpense[]
 ): TaxYearReportData => {
   const incomeRows = entries.map(fromIncome);
-  const expenseRows = expenses.map(fromExpense);
+  const expenseRows = expenses.map(expense => fromExpense(expense, year));
 
   const grossReceipts = sum(incomeRows.filter(row => row.kind === 'income'), row => row.counted);
   const returns = sum(incomeRows.filter(row => row.kind === 'refund'), row => -row.counted);
@@ -111,7 +117,10 @@ export const buildTaxYear = (
   // Form order: 8, 9 ... 16c, 17 ... 27b.
   const lines = Object.entries(SCHEDULE_C_LINES)
     .sort(([a], [b]) => a.localeCompare(b, 'en', { numeric: true }))
-    .map(([line, label]) => groupOf(line, line, label, expenseRows))
+    .map(([key, label]) => {
+      const line = printedLine(key as ScheduleCLine, year);
+      return groupOf(line, line, label, expenseRows);
+    })
     .filter(group => group.count > 0);
   const totalDeductible = sum(lines, group => group.deductible);
 

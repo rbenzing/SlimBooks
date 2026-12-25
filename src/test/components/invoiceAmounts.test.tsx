@@ -100,14 +100,23 @@ describe('InvoicesTab', () => {
 });
 
 describe('DashboardOverview', () => {
-  it('counts revenue without sales tax and lists recent invoices at the total owed', async () => {
+  it('shows the revenue the server counts and lists recent invoices at the total owed', async () => {
+    authenticatedFetch.mockImplementation(async (url: string) => ({
+      ok: true,
+      json: async () => ({
+        success: true,
+        data: url === '/api/reports/generate/revenue'
+          ? [{ date: '2026-06-01', amount: 305 }]
+          : { invoices: [invoice], pagination: {} }
+      })
+    }));
     render(
       <MemoryRouter>
         <DashboardOverview />
       </MemoryRouter>
     );
 
-    // 335 less 30 sales tax; the invoice itself is still worth 335.
+    // 305 is the sale without its sales tax; the invoice itself is still worth 335.
     expect((await screen.findAllByText('$305.00')).length).toBeGreaterThan(0);
     expect(screen.getByText('$335.00')).toBeInTheDocument();
     expect(screen.queryByText('$300.00')).not.toBeInTheDocument();

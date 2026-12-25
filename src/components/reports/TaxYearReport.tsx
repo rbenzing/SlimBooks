@@ -7,6 +7,7 @@ import { FormattedCurrency } from '@/components/ui/FormattedCurrency';
 import { ReceiptList } from '@/components/expenses/ReceiptList';
 import { useFiscalSettings } from '@/hooks/useFiscalSettings.hook';
 import { formatDateSync } from '@/utils/formatting';
+import { FIRST_TAX_YEAR } from '@shared/scheduleC.util';
 import { exportToCSV, taxTransactionRows } from '@/utils/data/import-export.util';
 import type { AccountingMethod, BaseReportProps, TaxGroup, TaxTransaction, TaxYearReportData } from '@/types';
 
@@ -36,6 +37,24 @@ const METHOD_NOTES: Record<AccountingMethod, string[]> = {
 /** Filing runs to April, when the year wanted is the one that just ended. */
 const filingYear = (today: Date): number =>
   today.getMonth() < 4 ? today.getFullYear() - 1 : today.getFullYear();
+
+const INCOME_LINES = [
+  { line: '1', label: 'Gross receipts', total: 'grossReceipts' },
+  { line: '2', label: 'Returns and allowances', total: 'returns' }
+] as const;
+
+const Income: React.FC<{ rows: TaxTransaction[] }> = ({ rows }) => (
+  <ul className="divide-y divide-border">
+    {rows.map((row, index) => (
+      <li key={index} className="py-2 flex flex-wrap items-baseline gap-x-4 text-sm">
+        <span className={themeClasses.mutedText}>{formatDateSync(row.date)}</span>
+        <span className={`font-medium ${themeClasses.bodyText}`}>{row.party || 'No client'}</span>
+        <span className={`flex-1 ${themeClasses.mutedText}`}>{row.reference}</span>
+        <span className={themeClasses.bodyText}><FormattedCurrency amount={Math.abs(row.counted)} /></span>
+      </li>
+    ))}
+  </ul>
+);
 
 const Expenses: React.FC<{ group: TaxGroup; rows: TaxTransaction[] }> = ({ group, rows }) => (
   <div className="space-y-3">
@@ -142,7 +161,7 @@ export const TaxYearReport: React.FC<BaseReportProps> = ({ onBack }) => {
               </label>
               <select id="tax-year" className={`w-full ${themeClasses.select}`} value={year}
                 onChange={(e) => setYear(Number(e.target.value))}>
-                {Array.from({ length: 7 }, (_, back) => thisYear - back).map(option => (
+                {Array.from({ length: thisYear - FIRST_TAX_YEAR + 1 }, (_, back) => thisYear - back).map(option => (
                   <option key={option} value={option}>{option}</option>
                 ))}
               </select>
@@ -175,6 +194,27 @@ export const TaxYearReport: React.FC<BaseReportProps> = ({ onBack }) => {
               <StatCard label="Income less these expenses"
                 value={<FormattedCurrency amount={report.incomeLessExpenses} />} />
             </StatCardGrid>
+
+            <div className={themeClasses.card}>
+              <h3 className={`${themeClasses.cardTitle} mb-3`}>Income by Schedule C line</h3>
+              {INCOME_LINES.map(({ line, label, total }) => {
+                const key = `income-${line}`;
+                const isOpen = open === key;
+                const Chevron = isOpen ? ChevronDown : ChevronRight;
+                return (
+                  <div key={line}>
+                    <button type="button" aria-expanded={isOpen}
+                      className={`flex w-full items-center py-2 text-left ${themeClasses.bodyText}`}
+                      onClick={() => setOpen(isOpen ? null : key)}>
+                      <Chevron className={`${themeClasses.iconSmall} mr-2 print:hidden`} />
+                      <span className="flex-1">Line {line} · {label}</span>
+                      <FormattedCurrency amount={report.income[total]} />
+                    </button>
+                    {isOpen && <Income rows={report.transactions.filter(row => row.line === line && row.kind !== 'expense')} />}
+                  </div>
+                );
+              })}
+            </div>
 
             <div className={themeClasses.card}>
               <div className={themeClasses.cardHeader}>

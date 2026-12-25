@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import type { TaxYearReportData } from '../types/api.types.js';
+import { receiptService } from './ReceiptService.js';
 
 vi.mock('../middleware/auth.js', () => {
   const pass = (_req: unknown, _res: unknown, next: () => void) => next();
@@ -621,6 +622,38 @@ describe.each(backends)('bookkeeping on %s', backend => {
       expect((await profitAndLoss('cash', '2026-04-01', '2026-04-30')).revenue.total).toBe(100);
     });
 
+    it.each([['sent', 0], ['overdue', 50]])(
+      'splits a part-paid %s invoice between paid and still owed in every report', async (status, overdue) => {
+        const id = await bill({ issue_date: '2026-03-01' });
+        await money(id, 55);
+        await databaseService.executeQuery('UPDATE invoices SET status = ? WHERE id = ?', [status, id]);
+
+        expect((await profitAndLoss('cash')).revenue).toMatchObject({ paid: 50, pending: 50 });
+        expect(await reportService.generateInvoiceData(...YEAR))
+          .toMatchObject({ paidAmount: 50, pendingAmount: 50, overdueAmount: overdue });
+        const clients = await reportService.generateClientData(...YEAR);
+        expect(clients).toMatchObject({ totalPaidRevenue: 50, totalPendingRevenue: 50, totalOverdueRevenue: overdue });
+        expect(clients.clients[0]).toMatchObject({ paidRevenue: 50, pendingRevenue: 50, overdueRevenue: overdue });
+      });
+
+    // The dashboard draws these, so it has to agree with the reports.
+    it.each([['cash', 0], ['accrual', 100]])(
+      'gives the dashboard the revenue of each day on the %s basis, refunds included', async (accountingMethod, sold) => {
+        const id = await bill({ issue_date: '2026-03-01' });
+        const payment = await money(id, 110);
+        await paymentService.updatePayment(payment, { status: 'refunded', refunded_date: '2026-04-02' });
+
+        const reply = await call('POST', '/api/reports/generate/revenue',
+          { startDate: '2026-01-01', endDate: '2026-12-31', accountingMethod });
+
+        expect(reply.status).toBe(200);
+        const entries = reply.body.data as Array<{ date: string; amount: number }>;
+        const net = entries.reduce((sum, entry) => sum + entry.amount, 0);
+        expect(net).toBe((await profitAndLoss(accountingMethod as 'cash' | 'accrual')).revenue.total);
+        expect(entries).toContainEqual({ date: '2026-04-02', amount: -100 });
+        expect(entries.filter(entry => entry.date === '2026-03-01')).toHaveLength(sold ? 1 : 0);
+      });
+
     it('leaves drafts and cancellations out of the invoice and client totals', async () => {
       await books();
 
@@ -768,6 +801,46 @@ describe.each(backends)('bookkeeping on %s', backend => {
 
     it.each(['20260615', '2026-06-15T23:00:00-05:00', '2026-02-30'])('refuses an invoice issued on %s', async issue_date => {
       await expect(bill({ issue_date })).rejects.toThrow(/date/i);
+    });
+  });
+
+  // Nobody is signed in for these, so the log is the only account of them.
+  describe('audit trail of automatic changes', () => {
+    const entries = async () => (await auditService.list()).reverse()
+      .map(row => ({ ...row, details: JSON.parse(row.details ?? 'null') }));
+
+    it('records each payment Stripe books or takes back, once', async () => {
+      const id = await bill();
+      await deliver('checkout.session.completed', session(id, 'pi_log'), 'evt_log');
+      await deliver('payment_intent.succeeded', intentObject(id, 'pi_log'), 'evt_log_intent');
+      await deliver('charge.refunded', {
+        payment_intent: 'pi_log', amount_refunded: 10000, currency: 'usd'
+      }, 'evt_log_refund');
+
+      expect(await entries()).toMatchObject([
+        { action: 'payment.create', target_type: 'invoice', target_id: String(id), details: { source: 'stripe', event: 'evt_log' } },
+        { action: 'payment.update', target_type: 'invoice', target_id: String(id), details: { source: 'stripe', event: 'evt_log_refund' } }
+      ]);
+    });
+
+    it('records money returned by a dispute we won as a new payment', async () => {
+      const id = await bill();
+      await deliver('checkout.session.completed', session(id, 'pi_win'), 'evt_win');
+      const dispute = { id: 'dp_win', payment_intent: 'pi_win', amount: 10000, currency: 'usd' };
+      await deliver('charge.dispute.funds_withdrawn', dispute, 'evt_lost');
+      await deliver('charge.dispute.funds_reinstated', dispute, 'evt_won');
+
+      expect((await entries()).map(entry => entry.action)).toEqual(['payment.create', 'payment.update', 'payment.create']);
+    });
+
+    it('records each invoice recurring billing raises', async () => {
+      const template = await aTemplate(await aClient());
+
+      await processor.processAllDueTemplates();
+
+      expect(await entries()).toMatchObject([
+        { action: 'invoice.create', target_type: 'invoice', details: { source: 'recurring', template } }
+      ]);
     });
   });
 
@@ -1137,6 +1210,47 @@ describe.each(backends)('bookkeeping on %s', backend => {
         { date: '2026-03-10', party: 'Acme Ltd', amount: 110, counted: 100 }
       ]);
       expect(report.transactions[1]!.reference).toMatch(/^\S+ chk 9$/);
+    });
+
+    // "Other expenses" moves between 27a and 27b from one year's form to the next.
+    it.each([[2023, '27b'], [2024, '27a'], [2025, '27a'], [2026, '27b']])(
+      'numbers other expenses as the %i form does', async (year, line) => {
+        await expenseService.createExpense({ amount: 9, date: `${year}-05-01`, category: 'Other' } as never);
+
+        const report = await summary('cash', year);
+
+        expect(report.lines).toMatchObject([{ line, label: 'Other expenses' }]);
+        expect(report.transactions[0]!.line).toBe(line);
+      });
+
+    // Line numbers and the meals limit were different before.
+    it('is not offered for years before 2023', async () => {
+      expect((await call('POST', '/api/reports/generate/tax-year', { year: 2022, accountingMethod: 'cash' })).status).toBe(400);
+    });
+
+    it.each([["Owner's Draw / Personal"], ['Income Tax Payment']])(
+      'keeps %s out of deductions and out of profit', async category => {
+        const reply = await call('POST', '/api/expenses', {
+          expenseData: { amount: 500, date: '2026-04-15', vendor: 'Self', category }
+        });
+        expect(reply.status).toBeLessThan(300);
+
+        const report = await summary('cash');
+
+        expect(report.notDeductible).toMatchObject({ amount: 500, categories: [{ category }] });
+        expect(report.totalDeductible).toBe(0);
+        expect((await reportService.generateProfitLossData('2026-01-01', '2026-12-31', 1, 'cash')).expenses.total).toBe(0);
+      });
+
+    it('says how money was received and names the receipts behind each expense', async () => {
+      await books();
+      const [expenseRow] = await databaseService.getMany<{ id: number }>("SELECT id FROM expenses WHERE vendor = 'Cafe'");
+      await receiptService.add(expenseRow!.id, { originalname: 'lunch.pdf', buffer: Buffer.from('%PDF-1.4 lunch') });
+
+      const rows = (await summary('cash')).transactions;
+
+      expect(rows[0]).toMatchObject({ party: 'Cafe', receipts: 1, receipt_files: ['lunch.pdf'], payment_method: '' });
+      expect(rows[1]).toMatchObject({ party: 'Acme Ltd', payment_method: 'check', receipt_files: [] });
     });
 
     it('counts a refund as a return in the year the money went back', async () => {

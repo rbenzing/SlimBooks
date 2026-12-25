@@ -168,6 +168,12 @@ export const completeSetup = asyncHandler(async (req: Request, res: Response): P
         [String(newUserId), CLAIM_KEY]
       );
 
+      // Most sole proprietors file on cash. The company step shows it selected.
+      await databaseService.executeQuery(
+        databaseService.dialect.insertIgnore('settings', ['key', 'value', 'category', 'created_at', 'updated_at']),
+        ['company.company_settings', JSON.stringify({ accountingMethod: 'cash' }), 'company', now, now]
+      );
+
       return newUserId;
     });
   } catch (error) {

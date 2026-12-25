@@ -2,6 +2,7 @@
 // Handles creating invoices from recurring templates and updating next due dates
 
 import { databaseService } from '../core/DatabaseService.js';
+import { auditService } from './AuditService.js';
 import { recurringInvoiceTemplateService } from './RecurringInvoiceTemplateService.js';
 import { invoiceNumberService } from './InvoiceNumberService.js';
 import { companyToday } from '../utils/companyDay.util.js';
@@ -132,7 +133,7 @@ export class RecurringInvoiceProcessorService {
   ): Promise<number | null> {
     const periodDate = template.next_invoice_date;
 
-    return await databaseService.withTransaction(async () => {
+    const raised = await databaseService.withTransaction(async () => {
       const billed = await databaseService.getOne<{ id: number }>(
         'SELECT id FROM invoices WHERE recurring_template_id = ? AND recurring_period_date = ?',
         [template.id, periodDate]
@@ -158,6 +159,19 @@ export class RecurringInvoiceProcessorService {
 
       return invoiceId;
     });
+
+    // After the commit, so a change that was rolled back leaves no record.
+    if (raised !== null) {
+      await auditService.record({
+        action: 'invoice.create',
+        outcome: 'success',
+        targetType: 'invoice',
+        targetId: raised,
+        details: { source: 'recurring', template: template.id }
+      });
+    }
+
+    return raised;
   }
 
   /**

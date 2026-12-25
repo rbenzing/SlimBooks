@@ -177,7 +177,7 @@ export const ExpenseForm: React.FC<ExpenseFormProps> = ({ expense, onSave, onCan
                   <option key={category} value={category}>{category}</option>
                 ))}
               </select>
-              <p className="mt-1 text-sm text-muted-foreground">{describeTaxTreatment(formData.category)}</p>
+              <p className="mt-1 text-sm text-muted-foreground">{describeTaxTreatment(formData.category, Number(formData.date.slice(0, 4)) || undefined)}</p>
             </div>
 
             <div>

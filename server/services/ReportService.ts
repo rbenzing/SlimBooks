@@ -19,6 +19,7 @@ import {
   type ExpenseReportData,
   type InvoiceReportData,
   type ProfitLossReportData,
+  type RevenueEntry,
   type TaxYearReportData
 } from '../types/index.js';
 
@@ -75,10 +76,7 @@ const toNumber = (value: unknown): number => {
 /** A rejected expense was never a cost. */
 const isCost = (expense: Expense): boolean => expense.status !== 'rejected';
 
-/** Revenue, and the day it counts on. */
-type RevenueEntry = Pick<IncomeEntry, 'date' | 'amount'>;
-
-interface PaymentRow extends Pick<IncomeEntry, 'date' | 'amount' | 'client_name' | 'invoice_number' | 'reference'> {
+interface PaymentRow extends Pick<IncomeEntry, 'date' | 'amount' | 'client_name' | 'invoice_number' | 'reference' | 'method'> {
   net: number | null;
   tax: number | null;
   gross: number | null;
@@ -92,9 +90,39 @@ const earned = ({ amount, net, tax, gross, ...entry }: PaymentRow): IncomeEntry 
 };
 
 const PAYMENT_ROWS = `
-  SELECT p.amount, p.client_name, p.reference, i.invoice_number,
+  SELECT p.amount, p.client_name, p.reference, p.method, i.invoice_number,
   i.amount as net, i.tax_amount as tax, i.total_amount as gross`;
 const FROM_PAYMENTS = 'FROM payments p LEFT JOIN invoices i ON p.invoice_id = i.id';
+
+type Billed = Parameters<typeof revenueOf>[0] & { id: number; status: string };
+
+/**
+ * How an invoice's revenue divides into collected and still owed. A part payment
+ * collects its share; an invoice marked paid is collected whatever is on record.
+ */
+const collection = async () => {
+  const rows = await databaseService.getMany<{ invoice_id: number; received: number }>(`
+    SELECT invoice_id, SUM(amount) as received FROM payments
+    WHERE status = 'received' AND invoice_id IS NOT NULL AND deleted_at IS NULL
+    GROUP BY invoice_id
+  `);
+  const received = new Map(rows.map(row => [row.invoice_id, toNumber(row.received)]));
+  const collected = (invoice: Billed): number => {
+    const revenue = revenueOf(invoice);
+    if (invoice.status === 'paid') return revenue;
+    const total = toNumber(invoice.total_amount) || toNumber(invoice.amount);
+    return total > 0 ? toCents(revenue * Math.min(1, (received.get(invoice.id) ?? 0) / total)) : 0;
+  };
+  const sum = (invoices: Billed[], of: (invoice: Billed) => number): number =>
+    toCents(invoices.reduce((total, invoice) => total + of(invoice), 0));
+  const owed = (invoice: Billed): number => revenueOf(invoice) - collected(invoice);
+
+  return {
+    paid: (invoices: Billed[]) => sum(invoices, collected),
+    pending: (invoices: Billed[]) => sum(invoices, owed),
+    overdue: (invoices: Billed[]) => sum(invoices.filter(invoice => invoice.status === 'overdue'), owed)
+  };
+};
 
 /**
  * Money received between two days, without the sales tax it carried. A refund
@@ -424,12 +452,9 @@ export class ReportService {
     `, [startDate, endDate])).filter(isProfitCost);
 
     // Calculate revenue
-    const paidRevenue = invoices
-      .filter((inv) => inv.status === 'paid')
-      .reduce((sum: number, inv) => sum + revenueOf(inv), 0);
-    const pendingRevenue = invoices
-      .filter((inv) => inv.status !== 'paid')
-      .reduce((sum: number, inv) => sum + revenueOf(inv), 0);
+    const split = await collection();
+    const paidRevenue = split.paid(invoices);
+    const pendingRevenue = split.pending(invoices);
 
     const entries: RevenueEntry[] = accountingMethod === 'cash'
       ? await cashEntries(startDate, endDate)
@@ -507,6 +532,14 @@ export class ReportService {
     };
   }
 
+  /** Revenue by the day it counts on, on the same rules as the profit and loss report. */
+  async generateRevenueData(startDate: string, endDate: string, accountingMethod: 'cash' | 'accrual'): Promise<RevenueEntry[]> {
+    const entries = accountingMethod === 'cash'
+      ? await cashEntries(startDate, endDate)
+      : await accrualEntries(startDate, endDate);
+    return entries.map(({ date, amount }) => ({ date, amount }));
+  }
+
   /**
    * A calendar year's income and expenses by Schedule C line, on the same
    * income rules as the profit and loss report.
@@ -518,14 +551,22 @@ export class ReportService {
       ? await cashEntries(startDate, endDate)
       : await accrualEntries(startDate, endDate);
 
-    const expenses = await databaseService.getMany<TaxExpense>(`
-      SELECT e.*, (SELECT COUNT(*) FROM expense_receipts r WHERE r.expense_id = e.id) as receipt_count
-      FROM expenses e
-      WHERE e.date >= ? AND e.date <= ?
-      AND e.deleted_at IS NULL
-    `, [startDate, endDate]);
+    const [expenses, receipts] = await Promise.all([
+      databaseService.getMany<Omit<TaxExpense, 'receipt_files'>>(`
+        SELECT * FROM expenses WHERE date >= ? AND date <= ? AND deleted_at IS NULL
+      `, [startDate, endDate]),
+      databaseService.getMany<{ expense_id: number; filename: string }>(`
+        SELECT r.expense_id, r.filename FROM expense_receipts r
+        JOIN expenses e ON e.id = r.expense_id
+        WHERE e.date >= ? AND e.date <= ? AND e.deleted_at IS NULL
+        ORDER BY r.id
+      `, [startDate, endDate])
+    ]);
 
-    return buildTaxYear(year, accountingMethod, entries, expenses);
+    return buildTaxYear(year, accountingMethod, entries, expenses.map(expense => ({
+      ...expense,
+      receipt_files: receipts.filter(receipt => receipt.expense_id === expense.id).map(receipt => receipt.filename)
+    })));
   }
 
   /**
@@ -595,15 +636,10 @@ export class ReportService {
     }, {});
 
     const totalAmount = billed.reduce((sum: number, inv) => sum + revenueOf(inv), 0);
-    const paidAmount = billed
-      .filter((inv) => inv.status === 'paid')
-      .reduce((sum: number, inv) => sum + revenueOf(inv), 0);
-    const pendingAmount = billed
-      .filter((inv) => inv.status !== 'paid')
-      .reduce((sum: number, inv) => sum + revenueOf(inv), 0);
-    const overdueAmount = invoices
-      .filter((inv) => inv.status === 'overdue')
-      .reduce((sum: number, inv) => sum + revenueOf(inv), 0);
+    const split = await collection();
+    const paidAmount = split.paid(billed);
+    const pendingAmount = split.pending(billed);
+    const overdueAmount = split.overdue(billed);
 
     return {
       invoices,
@@ -649,20 +685,15 @@ export class ReportService {
       ORDER BY i.issue_date DESC
     `, params);
 
+    const split = await collection();
     const clientStats: ClientReportEntry[] = clients.map((client): ClientReportEntry => {
       const clientInvoices = invoices.filter(
         (inv) => inv.client_id === client.id && isBillable(inv.status)
       );
       const totalRevenue = clientInvoices.reduce((sum: number, inv) => sum + revenueOf(inv), 0);
-      const paidRevenue = clientInvoices
-        .filter((inv) => inv.status === 'paid')
-        .reduce((sum: number, inv) => sum + revenueOf(inv), 0);
-      const pendingRevenue = clientInvoices
-        .filter((inv) => inv.status !== 'paid')
-        .reduce((sum: number, inv) => sum + revenueOf(inv), 0);
-      const overdueRevenue = clientInvoices
-        .filter((inv) => inv.status === 'overdue')
-        .reduce((sum: number, inv) => sum + revenueOf(inv), 0);
+      const paidRevenue = split.paid(clientInvoices);
+      const pendingRevenue = split.pending(clientInvoices);
+      const overdueRevenue = split.overdue(clientInvoices);
 
       return {
         ...client,

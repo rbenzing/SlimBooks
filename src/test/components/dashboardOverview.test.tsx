@@ -17,6 +17,8 @@ vi.mock('@/services/sqlite.svc', () => ({
   sqliteService: { isReady: () => true, getSetting: vi.fn().mockResolvedValue(null) }
 }));
 
+const { companyLoading } = vi.hoisted(() => ({ companyLoading: { value: false } }));
+
 // Fiscal year starting in July makes a January-based chart visibly wrong.
 vi.mock('@/hooks/useSettings.hook', async () => {
   const actual = await vi.importActual<typeof UseSettingsHook>('@/hooks/useSettings.hook');
@@ -24,7 +26,7 @@ vi.mock('@/hooks/useSettings.hook', async () => {
     ...actual,
     useCompanySettings: () => ({
       settings: { fiscalYearStartMonth: 7, accountingMethod: 'accrual' },
-      isLoading: false
+      isLoading: companyLoading.value
     })
   };
 });
@@ -41,6 +43,7 @@ import { DashboardOverview } from '@/components/DashboardOverview';
 
 beforeEach(() => {
   vi.clearAllMocks();
+  companyLoading.value = false;
   authenticatedFetch.mockImplementation((url: string) => {
     if (url.includes('/api/invoices')) {
       return Promise.resolve({ ok: true, json: async () => ({ data: { invoices: [] } }) });
@@ -85,6 +88,35 @@ describe('DashboardOverview custom range', () => {
     await waitFor(() => {
       expect(document.querySelectorAll('input[type="date"]')).toHaveLength(2);
     });
+  });
+});
+
+describe('DashboardOverview revenue', () => {
+  // Until then the method is only the default, which a cash filer is not on.
+  it('waits for the settings before asking', async () => {
+    companyLoading.value = true;
+
+    render(<DashboardOverview />);
+    await waitFor(() => expect(authenticatedFetch).toHaveBeenCalled());
+
+    expect(authenticatedFetch.mock.calls.map(call => call[0])).not.toContain('/api/reports/generate/revenue');
+  });
+
+  it('shows what the reports count, on the accounting method in settings, net of refunds', async () => {
+    const date = new Date().toLocaleDateString('en-CA');
+    authenticatedFetch.mockImplementation((url: string) => Promise.resolve({
+      ok: true,
+      json: async () => url.includes('/api/reports/generate/revenue')
+        ? { success: true, data: [{ date, amount: 500 }, { date, amount: -120 }] }
+        : { data: url.includes('/api/invoices') ? { invoices: [] } : url.includes('/api/expenses') ? { data: [] } : [] }
+    }));
+
+    render(<DashboardOverview />);
+
+    expect(await screen.findByText('$380.00')).toBeInTheDocument();
+    expect(screen.getByText('Credits/Refunds').parentElement).toHaveTextContent('$120.00');
+    const [, init] = authenticatedFetch.mock.calls.find(call => call[0] === '/api/reports/generate/revenue')!;
+    expect(JSON.parse(init.body).accountingMethod).toBe('accrual');
   });
 });
 

@@ -3,6 +3,7 @@
 
 import { Router, type Request, type Response } from 'express';
 import { requireAuth } from '../middleware/index.js';
+import { FIRST_TAX_YEAR } from '../shared/scheduleC.util.js';
 import { reportService, type ReportData } from '../services/ReportService.js';
 import { routeParam } from '../utils/routeParams.util.js';
 
@@ -206,14 +207,34 @@ router.post('/generate/profit-loss', async (req: Request, res: Response): Promis
   }
 });
 
+// Generate the revenue of each day, for the dashboard
+router.post('/generate/revenue', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { startDate, endDate, accountingMethod } = req.body;
+
+    if (!startDate || !endDate || (accountingMethod !== 'cash' && accountingMethod !== 'accrual')) {
+      res.status(400).json({ success: false, error: 'startDate, endDate and accountingMethod (cash or accrual) are required' });
+      return;
+    }
+
+    res.json({ success: true, data: await reportService.generateRevenueData(startDate, endDate, accountingMethod) });
+  } catch (error) {
+    console.error('Error generating revenue:', error);
+    res.status(500).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to generate revenue'
+    });
+  }
+});
+
 // Generate the tax-year summary
 router.post('/generate/tax-year', async (req: Request, res: Response): Promise<void> => {
   try {
     const { year, accountingMethod } = req.body;
 
     // No defaults: figures for a tax return must be the ones that were asked for.
-    if (!Number.isInteger(year) || year < 1900 || year > 9999) {
-      res.status(400).json({ success: false, error: 'year must be a four-digit year' });
+    if (!Number.isInteger(year) || year < FIRST_TAX_YEAR || year > 9999) {
+      res.status(400).json({ success: false, error: `year must be ${FIRST_TAX_YEAR} or later` });
       return;
     }
     if (accountingMethod !== 'cash' && accountingMethod !== 'accrual') {

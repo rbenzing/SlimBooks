@@ -325,6 +325,7 @@ describe('exportToCSV', () => {
     exportToCSV([{ name: 'Acme', email: 'a@b.co' }], 'x.csv');
     const text = await blobs[0].text();
 
-    expect(text.split('\n')[0]).toBe('name,email');
+    // jsdom's Blob keeps the byte-order mark in its text.
+    expect(text.split('\n')[0]).toBe('\uFEFFname,email');
   });
 });

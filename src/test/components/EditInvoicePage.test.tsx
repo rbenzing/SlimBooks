@@ -333,6 +333,36 @@ describe('EditInvoicePage saving', () => {
     expect(sent.total_amount).toBe(1500);
   });
 
+  it.each(['sent', 'overdue'])('asks before changing what a %s invoice bills', async status => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    mockApi({ status, tax_amount: 0, total_amount: 1500 });
+    renderPage();
+    await screen.findByText('contact@acme.com');
+    fireEvent.change(await screen.findByDisplayValue('Consulting'), { target: { value: 'Design' } });
+
+    fireEvent.click(screen.getByRole('button', { name: /save/i }));
+
+    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/already been sent/i));
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(authenticatedFetch.mock.calls.some(c => c[1]?.method === 'PUT')).toBe(false);
+
+    confirm.mockReturnValue(true);
+    expect((await save()).description).toBe('Design');
+    confirm.mockRestore();
+  });
+
+  it('does not ask when only the due date of a sent invoice changes', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    renderPage();
+    await screen.findByText('contact@acme.com');
+    fireEvent.change(document.querySelectorAll('input[type="date"]')[1]!, { target: { value: '2026-09-30' } });
+
+    await save();
+
+    expect(confirm).not.toHaveBeenCalled();
+    confirm.mockRestore();
+  });
+
   const send = async () => {
     const button = await screen.findByRole('button', { name: /send/i });
     await waitFor(() => expect(button).toBeEnabled());

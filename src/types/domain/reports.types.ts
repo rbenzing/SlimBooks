@@ -71,6 +71,9 @@ export interface TaxTransaction {
   status: string;
   expense_id: number | null;
   receipts: number;
+  /** How money was received; empty for expenses, which record no method. */
+  payment_method: string;
+  receipt_files: string[];
 }
 
 /** Expenses that share a Schedule C line, or a reason for having none. */
@@ -83,6 +86,12 @@ export interface TaxGroup {
   count: number;
   withoutReceipt: number;
   categories: Array<{ category: string; amount: number; deductible: number }>;
+}
+
+/** Revenue without sales tax, on the day it counts; negative for money refunded. */
+export interface RevenueEntry {
+  date: string;
+  amount: number;
 }
 
 export interface TaxYearReportData {

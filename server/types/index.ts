@@ -163,6 +163,8 @@ export interface Payment extends BaseEntity {
   status: string;
   refunded_date?: string;
   not_income?: boolean | number;
+  /** The invoice's number, in lists. */
+  invoice_number?: string | null;
   /** Set when Stripe took the money. */
   stripe_payment_id?: string | null;
 }

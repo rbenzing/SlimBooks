@@ -5,6 +5,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { ClientSelector } from '@/components/invoices/ClientSelector';
 import type { Client } from '@/types';
 
@@ -79,14 +80,17 @@ describe('ClientSelector Component', () => {
 
     it('should handle empty client list', () => {
       render(
-        <ClientSelector
-          clients={[]}
-          selectedClient={null}
-          onClientSelect={mockOnClientSelect}
-        />
+        <MemoryRouter>
+          <ClientSelector
+            clients={[]}
+            selectedClient={null}
+            onClientSelect={mockOnClientSelect}
+          />
+        </MemoryRouter>
       );
 
       expect(screen.getByText(/no clients found/i)).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: /add your first client/i })).toHaveAttribute('href', '/clients/new');
     });
   });
 

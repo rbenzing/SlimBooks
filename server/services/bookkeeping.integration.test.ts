@@ -844,6 +844,47 @@ describe.each(backends)('bookkeeping on %s', backend => {
     });
   });
 
+  describe('a new client', () => {
+    it('keeps the tax ID and notes it was created with', async () => {
+      const id = await clientService.createClient({ name: 'Ada', tax_id: '12-3456789', notes: 'Pays late' });
+
+      expect(await clientService.getClientById(id)).toMatchObject({ tax_id: '12-3456789', notes: 'Pays late' });
+    });
+  });
+
+  // A CSV names the invoice by its number; ids differ between installs.
+  describe('payments moving by CSV', () => {
+    const numberOf = async (id: number) => (await invoiceRow(id))!.invoice_number as string;
+    const imported = (row: Record<string, unknown>) => call('POST', '/api/payments/bulk-import', {
+      payments: [{ date: '2026-03-10', client_name: 'Acme Ltd', amount: 110, method: 'check', ...row }]
+    });
+
+    it('links a payment to the invoice with that number', async () => {
+      const id = await bill();
+
+      await imported({ invoice_number: await numberOf(id) });
+
+      expect(await paid(id)).toBe(110);
+      expect((await invoiceRow(id))!.status).toBe('paid');
+    });
+
+    it('refuses a row naming an invoice that is not there', async () => {
+      const reply = await imported({ invoice_number: 'INV-NOPE' });
+
+      expect((reply.body.data as { errors: string[] }).errors[0]).toMatch(/No invoice numbered INV-NOPE/);
+      expect(await count('payments')).toBe(0);
+    });
+
+    it('lists each payment with its invoice number', async () => {
+      const id = await bill();
+      await money(id, 10);
+
+      const { payments } = await paymentService.getAllPayments();
+
+      expect(payments[0]).toMatchObject({ invoice_number: await numberOf(id) });
+    });
+  });
+
   describe('books closed through a date', () => {
     const close = () => settingsService.saveSetting('company_settings', { booksClosedThrough: '2025-12-31' }, 'company');
     const expense = (date = '2025-05-01') =>

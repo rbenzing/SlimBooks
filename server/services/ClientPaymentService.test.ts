@@ -166,7 +166,9 @@ describe('PaymentService.createPayment', () => {
 describe('PaymentService.getAllPayments', () => {
   it('queries without a WHERE clause when unfiltered', async () => {
     await paymentService.getAllPayments();
-    expect(flattenSql(db.getMany.mock.calls[0][0] as string)).not.toMatch(/WHERE/);
+    // Nothing between the table and the ordering. The invoice number is read by a
+    // subquery, which has a WHERE of its own.
+    expect(flattenSql(db.getMany.mock.calls[0][0] as string)).toContain('FROM payments ORDER BY');
   });
 
   it('filters by status', async () => {

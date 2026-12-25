@@ -144,8 +144,12 @@ describe('validateExpenseData', () => {
     expect(validateExpenseData(expense).isValid).toBe(true);
   });
 
-  it('requires a description, a positive amount and a date', () => {
-    expect(validateExpenseData({ ...expense, description: '' }).isValid).toBe(false);
+  // The expense form leaves the description optional, so an export holds blank ones.
+  it('accepts an expense with no description', () => {
+    expect(validateExpenseData({ ...expense, description: '' }).isValid).toBe(true);
+  });
+
+  it('requires a positive amount and a date', () => {
     expect(validateExpenseData({ ...expense, amount: 0 }).isValid).toBe(false);
     expect(validateExpenseData({ ...expense, amount: -5 }).isValid).toBe(false);
     expect(validateExpenseData({ ...expense, date: '' }).isValid).toBe(false);

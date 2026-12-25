@@ -39,7 +39,10 @@ export const exportToCSV = (data: CSVRecord[], filename: string) => {
 };
 
 // A spreadsheet runs a cell that starts like this, so typed text is marked as text.
-const asText = (value: string): string => /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+/** A yes/no column, as this app or a spreadsheet writes it. */
+export const isYes = (value: string | undefined): boolean => /^(yes|true|1)$/i.test(value ?? '');
+
+export const asText = (value: string): string => /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
 
 /** The tax report's transactions as CSV rows. `Counted` adds up to the report's totals. */
 export const taxTransactionRows = (transactions: TaxTransaction[]): CSVRecord[] =>
@@ -60,51 +63,52 @@ export const taxTransactionRows = (transactions: TaxTransaction[]): CSVRecord[] 
     'Payment method': t.payment_method
   }));
 
-const parseCSVLine = (line: string): string[] => {
-  const result = [];
-  let current = '';
-  let inQuotes = false;
+// The mark `asText` puts before a value, so that it reads back as it was.
+const unmarked = (value: string): string => value.replace(/^'(?=[=+\-@\t\r])/, '');
 
-  for (let i = 0; i < line.length; i++) {
-    const char = line[i];
-    const nextChar = line[i + 1];
+// A value is quoted only when its closing quote ends it. Any other quote, as in
+// 12" pipe, is a character: reading on to a partner would swallow the rows between.
+const QUOTED = /[ \t]*"([^"]*(?:""[^"]*)*)"[ \t\r]*(?=,|\n|$)/y;
+const BARE = /[^,\n]*/y;
 
-    if (char === '"') {
-      if (inQuotes && nextChar === '"') {
-        current += '"';
-        i++;
-      } else {
-        inQuotes = !inQuotes;
-      }
-    } else if (char === ',' && !inQuotes) {
-      result.push(current.trim());
-      current = '';
+/** The records of a file. A quoted value may hold commas and line breaks. */
+const parseRecords = (text: string): string[][] => {
+  const records: string[][] = [];
+  let record: string[] = [];
+  let at = 0;
+
+  for (;;) {
+    QUOTED.lastIndex = at;
+    let value = QUOTED.exec(text)?.[1]?.replace(/""/g, '"');
+    if (value !== undefined) {
+      at = QUOTED.lastIndex;
     } else {
-      current += char;
+      BARE.lastIndex = at;
+      value = BARE.exec(text)![0];
+      at = BARE.lastIndex;
     }
-  }
+    record.push(unmarked(value.trim()));
 
-  result.push(current.trim());
-  return result;
+    if (text[at] !== ',') {
+      records.push(record);
+      record = [];
+      if (at >= text.length) return records;
+    }
+    at++;
+  }
 };
 
 export const parseCSV = (csvText: string): CSVRecord[] => {
-  const lines = csvText.trim().split('\n');
-  if (lines.length < 2) return [];
+  const [headers, ...records] = parseRecords(csvText.trim());
+  if (records.length === 0) return [];
 
-  const headers = parseCSVLine(lines[0]);
-  const data = [];
-
-  for (let i = 1; i < lines.length; i++) {
-    const values = parseCSVLine(lines[i]);
+  return records.map(values => {
     const row: CSVRecord = {};
-    headers.forEach((header, index) => {
+    headers!.forEach((header, index) => {
       row[header] = values[index] || '';
     });
-    data.push(row);
-  }
-
-  return data;
+    return row;
+  });
 };
 
 export const parseClientCSV = (csvText: string): ClientImportData[] => {

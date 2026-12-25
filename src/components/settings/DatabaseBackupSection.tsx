@@ -3,6 +3,7 @@ import { Download, Upload, Database, AlertCircle, CheckCircle, BarChart3 } from 
 import { toast } from 'sonner';
 import { BackupSummary } from '@/components/BackupStatus';
 import { useRuntimeConfig } from '@/hooks/useRuntimeConfig.hook';
+import { authenticatedFetch } from '@/utils/api';
 
 interface DatabaseStats {
   clients: number;
@@ -11,8 +12,8 @@ interface DatabaseStats {
   expenses: number;
   payments: number;
   users: number;
+  receipts: number;
   settings: number;
-  webhookLogs: number;
 }
 
 export const DatabaseBackupSection = () => {
@@ -26,72 +27,15 @@ export const DatabaseBackupSection = () => {
     expenses: 0,
     payments: 0,
     users: 0,
-    settings: 0,
-    webhookLogs: 0
+    receipts: 0,
+    settings: 0
   });
 
   const loadDatabaseStats = async () => {
     try {
-      // Use dynamic import to avoid circular dependencies
-      const { sqliteService } = await import('@/services/sqlite.svc');
-      
-      if (!sqliteService.isReady()) {
-        await sqliteService.initialize();
-      }
-
-      // Use specific API endpoints to get counts
-      const [clients, invoices, templates, expenses, payments, users] = await Promise.all([
-        sqliteService.getClients().catch(() => []),
-        sqliteService.getInvoices().catch(() => []),
-        sqliteService.getTemplates().catch(() => []),
-        sqliteService.getExpenses().catch(() => []),
-        sqliteService.getPayments().catch(() => []),
-        sqliteService.getUsers().catch(() => [])
-      ]);
-
-      // For settings and webhook logs, we'll need to estimate or use alternative methods
-      // since there are no specific endpoints for these counts
-      let settingsCount = 0;
-      const webhookLogsCount = 0;
-
-      try {
-        // Try to get various settings to estimate count
-        // Paired with the category each is stored under: a bare key reads a
-        // name that was never written, so every one of these counted as absent.
-        const settingsToCheck: Array<[key: string, category: string]> = [
-          ['company_settings', 'company'],
-          ['email_settings', 'email'],
-          ['currency_format_settings', 'general'],
-          ['tax_rates', 'tax'],
-          ['shipping_rates', 'shipping']
-        ];
-
-        const settingsResults = await Promise.allSettled(
-          settingsToCheck.map(([key, category]) => sqliteService.getSetting(key, category))
-        );
-
-        settingsCount = settingsResults.filter(result =>
-          result.status === 'fulfilled' && result.value != null
-        ).length;
-      } catch (error) {
-        console.warn('Could not count settings:', error);
-      }
-
-      // Webhook logs count is harder to determine without a specific endpoint
-      // For now, we'll leave it as 0 or implement a specific endpoint later
-
-      const stats = {
-        clients: clients.length,
-        invoices: invoices.length,
-        templates: templates.length,
-        expenses: expenses.length,
-        payments: payments.length,
-        users: users.length,
-        settings: settingsCount,
-        webhookLogs: webhookLogsCount
-      };
-
-      setDbStats(stats);
+      const body = await (await authenticatedFetch('/api/health/records')).json();
+      if (!body.success || !body.data) throw new Error(body.error || 'No counts returned');
+      setDbStats(body.data);
     } catch (error) {
       console.error('Error loading database stats:', error);
     }
@@ -223,8 +167,8 @@ export const DatabaseBackupSection = () => {
                   <div className="text-muted-foreground">Settings</div>
                 </div>
                 <div className="text-center">
-                  <div className="text-lg font-semibold text-primary">{dbStats.webhookLogs}</div>
-                  <div className="text-muted-foreground">Webhook Logs</div>
+                  <div className="text-lg font-semibold text-primary">{dbStats.receipts}</div>
+                  <div className="text-muted-foreground">Receipts</div>
                 </div>
                 <div className="text-center">
                   <div className="text-lg font-semibold text-primary">
@@ -255,7 +199,8 @@ export const DatabaseBackupSection = () => {
               <div className="flex-1">
                 <h4 className="text-sm font-medium text-card-foreground mb-2">Export Database</h4>
                 <p className="text-sm text-muted-foreground mb-4">
-                  Download a backup of your entire database including all clients, invoices, templates, expenses, payments, and settings.
+                  Download a backup of your entire database including all clients, invoices, templates, expenses, receipts, payments, and settings.
+                  {!runtimeConfig.logosInDatabase && ' Company logos are files on the server and are not in it; copy the upload folder too.'}
                 </p>
                 <button
                   onClick={handleExportDatabase}

@@ -118,50 +118,6 @@ $APP_DIR/logs/*.log {
 EOF
 print_status "Log rotation configured"
 
-printf "%b💾 Creating backup script...%b\n" "$BLUE" "$NC"
-sudo tee /usr/local/bin/slimbooks-backup > /dev/null <<'EOF'
-#!/bin/sh
-BACKUP_DIR="/opt/slimbooks-backups"
-APP_DIR="/opt/slimbooks"
-DATE=$(date +%Y%m%d_%H%M%S)
-
-mkdir -p "$BACKUP_DIR"
-
-# The database lives under DATA_DIR (default $APP_DIR/data). `server/data` was
-# where broken path resolution used to put it before 2.0.0; backing that up now
-# would silently archive nothing, which is worse than failing.
-DB_FILE="${DATA_DIR:-$APP_DIR/data}/slimbooks.db"
-
-if [ -f "$DB_FILE" ]; then
-    # sqlite3 .backup is safe against a running server; cp of a WAL database is
-    # not. Fall back to cp only if sqlite3 is unavailable.
-    if command -v sqlite3 >/dev/null 2>&1; then
-        sqlite3 "$DB_FILE" ".backup '$BACKUP_DIR/slimbooks_$DATE.db'"
-    else
-        cp "$DB_FILE" "$BACKUP_DIR/slimbooks_$DATE.db"
-    fi
-    echo "Database backed up to $BACKUP_DIR/slimbooks_$DATE.db"
-else
-    echo "WARNING: no database found at $DB_FILE - nothing backed up" >&2
-fi
-
-if [ -d "$APP_DIR/uploads" ]; then
-    tar -czf "$BACKUP_DIR/uploads_$DATE.tar.gz" -C "$APP_DIR" uploads
-    echo "Uploads backed up to $BACKUP_DIR/uploads_$DATE.tar.gz"
-fi
-
-find "$BACKUP_DIR" -name "*.db" -mtime +7 -delete
-find "$BACKUP_DIR" -name "*.tar.gz" -mtime +7 -delete
-
-echo "Backup completed: $DATE"
-EOF
-sudo chmod +x /usr/local/bin/slimbooks-backup
-print_status "Backup script created"
-
-printf "%b⏰ Setting up daily backup...%b\n" "$BLUE" "$NC"
-(crontab -l 2>/dev/null; echo "0 2 * * * /usr/local/bin/slimbooks-backup") | crontab -
-print_status "Daily backup scheduled at 2 AM"
-
 printf "\n%b🎉 Raspberry Pi setup completed successfully!%b\n" "$GREEN" "$NC"
 printf "%b📊 Setup Summary:%b\n" "$BLUE" "$NC"
 printf "  🐳 Docker and Docker Compose installed\n"
@@ -170,7 +126,6 @@ printf "  📁 Application directory: %s\n" "$APP_DIR"
 printf "  🔥 Firewall configured (if ufw available)\n"
 printf "  ⚙️  Systemd service created\n"
 printf "  📝 Log rotation configured\n"
-printf "  💾 Daily backup scheduled\n"
 
 printf "\n%b🔧 Next Steps:%b\n" "$BLUE" "$NC"
 printf "  1. Reboot the system: sudo reboot\n"
@@ -182,6 +137,6 @@ printf "\n%b⚠️  Important Notes:%b\n" "$YELLOW" "$NC"
 printf "  • You may need to log out and back in for Docker group membership to take effect\n"
 printf "  • Make sure to configure your .env file with secure secrets\n"
 printf "  • The application will be accessible on port 8080\n"
-printf "  • Backups are stored in /opt/slimbooks-backups\n"
+printf "  • The app backs itself up daily to %s/data/backups: copy that folder off the Pi\n" "$APP_DIR"
 
 printf "\n%b✅ Your Raspberry Pi is now ready for Slimbooks!%b\n" "$GREEN" "$NC"

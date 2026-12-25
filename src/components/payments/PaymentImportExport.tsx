@@ -333,7 +333,7 @@ export const PaymentImportExport: React.FC<ImportExportProps> = ({
                         </td>
                         {PAYMENT_FIELDS.map(field => (
                           <td key={field.key} className="px-4 py-2 text-sm text-foreground">
-                            {field.key === 'amount' ? <FormattedCurrency amount={Number(row[field.key]) || 0} /> : (row[field.key] || '-')}
+                            {field.key === 'amount' ? <FormattedCurrency amount={Number(row[field.key]) || 0} /> : row[field.key] === true ? 'yes' : (row[field.key] || '-')}
                           </td>
                         ))}
                       </tr>

@@ -8,11 +8,11 @@ which is what keeps development and production running the same thing.
 | Host | Typical settings | Artifact |
 |---|---|---|
 | Docker (Linux/ARM) | `TLS_MODE=self` if exposed directly, `off` behind a mesh | `Dockerfile`, `docker-compose.yml` |
-| Bare Linux (systemd) | `TLS_MODE=proxy` behind nginx or Caddy | Specified, **not yet shipped** |
-| Windows IIS | `TLS_MODE=proxy`; IIS may supply `PORT` as a named pipe | Specified, **not yet shipped** |
+| Bare Linux (systemd) | `TLS_MODE=proxy` behind nginx or Caddy | `deploy/systemd/` |
+| Windows IIS | `TLS_MODE=proxy`; IIS may supply `PORT` as a named pipe | `deploy/iis/web.config`, **untested** |
 | Node PaaS (e.g. Hostinger) | `TLS_MODE=proxy`, `DB_DRIVER=mysql`, `STORAGE_DRIVER=database`, `FEATURE_PDF=off` | Documented variable set |
 
-The three unshipped artifacts are designed in
+The artifacts are designed in
 [spec 002](../specs/002-deployment-artifacts.md).
 
 ## How it runs
@@ -101,12 +101,11 @@ gh attestation verify slimbooks-X.Y.Z.tar.gz --repo rbenzing/SlimBooks   # optio
 mkdir slimbooks && tar -xzf slimbooks-X.Y.Z.tar.gz -C slimbooks
 cd slimbooks
 npm ci --omit=dev
-cp .env.example .env
+sh scripts/generate-secrets.sh      # Windows: scripts\generate-secrets.bat
 ```
 
-In `.env`, set `NODE_ENV=production`, `CLIENT_URL` to the address people use,
-and `JWT_SECRET`, `JWT_REFRESH_SECRET` and `SESSION_SECRET` to three different
-values from `openssl rand -hex 32`. Then:
+That creates `.env` with the three secrets filled in. In it, set
+`NODE_ENV=production` and `CLIENT_URL` to the address people use. Then:
 
 ```bash
 npm start
@@ -211,29 +210,78 @@ Leave `DB_DRIVER` unset to use SQLite instead; the database is then a file in
 
 ## Bare Linux (systemd)
 
-**Not yet shipped.** The unit is specified in
-[spec 002](../specs/002-deployment-artifacts.md#systemd): `Type=simple`,
-`Restart=always`, `EnvironmentFile=/etc/slimbooks/slimbooks.env`, running
-`node dist/server/index.js` as a dedicated user, with `ReadWritePaths=` naming
-`DATA_DIR` and `UPLOAD_DIR` only.
+The unit is [deploy/systemd/slimbooks.service](../../deploy/systemd/slimbooks.service),
+in the release tarball and the repository. It expects Node 24 at
+`/usr/bin/node`, the application in `/opt/slimbooks`, and nginx or Caddy in
+front terminating TLS.
 
-Until it ships, the same result is achieved by writing a unit by hand around
-`npm start` with `TLS_MODE=proxy` and `TRUST_PROXY_HOPS=1`.
+```bash
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin slimbooks
+sudo mkdir -p /opt/slimbooks /var/lib/slimbooks/data /var/lib/slimbooks/uploads /etc/slimbooks
+sudo chown -R slimbooks:slimbooks /var/lib/slimbooks
+
+sudo tar -xzf slimbooks-X.Y.Z.tar.gz -C /opt/slimbooks
+cd /opt/slimbooks
+sudo env PUPPETEER_CACHE_DIR=/opt/slimbooks/.cache/puppeteer npm ci --omit=dev
+
+sudo install -m 600 deploy/systemd/slimbooks.env.example /etc/slimbooks/slimbooks.env
+sudo nano /etc/slimbooks/slimbooks.env      # CLIENT_URL and the three secrets
+sudo cp deploy/systemd/slimbooks.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now slimbooks
+sudo journalctl -u slimbooks | grep "Setup code"
+```
+
+The service can write to `DATA_DIR` and `UPLOAD_DIR` and nowhere else. Backups
+go to `DATA_DIR/backups`. To send them elsewhere with `BACKUP_DIR`, add that
+folder to `ReadWritePaths=` in the unit and give it to the `slimbooks` user.
+
+The proxy must send `X-Forwarded-For`. Caddy does; in nginx add
+`proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`.
 
 PM2 is deliberately not supported
 ([ADR-0016](../adr/0016-process-managers.md)).
 
 ## Windows IIS
 
-**Not yet shipped.** Specified in
-[spec 002](../specs/002-deployment-artifacts.md#windows-iis): a `web.config`
-using HttpPlatformHandler, mapping `%HTTP_PLATFORM_PORT%` into `PORT` and
-setting `HOST=127.0.0.1`.
+> **Untested.** [deploy/iis/web.config](../../deploy/iis/web.config) has never
+> been run against an IIS server. Treat it as a starting point.
+
+1. Install Node 24, the
+   [HttpPlatformHandler](https://www.iis.net/downloads/microsoft/httpplatformhandler)
+   module and [URL Rewrite](https://www.iis.net/downloads/microsoft/url-rewrite).
+2. Allow the rewrite rule to set the visitor's address, once per server, from an
+   administrator prompt:
+
+   ```bat
+   %windir%\system32\inetsrv\appcmd.exe set config -section:system.webServer/rewrite/allowedServerVariables /+"[name='HTTP_X_FORWARDED_FOR']" /commit:apphost
+   ```
+
+3. Unpack the release into the site folder, copy `deploy\iis\web.config` to the
+   top of it, and install from a command prompt in that folder:
+
+   ```bat
+   set PUPPETEER_CACHE_DIR=C:\slimbooks-puppeteer
+   npm ci --omit=dev
+   ```
+
+   The variable puts Chrome, used for PDF export, where the application pool can
+   read it. Without it Chrome goes into your own profile and PDF export is off.
+4. Copy `.env.example` to `.env` in the same folder. Set `CLIENT_URL`, the
+   three secrets, and `DATA_DIR` and `UPLOAD_DIR` to folders outside it.
+5. Create `C:\slimbooks-logs`. Give the application pool's identity Modify on
+   it, on the data folder and on the upload folder, and Read & execute on
+   `C:\slimbooks-puppeteer`.
+6. Set the application pool to **No Managed Code**, **Start Mode**
+   `AlwaysRunning` and **Idle Time-out** `0`. Recurring invoices and backups run
+   inside the process, so they stop while IIS has it shut down.
+
+The setup code is in the log file under `C:\slimbooks-logs`.
 
 > **URL Rewrite is a prerequisite, not an extra.** HttpPlatformHandler forwards
-> to localhost without adding `X-Forwarded-For`, so an inbound rewrite rule
-> must supply it from `{REMOTE_ADDR}`. Without it the install locks out at
-> around the tenth concurrent user
+> to localhost without adding `X-Forwarded-For`, so the rule in `web.config`
+> supplies it from `{REMOTE_ADDR}`. Without it the install locks out at around
+> the tenth concurrent user
 > ([ADR-0016](../adr/0016-process-managers.md)).
 
 ## Node PaaS (Hostinger and similar)

@@ -99,7 +99,9 @@ notion of a day used everywhere else: both ends inclusive.
 
 ## Importing from a spreadsheet
 
-**Import/Export** accepts a CSV — useful for a bank or card export.
+**Import/Export** reads and writes CSV — useful for a bank or card export. An
+export carries status, notes and the billable flag, so it can be read back in.
+Receipt files are not in it.
 
 - Some legacy column spellings are accepted, so exports from older software
   often work unchanged.

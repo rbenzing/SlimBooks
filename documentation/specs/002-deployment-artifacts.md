@@ -1,7 +1,8 @@
 # Spec 002: Per-host deployment artifacts
 
-**Status:** Docker implemented and verified. systemd, IIS and PaaS artifacts
-still designed only.
+**Status:** Docker implemented and verified. The systemd and IIS files are in
+`deploy/` and have not been run on those hosts. The PaaS notes are in the
+deployment guide.
 
 ## Purpose
 

@@ -20,7 +20,7 @@ const { databaseHealthService: health } = await import('./DatabaseHealthService.
 const REAL_TABLES = [
   'users', 'clients', 'invoices', 'invoice_items', 'payments', 'expenses',
   'invoice_design_templates', 'recurring_invoice_templates', 'settings',
-  'project_settings', 'reports', 'counters'
+  'project_settings', 'reports', 'counters', 'expense_receipts'
 ];
 
 beforeEach(() => {
@@ -115,7 +115,7 @@ describe('getTableCount', () => {
 
     expect(await health.getTableCount('clients')).toBe(12);
     expect(flattenSql(db.getOne.mock.calls[0][0] as string))
-      .toBe('SELECT COUNT(*) as count FROM clients');
+      .toBe('SELECT COUNT(*) as count FROM clients WHERE deleted_at IS NULL');
   });
 
   it('refuses to build a statement from an unvalidated name', async () => {
@@ -153,6 +153,18 @@ describe('getDatabaseStatistics', () => {
     }
   });
 
+  // A deleted record is gone from every screen, so it is not part of the contents.
+  it('leaves deleted records out of the counts', async () => {
+    db.getOne.mockReturnValue({ count: 1 });
+
+    await health.getDatabaseStatistics();
+
+    const clients = db.getOne.mock.calls.map(call => flattenSql(call[0] as string)).find(sql => /FROM clients/.test(sql));
+    expect(clients).toContain('WHERE deleted_at IS NULL');
+    const settings = db.getOne.mock.calls.map(call => flattenSql(call[0] as string)).find(sql => /FROM settings/.test(sql));
+    expect(settings).not.toContain('deleted_at');
+  });
+
   it('reports a non-zero template count when templates exist', async () => {
     db.getOne.mockReturnValue({ count: 3 });
 
@@ -167,7 +179,7 @@ describe('getDatabaseStatistics', () => {
     const stats = await health.getDatabaseStatistics();
 
     expect(Object.keys(stats).sort())
-      .toEqual(['clients', 'expenses', 'invoices', 'payments', 'templates', 'users']);
+      .toEqual(['clients', 'expenses', 'invoices', 'payments', 'receipts', 'settings', 'templates', 'users']);
     for (const value of Object.values(stats)) {
       expect(typeof value).toBe('number');
     }

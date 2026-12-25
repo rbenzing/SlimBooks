@@ -21,10 +21,22 @@ Upgrade instructions live in
   names receipt files and payment methods.
 - The audit log records payments Stripe books or takes back and invoices raised
   by recurring billing.
+- CSV exports carry every column that changes money or tax: a payment's invoice
+  number and **Not a sale**, an expense's status, notes and billable flag, and a
+  client's tax ID and notes. Importing a payment links it to the invoice with
+  that number.
+- A systemd unit in `deploy/systemd/` and a `web.config` for IIS in
+  `deploy/iis/`. The IIS one has not been run on an IIS server.
+- The release tarball carries the licence, `deploy/` and the secret generators.
 
 ### Changed
 
 - New installs start on the cash basis. Existing installs keep their setting.
+- **Settings > Backup & Restore** shows row counts the server takes, including
+  receipts, and says when logos are not part of the database download.
+- The Raspberry Pi script no longer installs its own nightly copy, which missed
+  receipts. The app's backups do the job. To remove the old cron job, see
+  [the Pi guide](documentation/operations/raspberry-pi.md#installed-before-41).
 - Saving changed amounts on a sent or overdue invoice asks first.
 - The dashboard's revenue follows your accounting method, without sales tax and
   net of refunds, as the reports count it.
@@ -53,6 +65,12 @@ Upgrade instructions live in
   marking fully paid invoices paid.
 - Uploading a database with missing columns is refused and the current books are
   kept. Before, it reported success.
+- A new client's tax ID and notes were not saved. Both were dropped when the
+  client was created, including by CSV import; editing saved them. Check the
+  clients you added.
+- Importing a CSV broke on line breaks inside a quoted field.
+- CSV import skipped expenses with no description, which the expense form allows.
+- "Add your first client" on the invoice screen did nothing.
 
 ## [4.0.0] — 2026-12-24
 

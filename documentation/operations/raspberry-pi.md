@@ -19,8 +19,8 @@ sudo reboot
 
 `scripts/setup-raspberry-pi.sh` installs Docker and Docker Compose and Node.js,
 creates `/opt/slimbooks`, configures the `ufw` firewall if it is present, adds
-a systemd unit, sets up logrotate, installs a backup script at
-`/usr/local/bin/slimbooks-backup`, and schedules it daily at 02:00 via cron.
+a systemd unit and sets up logrotate. It installs no backup job: the
+application [backs itself up](#backups).
 
 Then:
 
@@ -119,20 +119,37 @@ Container logs are capped by the json-file driver at 3 files × 10 MB.
 
 ## Backups
 
-The setup script installs `/usr/local/bin/slimbooks-backup` and runs it daily
-at 02:00.
+The application backs itself up daily while it is running, into
+`/opt/slimbooks/data/backups` on the Pi. A dump there holds the whole database;
+receipts and logos are copied into `receipts/` and `uploads/` beside it.
+**Settings → Backup & Restore** shows the date of the last one.
+
+That folder is on the same SD card as the database, so copy it to another
+machine. Run this from that machine, not from the Pi:
 
 ```bash
-/usr/local/bin/slimbooks-backup      # run one now
-ls -la /opt/slimbooks-backups/
+rsync -a pi@<pi-address>:/opt/slimbooks/data/backups/ ./slimbooks-backups/
 ```
 
-It uses `sqlite3 .backup` when available — which is safe against a running
-server, unlike copying a WAL database — and falls back to `cp` otherwise. It
-also archives `uploads/`, and deletes both kinds of artifact after 7 days.
+"Permission denied" means the dumps belong to another user: the container runs as
+1001 unless `.env` sets `DOCKER_UID` and `DOCKER_GID`. On an older install, set
+them as [upgrading to 4.0.0](upgrading.md#to-400) describes.
 
-If no database is found it warns and backs up nothing rather than silently
-archiving an empty directory. See [backup and restore](backup-and-restore.md).
+The dumps contain password hashes and mail and payment keys, so keep the copy
+somewhere private. `.env` is not in them; keep a copy of it too. See
+[backup and restore](backup-and-restore.md).
+
+### Installed before 4.1?
+
+Earlier versions of the setup script added their own cron job. It only copied
+the database and `uploads/`, not receipts. To remove it:
+
+```bash
+crontab -l | grep -v slimbooks-backup | crontab -
+sudo rm /usr/local/bin/slimbooks-backup
+```
+
+Its old copies stay in `/opt/slimbooks-backups`.
 
 ## Troubleshooting
 

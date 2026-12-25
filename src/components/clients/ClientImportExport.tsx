@@ -3,7 +3,7 @@ import React, { useState, useCallback } from 'react';
 import { Upload, Download, FileText, CheckCircle, AlertCircle } from 'lucide-react';
 import Modal from '@/components/ui/modal.cpt';
 import { authenticatedFetch } from '@/utils/api';
-import { exportToCSV, parseCSV, validateClientData } from '@/utils/data';
+import { asText, exportToCSV, parseCSV, validateClientData } from '@/utils/data';
 import { toast } from 'sonner';
 import { themeClasses, getIconColorClasses, getButtonClasses } from '@/utils/themeUtils.util';
 import { ImportResult } from '@/components/ui/ImportResult.cpt';
@@ -47,17 +47,19 @@ export const ClientImportExport: React.FC<ImportExportProps> = ({ onClose, onImp
       }
 
       const exportData = clients.map(client => ({
-        name: client.name,
-        first_name: client.first_name || '',
-        last_name: client.last_name || '',
-        email: client.email || '',
-        phone: client.phone || '',
-        company: client.company || '',
-        address: client.address || '',
-        city: client.city || '',
-        state: client.state || '',
-        zipCode: client.zipCode || '',
-        country: client.country || ''
+        name: asText(client.name),
+        first_name: asText(client.first_name || ''),
+        last_name: asText(client.last_name || ''),
+        email: asText(client.email || ''),
+        phone: asText(client.phone || ''),
+        company: asText(client.company || ''),
+        address: asText(client.address || ''),
+        city: asText(client.city || ''),
+        state: asText(client.state || ''),
+        zipCode: asText(client.zipCode || ''),
+        country: asText(client.country || ''),
+        tax_id: asText(client.tax_id || ''),
+        notes: asText(client.notes || '')
       }));
 
       exportToCSV(exportData, `clients-${new Date().toISOString().split('T')[0]}.csv`);

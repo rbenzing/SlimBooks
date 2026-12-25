@@ -63,6 +63,7 @@ Public, except `/detailed`. Used by container and load-balancer probes.
 | GET | `/api/health/detailed` | Admin | The above plus uptime, heap usage, Node version, platform |
 | GET | `/api/health/ready` | — | Readiness |
 | GET | `/api/health/live` | — | Liveness |
+| GET | `/api/health/records` | Admin | Row count per kind of record, leaving out deleted ones |
 
 **`/api/health` and `/api/health/detailed` answer 503 when the database is
 unreachable**, and 200 otherwise. Before 3.0.0 both answered 200 regardless,
@@ -325,6 +326,9 @@ defaults to today (UTC) when a received payment is refunded.
 
 `not_income: true` records money that is not a sale; it is ignored when the
 payment names an invoice.
+
+A bulk-import row may name its invoice by `invoice_number` in place of
+`invoice_id`. An unknown number refuses that row.
 
 `PATCH /api/invoices/:id/status` with `paid` accepts `date` (`YYYY-MM-DD`), the
 day the money was received; without it the UTC day is used.

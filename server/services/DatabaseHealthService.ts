@@ -2,6 +2,7 @@
 // Handles database health checks, statistics, and schema information
 
 import { databaseService } from '../core/DatabaseService.js';
+import { tableSchemas } from '../database/schemas/tables.schema.js';
 
 interface TableInfo {
   cid: number;
@@ -54,6 +55,8 @@ export class DatabaseHealthService {
     expenses: number;
     payments: number;
     users: number;
+    receipts: number;
+    settings: number;
   }> {
     try {
       // There is no `templates` table: templates live in two tables, and
@@ -65,7 +68,9 @@ export class DatabaseHealthService {
           + (await this.getTableCount('recurring_invoice_templates')),
         expenses: await this.getTableCount('expenses'),
         payments: await this.getTableCount('payments'),
-        users: await this.getTableCount('users')
+        users: await this.getTableCount('users'),
+        receipts: await this.getTableCount('expense_receipts'),
+        settings: await this.getTableCount('settings')
       };
 
       return stats;
@@ -84,7 +89,11 @@ export class DatabaseHealthService {
         throw new Error('Invalid table name');
       }
 
-      const result = await databaseService.getOne<{count: number}>(`SELECT COUNT(*) as count FROM ${tableName}`);
+      const softDeleted = tableSchemas.find(table => table.name === tableName)
+        ?.columns.some(column => column.name === 'deleted_at');
+      const result = await databaseService.getOne<{count: number}>(
+        `SELECT COUNT(*) as count FROM ${tableName}${softDeleted ? ' WHERE deleted_at IS NULL' : ''}`
+      );
       return result ? result.count : 0;
     } catch (error) {
       console.error(`Error getting count for table ${tableName}:`, error);

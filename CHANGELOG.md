@@ -12,6 +12,14 @@ Upgrade instructions live in
 
 ## [Unreleased]
 
+## [4.1.0] — 2026-12-25
+
+### Upgrading
+
+- Check the tax ID and notes of clients you added or imported. They were not saved.
+- On a Raspberry Pi set up before 4.1, remove the old backup cron job. See
+  [the Pi guide](documentation/operations/raspberry-pi.md#installed-before-41).
+
 ### Added
 
 - Expense categories **Owner's Draw / Personal** and **Income Tax Payment**,
@@ -985,6 +993,7 @@ Earlier history is in the git log.
 
 ---
 
+[4.1.0]: https://github.com/rbenzing/SlimBooks/releases/tag/v4.1.0
 [4.0.0]: https://github.com/rbenzing/SlimBooks/releases/tag/v4.0.0
 [3.2.0]: https://github.com/rbenzing/SlimBooks/releases/tag/v3.2.0
 [3.1.3]: https://github.com/rbenzing/SlimBooks/releases/tag/v3.1.3

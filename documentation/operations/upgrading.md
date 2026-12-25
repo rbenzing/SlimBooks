@@ -28,6 +28,19 @@ features are what you expect.
 
 ## Version-specific notes
 
+### To 4.1.0
+
+No manual step is needed to boot.
+
+**Check your clients.** A new client's tax ID and notes were not saved, including
+by CSV import. Add them again where they are missing.
+
+**Raspberry Pi:** the setup script no longer installs its own backup. If yours was
+set up before 4.1, [remove the old cron job](raspberry-pi.md#installed-before-41).
+
+**Run your reports again.** Part-paid invoices and the dashboard's revenue are now
+counted correctly.
+
 ### To 4.0.0
 
 Set `JWT_REFRESH_SECRET` before you restart, or the process will not start.

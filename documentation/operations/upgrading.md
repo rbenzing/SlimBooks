@@ -36,6 +36,39 @@ an administrator session, so set it now even if you are not upgrading yet.
 
 Self-registration is closed unless `FEATURE_SIGNUP=on`.
 
+**Check Settings > General > Time Zone.** It was saved but never used, and now
+decides the day the server writes on money. A saved `America/New_York` may be
+only the old default.
+
+**Check `CLIENT_URL`.** Links in invoice emails now use it. The email no longer
+includes the invoice's notes; the linked page shows them.
+
+**Stripe:** add `charge.refunded`, `charge.dispute.funds_withdrawn` and
+`charge.dispute.funds_reinstated` to your webhook endpoint. Past refunds and
+disputes are not picked up; record them by hand.
+
+**Docker:** run `chmod 700 certs && chmod 644 certs/server.*` once. To have the
+books in `./data` belong to you, set `DOCKER_UID` and `DOCKER_GID` in `.env`.
+Behind a proxy, set `DOCKER_TLS_MODE=proxy`; the compose file overrides
+`TLS_MODE`.
+
+Remove `HOST=localhost`, which older copies of `.env.example` set, unless a proxy
+on the same machine is the only client.
+
+**Scripts that call the API:** `POST /api/email/send` takes `{ invoiceId, kind }`,
+`POST /api/setup` needs `setupCode` (printed in the server log), and
+`GET /api/settings/company` needs a signed-in user. Invoice totals must add up,
+dates must be `YYYY-MM-DD` and unknown statuses are refused.
+
+**Check your books.** Accrual figures now deduct refunds, so undo any adjustment
+you made by hand for that. File sales tax paid to the state under **Sales Tax
+Remitted**, and mark owner transfers and loans recorded as payments **Not a
+sale**.
+
+**Moving to MySQL, or keeping a JSON backup:** upgrade first and export from
+4.0.0. A dump written by 3.x imports without the upgrade's data repairs, such as
+marking fully paid invoices paid.
+
 **Check `NODE_ENV`.** Older copies of `.env.example` set `development`, which
 seeds sample data and shows stack traces. Set `production`.
 

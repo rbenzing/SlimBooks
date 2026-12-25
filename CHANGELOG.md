@@ -12,6 +12,8 @@ Upgrade instructions live in
 
 ## [Unreleased]
 
+## [4.0.0] — 2026-12-24
+
 ### Upgrading
 
 - Accrual figures now deduct refunds. If you adjusted a sale by hand to make up
@@ -70,6 +72,8 @@ Upgrade instructions live in
 
 ### Changed
 
+- **`POST /api/email/send` takes `{ invoiceId, kind }`** in place of a recipient,
+  subject and body. `kind` is `invoice` or `reminder`.
 - A tab left open stays signed in while its refresh token lasts. The "session
   will expire" warning is gone.
 - The public invoice page and its PDF use the chosen invoice template.
@@ -921,6 +925,7 @@ Earlier history is in the git log.
 
 ---
 
+[4.0.0]: https://github.com/rbenzing/SlimBooks/releases/tag/v4.0.0
 [3.2.0]: https://github.com/rbenzing/SlimBooks/releases/tag/v3.2.0
 [3.1.3]: https://github.com/rbenzing/SlimBooks/releases/tag/v3.1.3
 [3.1.2]: https://github.com/rbenzing/SlimBooks/releases/tag/v3.1.2

@@ -7,6 +7,7 @@ import {
   getInvoiceById,
   getPublicInvoiceById,
   generatePublicInvoiceToken,
+  revokePublicInvoiceLinks,
   createInvoice,
   updateInvoice,
   deleteInvoice,
@@ -99,6 +100,13 @@ router.post('/:id/public-token',
   validateRequest,
   requireAuth,
   generatePublicInvoiceToken
+);
+
+router.delete('/:id/public-token',
+  validationSets.updateInvoice.slice(0, 1), // Just ID validation
+  validateRequest,
+  requireAuth,
+  revokePublicInvoiceLinks
 );
 
 export default router;

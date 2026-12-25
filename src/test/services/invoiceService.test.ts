@@ -12,7 +12,7 @@ import type { InvoiceEmailData } from '@/types';
 vi.mock('@/services/email.svc', () => ({
   EmailService: {
     getInstance: () => ({
-      sendEmail: vi.fn().mockResolvedValue({ success: true, message: 'Email sent' })
+      sendInvoice: vi.fn().mockResolvedValue({ success: true, message: 'Email sent' })
     })
   }
 }));
@@ -61,20 +61,6 @@ describe('InvoiceService - Email Functionality', () => {
       expect(result.message).toBeTruthy();
     });
 
-    it('links to a token the server issued, not one made in the browser', async () => {
-      // The browser used to base64 its own; the server rejected every one.
-      mockFetchSuccess({ token: 'server-issued-token' });
-      const sendEmail = vi.fn().mockResolvedValue({ success: true, message: 'sent' });
-      (invoiceService as any).emailService.sendEmail = sendEmail;
-
-      await invoiceService.sendInvoiceEmail({
-        id: 9, invoice_number: 'INV-009', client_name: 'C', client_email: 'c@example.com',
-        amount: 1, due_date: '2026-03-01', status: 'sent'
-      });
-
-      expect(sendEmail.mock.calls[0]![2]).toContain('/invoice/9?token=server-issued-token');
-    });
-
     it('should handle email sending failure', async () => {
       const invoiceData: InvoiceEmailData = {
         id: 1,
@@ -88,7 +74,7 @@ describe('InvoiceService - Email Functionality', () => {
 
       // Mock email service to fail
       const emailService = (invoiceService as any).emailService;
-      emailService.sendEmail = vi.fn().mockResolvedValue({
+      emailService.sendInvoice = vi.fn().mockResolvedValue({
         success: false,
         message: 'Invalid email address'
       });

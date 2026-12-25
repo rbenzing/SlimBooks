@@ -36,6 +36,7 @@ export {
   getInvoiceById,
   getPublicInvoiceById,
   generatePublicInvoiceToken,
+  revokePublicInvoiceLinks,
   createInvoice,
   updateInvoice,
   deleteInvoice,

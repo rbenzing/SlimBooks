@@ -200,7 +200,8 @@ wiring a route to it is all that archiving would need.
 | PATCH | `/api/invoices/:id/status` | Auth | Change status. `paid` also records the outstanding balance as a payment |
 | PATCH | `/api/invoices/:id/sent` | Auth | Mark sent |
 | DELETE | `/api/invoices/:id` | Auth | Delete a draft with no payments; cancel anything else |
-| POST | `/api/invoices/:id/public-token` | Auth | Issue a public link token |
+| POST | `/api/invoices/:id/public-token` | Auth | Issue a public link token, valid 30 days |
+| DELETE | `/api/invoices/:id/public-token` | Auth | Stop every link to this invoice already issued |
 
 Statuses: `draft`, `sent`, `paid`, `overdue`, `cancelled`, `refunded`.
 
@@ -448,22 +449,17 @@ All require authentication; the test and send routes require admin.
 | GET | `/api/email/status` | Auth | Whether email is configured |
 | POST | `/api/email/test-connection` | Admin | **Open a real SMTP connection and authenticate** |
 | POST | `/api/email/test` | Admin | Send a test message |
-| POST | `/api/email/send` | Auth | Send a message. 100 per 15 minutes; each is audited. |
+| POST | `/api/email/send` | Auth | Email an invoice or reminder. 100 per 15 minutes; each is audited. |
 
 `test-connection` really connects, so a wrong password fails there rather than
 silently when an invoice goes out.
 
-**`POST /api/email/send` delivers only to an address this installation already
-holds** — a client row that is not soft-deleted, or a user of the install.
-Anything else is a 400, checked before the SMTP configuration so the refusal
-reads the same whether or not email is set up.
-
-The sender was never the caller's to choose; the recipient was. That made the
-endpoint an open mail relay for any account — arbitrary HTML, to any address in
-the world, carrying this installation's domain, SMTP credentials and sending
-reputation, and reachable by anyone who could register when `FEATURE_SIGNUP` is
-on. Sending an invoice or a reminder always addresses a client, so the
-restriction leaves the feature intact.
+**`POST /api/email/send` takes `{ invoiceId, kind }`**, where `kind` is
+`invoice` or `reminder`. The server writes the message and addresses it to that
+invoice's client. A caller cannot choose the recipient, subject or body. The
+invoice's notes are not mailed; they are on the linked page. A signed-in user can
+still create a client and an invoice and send it, so the client name (100
+characters) and invoice number (50) are text they choose.
 
 ## Stripe — `/api/stripe`
 

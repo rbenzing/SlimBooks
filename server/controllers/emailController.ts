@@ -4,7 +4,8 @@
 import { auditService, actorIp } from '../services/AuditService.js';
 import { type Request, type Response } from 'express';
 import { emailService } from '../services/EmailService.js';
-import { isValidEmail } from '../utils/email.util.js';
+import { composeInvoiceEmail } from '../services/InvoiceEmailService.js';
+import type { Runtime } from '../runtime/types.js';
 import { asyncHandler, ValidationError } from '../middleware/index.js';
 
 /**
@@ -28,40 +29,17 @@ export const testEmailConnection = asyncHandler(async (req: Request, res: Respon
 });
 
 /**
- * Send an email — invoices and reminders go through here.
- *
- * Any signed-in user may send, because sending an invoice is ordinary work,
- * but neither end of the message is fully theirs to choose. The sender address
- * comes from the configured settings, so this cannot be used to send as someone
- * else; and the recipient must be an address this installation already knows,
- * so it cannot be used to send to anyone else either.
- *
- * Without that second check the endpoint was an open mail relay: arbitrary HTML
- * to any address on the internet, carrying the install's own domain and SMTP
- * reputation, available to every account including one created through open
- * signup.
+ * Send an invoice or a reminder. Any signed-in user may, because it is ordinary
+ * work; they name the invoice, and the server writes and addresses the message.
  */
 export const sendEmail = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-  const { to, subject, html, text } = req.body as {
-    to?: string; subject?: string; html?: string; text?: string;
-  };
+  const { invoiceId, kind } = req.body as { invoiceId?: unknown; kind?: unknown };
 
-  if (!to || typeof to !== 'string' || !isValidEmail(to)) {
-    throw new ValidationError('A valid recipient address is required');
+  if (typeof invoiceId !== 'number' || !Number.isInteger(invoiceId)) {
+    throw new ValidationError('An invoice is required');
   }
-  if (!subject || typeof subject !== 'string') {
-    throw new ValidationError('A subject is required');
-  }
-  if (!html || typeof html !== 'string') {
-    throw new ValidationError('Message content is required');
-  }
-
-  // Checked before the configuration state, so an unknown recipient reads the
-  // same whether or not SMTP happens to be set up. Deliberately the same message
-  // for "no such contact" as for "soft-deleted contact": this endpoint should
-  // not become a way to test which addresses the install holds.
-  if (!(await emailService.isKnownRecipient(to))) {
-    throw new ValidationError('Recipient must be a client or a user of this installation');
+  if (kind !== 'invoice' && kind !== 'reminder') {
+    throw new ValidationError('Kind must be invoice or reminder');
   }
 
   const status = await emailService.getStatus();
@@ -73,7 +51,9 @@ export const sendEmail = asyncHandler(async (req: Request, res: Response): Promi
     );
   }
 
-  const result = await emailService.sendEmail({ to, subject, html, ...(text ? { text } : {}) });
+  const { publicUrl } = (req.app.locals.runtime as Runtime).urls;
+  const message = await composeInvoiceEmail(invoiceId, kind, publicUrl);
+  const result = await emailService.sendEmail(message);
 
   await auditService.record({
     action: 'email.send',
@@ -81,7 +61,9 @@ export const sendEmail = asyncHandler(async (req: Request, res: Response): Promi
     actorUserId: req.user?.id ?? null,
     actorEmail: req.user?.email ?? null,
     ipAddress: actorIp(req),
-    details: { to, subject }
+    targetType: 'invoice',
+    targetId: invoiceId,
+    details: { kind, to: message.to, subject: message.subject }
   });
 
   res.json({ success: true, data: result });

@@ -35,6 +35,8 @@ Upgrade instructions live in
   creates the administrator. Scripts that call `POST /api/setup` must send it as
   `setupCode`.
 - `GET /api/settings/company` now needs a signed-in user.
+- API: `POST /api/email/send` takes `invoiceId` and `kind` (`invoice` or
+  `reminder`). It no longer sends a subject or body you supply.
 - Failed sign-ins lock an account only for the address they came from. Locks in
   place before the upgrade are dropped.
 - `JWT_REFRESH_SECRET` is now required. The server refuses to start without it.
@@ -82,6 +84,14 @@ Upgrade instructions live in
 - The server takes "today" from the Time Zone setting, or its own zone when none
   is saved, for payments and refunds sent without a date, overdue invoices,
   recurring invoices and invoice numbers.
+- Invoice and reminder emails are written by the server, go to the client's
+  current address and use the total. Links in them use `CLIENT_URL`, so check it
+  is the address your clients can reach.
+- The invoice email no longer includes the invoice's notes. The linked page still
+  shows them, so anything a client must read without opening it, such as how to
+  pay, is no longer in the message.
+- MySQL installs, and those with database administration off, no longer show
+  the database download and restore that could not work there.
 - **Settings > Notifications** now controls the popups. Before, it changed
   nothing.
 - PDF counts as available only if Chromium starts. With `FEATURE_PDF=on`, a
@@ -96,6 +106,9 @@ Upgrade instructions live in
 
 - **Books closed through:** nothing may change a figure dated on or before it.
 - **Refund** all or part of a payment.
+- **Revoke shared links**, on the invoice preview, stops every link to that
+  invoice already sent. Restoring a backup taken before the revocation brings
+  those links back until they expire.
 - **Not a sale:** record your own money, loans and transfers without counting
   them as income.
 - Admins are warned on the dashboard when backups are off, failing or stale.

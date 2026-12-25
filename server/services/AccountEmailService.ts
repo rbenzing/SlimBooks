@@ -4,9 +4,7 @@
 // reach the mailbox and nothing else.
 
 import { emailService } from './EmailService.js';
-
-const escapeHtml = (value: string): string =>
-  value.replace(/[&<>"']/g, char => `&#${char.charCodeAt(0)};`);
+import { escapeHtml } from '../shared/documentFormat.util.js';
 
 const send = async (
   to: string,

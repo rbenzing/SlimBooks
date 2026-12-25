@@ -46,6 +46,7 @@ export interface Invoice {
   email_sent_at?: number;
   email_error?: string;
   last_email_attempt?: number;
+  public_link_version?: number;
   created_at: number;
   updated_at: number;
 }

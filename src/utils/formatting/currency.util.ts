@@ -1,4 +1,5 @@
 import { type CurrencySettings } from '@/types';
+import { formatMoney, getCurrencySymbol, withSymbol } from '@shared/documentFormat.util';
 import {
   DEFAULT_CURRENCY_SETTINGS,
   CURRENCY_OPTIONS,
@@ -17,13 +18,12 @@ export {
   DECIMAL_SEPARATOR_OPTIONS
 };
 
+export { getCurrencySymbol };
+export const formatCurrencyWith = (amount: number | undefined | null, settings: CurrencySettings): string =>
+  formatMoney(amount, settings);
+
 let currencySettingsCache: CurrencySettings | null = null;
 let currencySettingsPromise: Promise<CurrencySettings> | null = null;
-
-export const getCurrencySymbol = (currencyCode: string): string => {
-  const currency = CURRENCY_OPTIONS.find(c => c.value === currencyCode);
-  return currency?.symbol || currencyCode;
-};
 
 export const getCurrencySettings = async (): Promise<CurrencySettings> => {
   if (currencySettingsCache) {
@@ -83,56 +83,6 @@ export const saveCurrencySettings = async (settings: CurrencySettings): Promise<
   }
 };
 
-const formatNumber = (amount: number, settings: CurrencySettings): string => {
-  const { decimalPlaces, thousandsSeparator, decimalSeparator } = settings;
-
-  const rounded = Number(amount.toFixed(decimalPlaces));
-
-  const parts = rounded.toFixed(decimalPlaces).split('.');
-  let integerPart = parts[0];
-  const decimalPart = parts[1];
-
-  if (thousandsSeparator !== 'none' && integerPart.length > 3) {
-    const regex = /(\d)(?=(\d{3})+(?!\d))/g;
-    integerPart = integerPart.replace(regex, `$1${thousandsSeparator}`);
-  }
-
-  let result = integerPart;
-  if (decimalPlaces > 0) {
-    result += decimalSeparator + decimalPart;
-  }
-
-  return result;
-};
-
-/**
- * Places the symbol and sign around an already-formatted magnitude.
- * The minus sign belongs outside the symbol — `-$250.00`, not `$-250.00` —
- * which matters for credit notes and refunds.
- */
-const withSymbol = (
-  magnitude: string,
-  symbol: string,
-  isNegative: boolean,
-  symbolPosition: CurrencySettings['symbolPosition']
-): string => {
-  const sign = isNegative ? '-' : '';
-  return symbolPosition === 'before'
-    ? `${sign}${symbol}${magnitude}`
-    : `${sign}${magnitude}${symbol}`;
-};
-
-export const formatCurrencyWith = (
-  amount: number | undefined | null,
-  settings: CurrencySettings
-): string => {
-  const safeAmount = amount || 0;
-  const symbol = getCurrencySymbol(settings.currency);
-  const formattedNumber = formatNumber(Math.abs(safeAmount), settings);
-
-  return withSymbol(formattedNumber, symbol, safeAmount < 0, settings.symbolPosition);
-};
-
 export const formatCurrency = async (
   amount: number | undefined | null,
   customSettings?: Partial<CurrencySettings>
@@ -158,11 +108,7 @@ export const formatCurrencySync = (
 };
 
 export const getCurrencyFormatPreview = (settings: CurrencySettings): string => {
-  const sampleAmount = 1234.56;
-  const symbol = getCurrencySymbol(settings.currency);
-  const formattedNumber = formatNumber(sampleAmount, settings);
-
-  return withSymbol(formattedNumber, symbol, false, settings.symbolPosition);
+  return formatMoney(1234.56, settings);
 };
 
 export const clearCurrencyCache = (): void => {

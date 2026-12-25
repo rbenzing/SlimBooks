@@ -41,6 +41,7 @@ export type AuditAction =
   | 'user.role_change'
   | 'user.unlock'
   | 'email.send'
+  | 'invoice.links_revoked'
   | 'settings.update'
   | 'database.export'
   | 'database.import'

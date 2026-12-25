@@ -106,6 +106,8 @@ export interface Invoice extends BaseEntity {
   email_sent_at?: number;
   email_error?: string;
   last_email_attempt?: number;
+  /** Raised to end the public links already sent. */
+  public_link_version?: number;
 }
 
 export interface LineItem {

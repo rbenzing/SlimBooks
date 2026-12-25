@@ -3,6 +3,7 @@
 
 import { type Request, type Response } from 'express';
 import { invoiceService } from '../services/InvoiceService.js';
+import { auditService, actorIp } from '../services/AuditService.js';
 import { invoiceNumberService } from '../services/InvoiceNumberService.js';
 import {
   AppError,
@@ -165,6 +166,33 @@ export const generatePublicInvoiceToken = asyncHandler(async (req: Request, res:
     if (error instanceof AppError) throw error;
     throw new AppError(errorMessage, 500);
   }
+});
+
+/** End every public link already sent for an invoice. */
+export const revokePublicInvoiceLinks = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+  const invoiceId = parseInt(String(routeParam(req, 'id')), 10);
+  if (isNaN(invoiceId)) {
+    throw new ValidationError('Invalid invoice ID');
+  }
+
+  try {
+    await invoiceService.revokePublicLinks(invoiceId);
+  } catch (error) {
+    if ((error as Error).message === 'Invoice not found') throw new NotFoundError('Invoice');
+    throw error;
+  }
+
+  await auditService.record({
+    action: 'invoice.links_revoked',
+    outcome: 'success',
+    actorUserId: req.user?.id ?? null,
+    actorEmail: req.user?.email ?? null,
+    targetType: 'invoice',
+    targetId: invoiceId,
+    ipAddress: actorIp(req)
+  });
+
+  res.json({ success: true });
 });
 
 /**

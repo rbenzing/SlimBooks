@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Download, Upload, Database, AlertCircle, CheckCircle, BarChart3 } from 'lucide-react';
 import { toast } from 'sonner';
 import { BackupSummary } from '@/components/BackupStatus';
+import { useRuntimeConfig } from '@/hooks/useRuntimeConfig.hook';
 
 interface DatabaseStats {
   clients: number;
@@ -15,6 +16,7 @@ interface DatabaseStats {
 }
 
 export const DatabaseBackupSection = () => {
+  const { data: runtimeConfig } = useRuntimeConfig();
   const [isExporting, setIsExporting] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const [dbStats, setDbStats] = useState<DatabaseStats>({
@@ -237,87 +239,98 @@ export const DatabaseBackupSection = () => {
 
         <BackupSummary />
 
-        {/* Export Section */}
-        <div className="border border-border rounded-lg p-4">
-          <div className="flex items-start space-x-3">
-            <Download className="h-5 w-5 text-blue-600 mt-0.5" />
-            <div className="flex-1">
-              <h4 className="text-sm font-medium text-card-foreground mb-2">Export Database</h4>
-              <p className="text-sm text-muted-foreground mb-4">
-                Download a backup of your entire database including all clients, invoices, templates, expenses, payments, and settings.
-              </p>
-              <button
-                onClick={handleExportDatabase}
-                disabled={isExporting}
-                className="inline-flex items-center px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-md hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              >
-                {isExporting ? (
-                  <>
-                    <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></div>
-                    Exporting...
-                  </>
-                ) : (
-                  <>
-                    <Download className="h-4 w-4 mr-2" />
-                    Export Database
-                  </>
-                )}
-              </button>
+        {runtimeConfig?.databaseFiles === false && (
+          <p className="text-sm text-muted-foreground border border-border rounded-lg p-4">
+            There is no database file to download or restore here, because this install uses MySQL or has
+            database administration switched off. Back up with the database server's own backup tools.
+          </p>
+        )}
+
+        {runtimeConfig?.databaseFiles && (
+          <>
+          {/* Export Section */}
+          <div className="border border-border rounded-lg p-4">
+            <div className="flex items-start space-x-3">
+              <Download className="h-5 w-5 text-blue-600 mt-0.5" />
+              <div className="flex-1">
+                <h4 className="text-sm font-medium text-card-foreground mb-2">Export Database</h4>
+                <p className="text-sm text-muted-foreground mb-4">
+                  Download a backup of your entire database including all clients, invoices, templates, expenses, payments, and settings.
+                </p>
+                <button
+                  onClick={handleExportDatabase}
+                  disabled={isExporting}
+                  className="inline-flex items-center px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-md hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                >
+                  {isExporting ? (
+                    <>
+                      <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></div>
+                      Exporting...
+                    </>
+                  ) : (
+                    <>
+                      <Download className="h-4 w-4 mr-2" />
+                      Export Database
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
           </div>
-        </div>
 
-        {/* Import Section */}
-        <div className="border border-border rounded-lg p-4">
-          <div className="flex items-start space-x-3">
-            <Upload className="h-5 w-5 text-green-600 mt-0.5" />
-            <div className="flex-1">
-              <h4 className="text-sm font-medium text-card-foreground mb-2">Import Database</h4>
-              <p className="text-sm text-muted-foreground mb-4">
-                Restore your database from a previously exported backup file. This will replace all current data.
-              </p>
-              <div className="space-y-3">
-                <div className="flex items-center space-x-2 text-sm text-amber-600 bg-amber-50 dark:bg-amber-900/20 p-3 rounded-md">
-                  <AlertCircle className="h-4 w-4" />
-                  <span>Warning: This will replace all existing data. Make sure to export a backup first.</span>
-                </div>
-                <div className="relative">
-                  <input
-                    type="file"
-                    accept=".db,.sqlite,.sqlite3"
-                    onChange={handleImportDatabase}
-                    disabled={isImporting}
-                    className="block w-full text-sm text-muted-foreground file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-medium file:bg-green-50 file:text-green-700 hover:file:bg-green-100 disabled:opacity-50 disabled:cursor-not-allowed"
-                  />
-                  {isImporting && (
-                    <div className="absolute inset-0 bg-background/50 flex items-center justify-center rounded-md">
-                      <div className="flex items-center text-sm text-muted-foreground">
-                        <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-green-600 mr-2"></div>
-                        Importing...
+          {/* Import Section */}
+          <div className="border border-border rounded-lg p-4">
+            <div className="flex items-start space-x-3">
+              <Upload className="h-5 w-5 text-green-600 mt-0.5" />
+              <div className="flex-1">
+                <h4 className="text-sm font-medium text-card-foreground mb-2">Import Database</h4>
+                <p className="text-sm text-muted-foreground mb-4">
+                  Restore your database from a previously exported backup file. This will replace all current data.
+                </p>
+                <div className="space-y-3">
+                  <div className="flex items-center space-x-2 text-sm text-amber-600 bg-amber-50 dark:bg-amber-900/20 p-3 rounded-md">
+                    <AlertCircle className="h-4 w-4" />
+                    <span>Warning: This will replace all existing data. Make sure to export a backup first.</span>
+                  </div>
+                  <div className="relative">
+                    <input
+                      type="file"
+                      accept=".db,.sqlite,.sqlite3"
+                      onChange={handleImportDatabase}
+                      disabled={isImporting}
+                      className="block w-full text-sm text-muted-foreground file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-medium file:bg-green-50 file:text-green-700 hover:file:bg-green-100 disabled:opacity-50 disabled:cursor-not-allowed"
+                    />
+                    {isImporting && (
+                      <div className="absolute inset-0 bg-background/50 flex items-center justify-center rounded-md">
+                        <div className="flex items-center text-sm text-muted-foreground">
+                          <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-green-600 mr-2"></div>
+                          Importing...
+                        </div>
                       </div>
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
           </div>
-        </div>
 
-        {/* Info Section */}
-        <div className="border border-border rounded-lg p-4 bg-blue-50 dark:bg-blue-900/20">
-          <div className="flex items-start space-x-3">
-            <CheckCircle className="h-5 w-5 text-blue-600 mt-0.5" />
-            <div className="flex-1">
-              <h4 className="text-sm font-medium text-blue-900 dark:text-blue-100 mb-2">Backup Best Practices</h4>
-              <ul className="text-sm text-blue-800 dark:text-blue-200 space-y-1">
-                <li>• Export your database regularly to prevent data loss</li>
-                <li>• Store backups in a secure location (cloud storage, external drive)</li>
-                <li>• Test your backups by importing them in a test environment</li>
-                <li>• Keep multiple backup versions for different time periods</li>
-              </ul>
+          {/* Info Section */}
+          <div className="border border-border rounded-lg p-4 bg-blue-50 dark:bg-blue-900/20">
+            <div className="flex items-start space-x-3">
+              <CheckCircle className="h-5 w-5 text-blue-600 mt-0.5" />
+              <div className="flex-1">
+                <h4 className="text-sm font-medium text-blue-900 dark:text-blue-100 mb-2">Backup Best Practices</h4>
+                <ul className="text-sm text-blue-800 dark:text-blue-200 space-y-1">
+                  <li>• Export your database regularly to prevent data loss</li>
+                  <li>• Store backups in a secure location (cloud storage, external drive)</li>
+                  <li>• Test your backups by importing them in a test environment</li>
+                  <li>• Keep multiple backup versions for different time periods</li>
+                </ul>
+              </div>
             </div>
           </div>
-        </div>
+          </>
+        )}
       </div>
     </div>
   );

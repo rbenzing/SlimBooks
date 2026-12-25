@@ -25,7 +25,7 @@ router.post('/test-connection', requireAdmin, testEmailConnection);
 router.post('/test', requireAdmin, sendTestEmail);
 
 // POST /api/email/send - Send an invoice or reminder. Any signed-in user; the
-// sender address comes from settings, not from the request.
+// server writes the message and addresses it to the invoice's client.
 // Capped well above a billing run, far below what a mail abuser needs.
 router.post('/send', createGeneralRateLimit(15 * 60 * 1000, 100), sendEmail);
 

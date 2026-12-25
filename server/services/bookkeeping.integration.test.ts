@@ -8,6 +8,8 @@
  */
 
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest';
+import jwt from 'jsonwebtoken';
+import { authConfig } from '../config/index.js';
 import express from 'express';
 import { request as httpRequest, type Server } from 'node:http';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -1337,6 +1339,40 @@ describe.each(backends)('bookkeeping on %s', backend => {
       expect(shown.invoiceTemplate).toBe('classic-white');
       expect(shown.currencySettings).toEqual({ currency: 'EUR' });
       expect(shown.dateTimeSettings).toEqual({ dateFormat: 'DD/MM/YYYY', timeFormat: '24-hour' });
+    });
+
+    const opens = async (id: number, token: string) =>
+      invoiceService.getPublicInvoiceById(id, token).then(() => true, () => false);
+
+    it('stops opening once its links are revoked, and a new link works', async () => {
+      const client = await aClient();
+      const id = await anInvoice(client);
+      const other = await anInvoice(client);
+      const link = async (invoice: number) =>
+        (await invoiceService.generatePublicInvoiceToken(invoice, 'https://books.example.com')).token;
+      const [first, second, untouched] = [await link(id), await link(id), await link(other)];
+      expect(await opens(id, first)).toBe(true);
+
+      await invoiceService.revokePublicLinks(id);
+
+      expect(await opens(id, first)).toBe(false);
+      expect(await opens(id, second)).toBe(false);
+      expect(await opens(other, untouched)).toBe(true);
+      expect(await opens(id, await link(id))).toBe(true);
+    });
+
+    it('keeps opening a link sent before links could be revoked, until they are', async () => {
+      const id = await anInvoice(await aClient());
+      const old = jwt.sign({ invoiceId: id, type: 'public_invoice' }, authConfig.jwtSecret, { expiresIn: '30d' });
+      expect(await opens(id, old)).toBe(true);
+
+      await invoiceService.revokePublicLinks(id);
+
+      expect(await opens(id, old)).toBe(false);
+    });
+
+    it('refuses to revoke the links of an invoice that does not exist', async () => {
+      await expect(invoiceService.revokePublicLinks(987654)).rejects.toThrow('Invoice not found');
     });
   });
 

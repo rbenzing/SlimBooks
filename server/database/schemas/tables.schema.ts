@@ -117,6 +117,7 @@ const invoicesSchema: TableSchema = {
     { name: 'email_sent_at', type: 'TIMESTAMP' },
     { name: 'email_error', type: 'TEXT' },
     { name: 'last_email_attempt', type: 'TIMESTAMP' },
+    { name: 'public_link_version', type: 'INTEGER', constraints: ['NOT NULL DEFAULT 0'] },
     { name: 'is_recurring', type: 'INTEGER', constraints: ['DEFAULT 0'] },
     { name: 'recurring_frequency', type: 'TEXT' },
     { name: 'next_due_date', type: 'TEXT' },

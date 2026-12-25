@@ -1,6 +1,7 @@
 // How payments move to and from CSV.
 
 import { toCalendarDay } from './period.util';
+import { asText, isYes } from './import-export.util';
 import { parseDisplayDate } from '@/utils/formatting';
 import { PAYMENT_METHODS, type FieldMapping, type Payment, type PaymentMethod, type PaymentStatus } from '@/types';
 
@@ -67,6 +68,9 @@ export const mapPaymentRow = (
     row.amount = Math.abs(amount);
   }
 
+  delete row.not_income;
+  if (isYes(source.not_income)) row.not_income = true;
+
   delete row.refunded_date;
   if (status === 'refunded' && source.refunded_date) row.refunded_date = toDay(source.refunded_date);
 
@@ -75,11 +79,14 @@ export const mapPaymentRow = (
 
 export const toPaymentExportRow = (payment: Payment) => ({
   date: payment.date,
-  client_name: payment.client_name,
+  client_name: asText(payment.client_name),
   amount: payment.amount.toString(),
   method: payment.method,
-  reference: payment.reference || '',
-  description: payment.description || '',
+  reference: asText(payment.reference || ''),
+  description: asText(payment.description || ''),
   status: payment.status,
-  refunded_date: payment.refunded_date || ''
+  refunded_date: payment.refunded_date || '',
+  // A number names the invoice on any install; an id does not.
+  invoice_number: asText(payment.invoice_number || ''),
+  not_income: payment.not_income ? 'yes' : ''
 });

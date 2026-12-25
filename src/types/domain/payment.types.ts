@@ -16,6 +16,8 @@ export interface Payment {
   refunded_date?: string;
   /** Stored as 0 or 1: received money that is not a sale. */
   not_income?: boolean | number;
+  /** The invoice's number, in lists. */
+  invoice_number?: string | null;
   /** Set when Stripe took the money. */
   stripe_payment_id?: string | null;
   created_at: number;

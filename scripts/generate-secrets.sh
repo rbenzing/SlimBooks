@@ -136,6 +136,6 @@ printf "\n%b🔧 Next Steps:%b\n" "$BLUE" "$NC"
 printf "  1. Review and customize the .env file as needed\n"
 printf "  2. Update CORS_ORIGIN if deploying to a different domain\n"
 printf "  3. Configure optional services (email, OAuth, Stripe) if needed\n"
-printf "  4. Run the deployment script: ./scripts/deploy.sh\n"
+printf "  4. Start the application: npm start, or docker compose up -d\n"
 
 printf "\n%b✅ Your Slimbooks application is now configured with secure secrets!%b\n" "$GREEN" "$NC"

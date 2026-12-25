@@ -19,7 +19,6 @@ interface InvoiceData {
 // (CSV previews, mapped records) that are only shaped into entities once they
 // pass validation, so the input is unknown and every field is optional here.
 interface ExpenseValidationInput {
-  description?: string;
   amount?: number;
   date?: string;
   category?: string;
@@ -131,13 +130,9 @@ export const validateClientData = (client: Partial<Client>): ValidationResult =>
 };
 
 export const validateExpenseData = (expense: unknown): ValidationResult => {
-  const { description, amount, date, category } = expense as ExpenseValidationInput;
+  const { amount, date, category } = expense as ExpenseValidationInput;
   const errors: string[] = [];
   const warnings: string[] = [];
-
-  if (!description || description.trim() === '') {
-    errors.push('Expense description is required');
-  }
 
   if (!amount || amount <= 0) {
     errors.push('Expense amount must be greater than zero');

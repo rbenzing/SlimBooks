@@ -97,7 +97,9 @@ export const PAYMENT_FIELDS: ImportField[] = [
   { key: 'reference', label: 'Reference/Transaction ID', required: false },
   { key: 'description', label: 'Description/Notes', required: false },
   { key: 'status', label: 'Status', required: false },
-  { key: 'refunded_date', label: 'Refund Date', required: false }
+  { key: 'refunded_date', label: 'Refund Date', required: false },
+  { key: 'invoice_number', label: 'Invoice Number', required: false },
+  { key: 'not_income', label: 'Not a Sale (yes/no)', required: false }
 ];
 
 export const CLIENT_FIELDS: ImportField[] = [
@@ -111,7 +113,9 @@ export const CLIENT_FIELDS: ImportField[] = [
   { key: 'city', label: 'City', required: false },
   { key: 'state', label: 'State', required: false },
   { key: 'zipCode', label: 'ZIP Code', required: false },
-  { key: 'country', label: 'Country', required: false }
+  { key: 'country', label: 'Country', required: false },
+  { key: 'tax_id', label: 'Tax ID', required: false },
+  { key: 'notes', label: 'Notes', required: false }
 ];
 
 export const EXPENSE_FIELDS: ImportField[] = [
@@ -121,6 +125,9 @@ export const EXPENSE_FIELDS: ImportField[] = [
   { key: 'category', label: 'Category', required: false },
   { key: 'description', label: 'Description', required: false },
   { key: 'reference', label: 'Reference', required: false },
-  { key: 'tax_amount', label: 'Tax Amount', required: false }
+  { key: 'tax_amount', label: 'Tax Amount', required: false },
+  { key: 'status', label: 'Status', required: false },
+  { key: 'notes', label: 'Notes', required: false },
+  { key: 'is_billable', label: 'Billable (yes/no)', required: false }
 ];
 

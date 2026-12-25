@@ -106,8 +106,9 @@ things before publishing anything:
 
 Publishing is a separate job depending on both of those, so a failure anywhere
 earlier leaves no release behind. It attaches
-`slimbooks-X.Y.Z.tar.gz` — `dist`, `package.json`, `package-lock.json` and
-`.env.example`, ready to drop onto a host alongside `npm ci --omit=dev`.
+`slimbooks-X.Y.Z.tar.gz` — `dist`, `package.json`, `package-lock.json`,
+`.env.example`, `LICENSE`, the secret generators and `deploy/`, ready to drop
+onto a host alongside `npm ci --omit=dev`.
 
 The tarball carries a **build provenance attestation**, so somebody who did not
 build it can establish that it came from this repository and this tag:

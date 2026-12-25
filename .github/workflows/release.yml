@@ -94,7 +94,12 @@ jobs:
             dist \
             package.json \
             package-lock.json \
-            .env.example
+            .env.example \
+            LICENSE \
+            deploy \
+            scripts/generate-secrets.sh \
+            scripts/generate-secrets.bat \
+            scripts/Generate-Secrets.ps1
 
       # Signs a statement that this exact tarball was produced by this workflow,
       # from this commit, and records it against the repository. `gh attestation

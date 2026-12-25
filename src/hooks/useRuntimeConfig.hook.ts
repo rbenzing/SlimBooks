@@ -14,6 +14,7 @@ export interface RuntimeConfig {
   features: Record<string, boolean>;
   /** Whether the database can be downloaded and restored as a file. */
   databaseFiles: boolean;
+  logosInDatabase: boolean;
 }
 
 export const useRuntimeConfig = () =>

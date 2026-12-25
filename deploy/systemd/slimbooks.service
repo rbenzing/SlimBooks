@@ -1,0 +1,27 @@
+# SlimBooks under systemd. Setup: documentation/operations/deployment.md,
+# "Bare Linux (systemd)".
+
+[Unit]
+Description=SlimBooks
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=slimbooks
+Group=slimbooks
+WorkingDirectory=/opt/slimbooks
+EnvironmentFile=/etc/slimbooks/slimbooks.env
+ExecStart=/usr/bin/node dist/server/index.js
+Restart=always
+RestartSec=5
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+PrivateTmp=yes
+# DATA_DIR and UPLOAD_DIR from the environment file. Backups go inside DATA_DIR;
+# if you set BACKUP_DIR somewhere else, add it here or no backup can be written.
+ReadWritePaths=/var/lib/slimbooks/data /var/lib/slimbooks/uploads
+
+[Install]
+WantedBy=multi-user.target

@@ -1,7 +1,7 @@
 /** Expense and client imports must name the rows they leave out, not drop them. */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, configure } from '@testing-library/react';
 
 const { authenticatedFetch } = vi.hoisted(() => ({ authenticatedFetch: vi.fn() }));
 
@@ -31,6 +31,10 @@ const upload = async (container: HTMLElement, opener: string, columns: string[],
 const sent = (key: string) => (JSON.parse((authenticatedFetch.mock.calls[0] as [string, { body: string }])[1].body) as
   Record<string, Array<Record<string, unknown>>>)[key]!;
 
+// These render a whole panel and read a file, which in a full run can take
+// longer than the one second Testing Library waits by default.
+configure({ asyncUtilTimeout: 4000 });
+
 beforeEach(() => {
   vi.clearAllMocks();
   authenticatedFetch.mockResolvedValue({
@@ -49,12 +53,12 @@ describe('importing expenses', () => {
       header,
       '2026-03-10,Acme,Paper,40,Supplies',
       '2026-03-11,Acme,Returned paper,-15,Supplies',
-      '2026-03-12,Acme,,30,Supplies',
+      ',Acme,Undated,30,Supplies',
       '2026-03-13,Acme,Reversal,(12.00),Supplies'
     ]);
 
     expect(await screen.findByText(/Row 3: .*credit or refund/i)).toBeTruthy();
-    expect(screen.getByText(/Row 4: .*description/i)).toBeTruthy();
+    expect(screen.getByText(/Row 4: .*date is required/i)).toBeTruthy();
     expect(screen.getByText(/Row 5: .*credit or refund/i)).toBeTruthy();
     expect(sent('expenses')).toHaveLength(1);
     await waitFor(() => expect(screen.getByText('Failed').nextSibling?.textContent).toBe('3'));

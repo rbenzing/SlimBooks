@@ -93,17 +93,6 @@ Uploads are an ordinary directory:
 tar -czf uploads.tar.gz uploads/
 ```
 
-### The bundled script
-
-`scripts/setup-raspberry-pi.sh` installs `/usr/local/bin/slimbooks-backup` and
-schedules it daily at 02:00. It does exactly the above — `sqlite3 .backup` with
-a `cp` fallback, plus a tar of `uploads/` — writes to `/opt/slimbooks-backups`,
-and deletes both kinds of artifact after 7 days.
-
-It resolves the database as `${DATA_DIR:-$APP_DIR/data}/slimbooks.db`. If no
-database is found there it **warns and backs up nothing**, rather than silently
-archiving an empty directory.
-
 ### From the UI
 
 **Settings → Backup & Restore** downloads the database as

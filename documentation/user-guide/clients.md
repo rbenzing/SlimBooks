@@ -26,7 +26,8 @@ For a full picture across all clients, use the **client report** — see
 
 ## Importing from a spreadsheet
 
-**Import/Export** accepts a CSV.
+**Import/Export** reads and writes CSV. An export includes each client's tax ID
+and notes. It is not a backup; see [backup & restore](settings.md#backup--restore).
 
 - Export from your existing system as CSV.
 - The importer accepts some legacy column spellings for compatibility, so a

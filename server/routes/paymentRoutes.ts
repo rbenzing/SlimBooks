@@ -76,7 +76,11 @@ router.post('/bulk-import',
         const paymentData = payments[i] as PaymentRequest;
         try {
           // Use the payment service directly instead of the controller
-          await paymentService.createPayment(paymentData);
+          const { invoice_number: number } = paymentData;
+          await paymentService.createPayment({
+            ...paymentData,
+            ...(number && !paymentData.invoice_id && { invoice_id: await paymentService.idOfInvoiceNumber(number) })
+          });
           successCount++;
           if (paymentData.date) importedDays.push(paymentData.date);
         } catch (error) {

@@ -1,6 +1,7 @@
 
 import React from 'react';
 import { User, Plus } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { themeClasses } from '@/utils/themeUtils.util';
 import { type Client } from '@/types';
 
@@ -82,10 +83,10 @@ export const ClientSelector: React.FC<ClientSelectorProps> = ({
             <div className="text-center p-6 border border-dashed border-border rounded-lg">
               <User className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
               <p className="text-muted-foreground mb-3">No clients found</p>
-              <button className="flex items-center mx-auto px-3 py-1 text-sm text-primary hover:text-primary/80">
+              <Link to="/clients/new" className="inline-flex items-center px-3 py-1 text-sm text-primary hover:text-primary/80">
                 <Plus className="h-4 w-4 mr-1" />
                 Add your first client
-              </button>
+              </Link>
             </div>
           )}
         </div>

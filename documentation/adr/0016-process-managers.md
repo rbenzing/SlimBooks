@@ -1,7 +1,7 @@
 # ADR-0016: systemd on bare Linux, HttpPlatformHandler on IIS
 
 **Status:** Accepted
-**Date:** 2026-08-12 (designed; artifacts not yet shipped)
+**Date:** 2026-08-12 (designed; artifacts in `deploy/`)
 
 ## Context
 
@@ -50,8 +50,8 @@ unmaintained and awkward on current Windows Server.
   `HOST=127.0.0.1`, so the process does not also bind publicly behind the
   proxy. IIS may supply a named pipe rather than a port, which is why `PORT` is
   never parsed as a number ([ADR-0002](0002-environment-driven-not-host-detected.md)).
-- Neither artifact ships yet. They are specified in
+- They are in `deploy/`, as specified in
   [specs/002-deployment-artifacts.md](../specs/002-deployment-artifacts.md).
-- **Neither can be verified on the development machine.** They ship as reviewed
-  templates, and the documentation says so in those words rather than implying
-  they were booted.
+- **Neither has been booted on its host.** The suite puts their settings through
+  the runtime resolver; no systemd or IIS server has run them. The
+  documentation marks the IIS one as untested.

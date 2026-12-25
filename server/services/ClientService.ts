@@ -108,13 +108,13 @@ export class ClientService {
     await databaseService.executeQuery(`
       INSERT INTO clients (
         id, name, first_name, last_name, email, phone, company, address, city, state,
-        zipCode, country, stripe_customer_id, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        zipCode, country, tax_id, notes, stripe_customer_id, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `, [
       clientRecord.id, clientRecord.name, clientRecord.first_name, clientRecord.last_name,
       clientRecord.email, clientRecord.phone, clientRecord.company, clientRecord.address,
       clientRecord.city, clientRecord.state, clientRecord.zipCode, clientRecord.country,
-      null, clientRecord.created_at, clientRecord.updated_at
+      clientRecord.tax_id, clientRecord.notes, null, clientRecord.created_at, clientRecord.updated_at
     ]);
 
     return nextId;

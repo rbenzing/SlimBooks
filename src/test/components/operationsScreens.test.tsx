@@ -37,9 +37,9 @@ vi.mock('sonner', () => ({
 }));
 vi.mock('@/hooks/useTheme.hook', () => ({ useTheme: () => ({ effectiveTheme: 'light' }) }));
 vi.mock('@/components/BackupStatus', () => ({ BackupSummary: () => null }));
-const config = vi.hoisted(() => ({ databaseFiles: true }));
+const config = vi.hoisted(() => ({ databaseFiles: true, logosInDatabase: false }));
 vi.mock('@/hooks/useRuntimeConfig.hook', () => ({
-  useRuntimeConfig: () => ({ data: { features: { pdf: false }, databaseFiles: config.databaseFiles } })
+  useRuntimeConfig: () => ({ data: { features: { pdf: false }, databaseFiles: config.databaseFiles, logosInDatabase: config.logosInDatabase } })
 }));
 
 import { AppToaster } from '@/components/AppToaster.cpt';
@@ -134,6 +134,23 @@ describe('a failed database restore', () => {
   });
 });
 
+describe('database contents', () => {
+  it('shows the counts the server made, and no others', async () => {
+    fetchMock.mockImplementation(async (url: string) => ({
+      ok: true,
+      json: async () => String(url).includes('/health/records')
+        ? { success: true, data: { clients: 3, invoices: 4, templates: 1, expenses: 5, receipts: 2, payments: 6, users: 1, settings: 9 } }
+        : { success: true }
+    }));
+
+    render(<DatabaseBackupSection />);
+
+    await waitFor(() => expect(screen.getByText('Receipts').previousSibling?.textContent).toBe('2'));
+    expect(screen.getByText('Total Records').previousSibling?.textContent).toBe('31');
+    expect(screen.queryByText('Webhook Logs')).toBeNull();
+  });
+});
+
 describe('database files', () => {
   it('are not offered where they could only fail', () => {
     config.databaseFiles = false;
@@ -143,6 +160,12 @@ describe('database files', () => {
     expect(screen.queryByRole('button', { name: /export database/i })).toBeNull();
     expect(container.querySelector('input[type="file"]')).toBeNull();
     expect(screen.getByText(/database server's own backup tools/i)).toBeTruthy();
+  });
+
+  it('say when a download leaves the logos behind', () => {
+    render(<DatabaseBackupSection />);
+
+    expect(screen.getByText(/logos are files on the server/i)).toBeTruthy();
   });
 
   it('are offered for a SQLite install', () => {

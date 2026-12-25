@@ -49,6 +49,19 @@ router.get('/', async (req: Request, res: Response) => {
 });
 
 /**
+ * What the database holds, for the backup screen
+ */
+router.get('/records', requireAuth, requireAdmin, async (_req: Request, res: Response) => {
+  try {
+    const { databaseHealthService } = await import('../services/DatabaseHealthService.js');
+    res.json({ success: true, data: await databaseHealthService.getDatabaseStatistics() });
+  } catch (error) {
+    console.error('Counting records failed:', error);
+    res.status(500).json({ success: false, error: 'Could not count the records' });
+  }
+});
+
+/**
  * Detailed health check
  */
 router.get('/detailed', requireAuth, requireAdmin, async (req: Request, res: Response) => {

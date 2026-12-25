@@ -8,6 +8,7 @@
 import { Router, type Request, type Response } from 'express';
 import { appConfig } from '../config/index.js';
 import type { Runtime } from '../runtime/types.js';
+import { DatabaseStorage } from '../runtime/databaseStorage.js';
 
 export const createConfigRoutes = (runtime: Runtime): Router => {
   const router: Router = Router();
@@ -19,7 +20,9 @@ export const createConfigRoutes = (runtime: Runtime): Router => {
       publicUrl: runtime.urls.publicUrl,
       features: runtime.features,
       // Downloading and restoring move the SQLite file, which MySQL has none of.
-      databaseFiles: runtime.database.driver === 'sqlite' && !runtime.switchedOff.has('dbAdmin')
+      databaseFiles: runtime.database.driver === 'sqlite' && !runtime.switchedOff.has('dbAdmin'),
+      // Logos kept as files are not in a database download.
+      logosInDatabase: runtime.storage instanceof DatabaseStorage
     });
   });
 

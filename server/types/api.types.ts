@@ -454,6 +454,8 @@ export interface PaymentRequest {
   refunded_date?: string;
   /** Received money that is not a sale; ignored when an invoice is named. */
   not_income?: boolean;
+  /** Names the invoice in a CSV import, in place of its id. */
+  invoice_number?: string;
 }
 
 /**

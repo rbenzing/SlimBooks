@@ -3,7 +3,7 @@ import React, { useState, useCallback } from 'react';
 import { Upload, Download, FileText, CheckCircle, AlertCircle } from 'lucide-react';
 import Modal from '@/components/ui/modal.cpt';
 import { authenticatedFetch } from '@/utils/api';
-import { exportToCSV, parseCSV, validateExpenseData, getDateRangeForPeriod } from '@/utils/data';
+import { asText, isYes, exportToCSV, parseCSV, validateExpenseData, getDateRangeForPeriod } from '@/utils/data';
 import { toast } from 'sonner';
 import { themeClasses, getIconColorClasses, getButtonClasses } from '@/utils/themeUtils.util';
 import { parseDisplayDate } from '@/utils/formatting';
@@ -81,11 +81,13 @@ export const ExpenseImportExport: React.FC<ImportExportProps> = ({
       
       const exportData = expenses.map(expense => ({
         date: expense.date,
-        vendor: expense.vendor,
-        category: expense.category,
+        vendor: asText(expense.vendor || ''),
+        category: asText(expense.category || ''),
         amount: expense.amount,
-        description: expense.description || '',
-        status: expense.status || 'pending'
+        description: asText(expense.description || ''),
+        status: expense.status || 'pending',
+        notes: asText(expense.notes || ''),
+        is_billable: expense.is_billable ? 'yes' : ''
       }));
       
       exportToCSV(exportData, `expenses-${new Date().toISOString().split('T')[0]}.csv`);
@@ -165,6 +167,9 @@ export const ExpenseImportExport: React.FC<ImportExportProps> = ({
         value = raw || 'Other';
       } else if (mapping.dbField === 'status' && !isExpenseStatus(raw)) {
         value = 'pending';
+      } else if (mapping.dbField === 'is_billable') {
+        mappedRow.is_billable = isYes(raw);
+        return;
       } else if (mapping.dbField === 'vendor' && !raw && mappedRow.description) {
         // Use description as vendor if vendor field is empty
         value = row[fieldMappings.find(m => m.dbField === 'description')?.csvField || ''] || 'Unknown Vendor';
@@ -409,7 +414,7 @@ export const ExpenseImportExport: React.FC<ImportExportProps> = ({
                         </td>
                         {EXPENSE_FIELDS.map(field => (
                           <td key={field.key} className="px-4 py-2 text-sm text-foreground">
-                            {field.key === 'amount' ? <FormattedCurrency amount={Number(row[field.key]) || 0} /> : (row[field.key] || '-')}
+                            {field.key === 'amount' ? <FormattedCurrency amount={Number(row[field.key]) || 0} /> : row[field.key] === true ? 'yes' : (row[field.key] || '-')}
                           </td>
                         ))}
                       </tr>

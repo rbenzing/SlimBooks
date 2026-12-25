@@ -62,7 +62,9 @@ client pays again, the sale counts again on that day.
 
 ## Bulk actions
 
-- **Import/Export** — CSV, for a bank export
+- **Import/Export** — CSV, for a bank export. An export carries each payment's
+  invoice number and **Not a sale**; an import links the payment to the invoice
+  with that number, which must already be there
 - **Bulk delete** — for cleaning up after an import that went wrong
 
 As with any import, try it on a test install first if you can.

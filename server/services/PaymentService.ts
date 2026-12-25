@@ -56,7 +56,9 @@ export class PaymentService {
     const { limit = 50, offset = 0 } = options;
     const { status, method, date_from, date_to } = filters;
     
-    let query = 'SELECT * FROM payments';
+    let query = `SELECT *,
+      (SELECT invoice_number FROM invoices WHERE invoices.id = payments.invoice_id) as invoice_number
+      FROM payments`;
     const conditions: string[] = [];
     const params: (string | number | null | boolean)[] = [];
     
@@ -107,6 +109,15 @@ export class PaymentService {
         hasMore: total > offset + limit
       }
     };
+  }
+
+  /** The invoice an imported row names. */
+  async idOfInvoiceNumber(invoiceNumber: string): Promise<number> {
+    const invoice = await databaseService.getOne<{ id: number }>(
+      'SELECT id FROM invoices WHERE invoice_number = ? AND deleted_at IS NULL', [invoiceNumber]
+    );
+    if (!invoice) throw new Error(`No invoice numbered ${invoiceNumber}`);
+    return invoice.id;
   }
 
   /**

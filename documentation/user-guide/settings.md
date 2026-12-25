@@ -121,7 +121,9 @@ tokens last two hours and refresh silently.
 
 ## Backup & restore
 
-Download the database as a file, and restore one.
+Download the database as a file, and restore one. The screen counts what is in
+it. Logos kept as files are not part of the download, and the screen says so
+when that applies: copy the upload folder too.
 
 **Download a backup before any upgrade**, and before any bulk import.
 

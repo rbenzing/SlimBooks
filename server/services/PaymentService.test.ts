@@ -153,12 +153,17 @@ describe('updatePaymentStatus', () => {
   beforeEach(() => db.getOne.mockReturnValue({ id: 1, status: 'pending' }));
 
   it('accepts every payment status', async () => {
-    for (const status of ['received', 'pending', 'failed', 'refunded'] as const) {
+    for (const status of ['received', 'pending', 'failed'] as const) {
       db.reset();
       db.getOne.mockReturnValue({ id: 1, status: 'pending' });
       await expect(paymentService.updatePaymentStatus(1, status)).resolves.toBe(1);
       expect(db.updateRecord.mock.calls[0]![2]).toEqual({ status });
     }
+  });
+
+  it('will not mark money that never arrived as refunded without the day', async () => {
+    await expect(paymentService.updatePaymentStatus(1, 'refunded')).rejects.toThrow(/refund date/i);
+    expect(db.updateRecord).not.toHaveBeenCalled();
   });
 
   it('rejects an invoice status borrowed from the invoices table', async () => {

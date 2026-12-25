@@ -4,7 +4,7 @@
 import { databaseService } from '../core/DatabaseService.js';
 import type { SQLParams } from '../types/database.types.js';
 import { companyToday } from '../utils/companyDay.util.js';
-import { utcCalendarDay } from '../utils/utcTime.util.js';
+import { isCalendarDay, utcCalendarDay } from '../utils/utcTime.util.js';
 
 /**
  * Recurring Invoice Template interface
@@ -50,6 +50,11 @@ interface RecurringInvoiceTemplateData {
   shipping_rate_id?: string;
   notes?: string;
 }
+
+/** The processor issues an invoice on this day, so it has to be a real one. */
+const assertNextDay = (day: string): void => {
+  if (!isCalendarDay(day)) throw new Error('Invalid next invoice date; use YYYY-MM-DD');
+};
 
 /**
  * Recurring Invoice Template Service
@@ -150,6 +155,7 @@ export class RecurringInvoiceTemplateService {
     if (!templateData.next_invoice_date || typeof templateData.next_invoice_date !== 'string') {
       throw new Error('Next invoice date is required');
     }
+    assertNextDay(templateData.next_invoice_date);
 
     // Validate client exists
     const clientExists = await databaseService.getOne(
@@ -199,6 +205,7 @@ export class RecurringInvoiceTemplateService {
     if (!templateData || Object.keys(templateData).length === 0) {
       throw new Error('Template data is required');
     }
+    if (templateData.next_invoice_date !== undefined) assertNextDay(templateData.next_invoice_date);
 
     // Check if template exists
     const existingTemplate = await this.getRecurringTemplateById(id);

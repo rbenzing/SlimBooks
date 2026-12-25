@@ -12,6 +12,26 @@ Upgrade instructions live in
 
 ## [Unreleased]
 
+### Changed
+
+- A payment can no longer be saved as refunded without a refund date, unless it
+  was received, when today is used. This includes CSV imports.
+- The API refuses an invoice status of `refunded` or any other unknown value,
+  and a recurring template date that is not a real `YYYY-MM-DD` day.
+
+### Fixed
+
+- The due date of an invoice with money against it could not be changed,
+  including on invoices saved with "No Tax" or "No Shipping".
+- Adding a pending or failed payment to an invoice marked paid with no payment
+  on record removed its income from cash-basis reports.
+- A Stripe refund that arrived before its payment was lost. Stripe is now asked
+  to send it again.
+- `db:import` of a 3.x export now makes the repairs an upgrade makes, such as
+  marking fully paid invoices paid.
+- Uploading a database with missing columns is refused and the current books are
+  kept. Before, it reported success.
+
 ## [4.0.0] — 2026-12-24
 
 ### Upgrading

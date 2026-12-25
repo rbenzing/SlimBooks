@@ -346,3 +346,33 @@ describe('an export taken while the books are being written to', () => {
     expect(dump.tables.find(t => t.name === 'expense_receipts')!.rows).toHaveLength(1);
   });
 });
+
+describe('a dump written by 3.x', () => {
+  /** A fully paid invoice still reading "sent", as 3.x left them. */
+  const dumpOfPaidBooks = async (): Promise<Awaited<ReturnType<typeof exportDatabase>>> => {
+    await seed();
+    await source.executeQuery(
+      "INSERT INTO users (id, name, email, username, role) VALUES (1, 'A', 'a@b.co', 'a', 'admin')"
+    );
+    await source.executeQuery("UPDATE payments SET status = 'received'");
+    return exportDatabase(source, AT);
+  };
+  const status = async (): Promise<string | undefined> =>
+    (await target.getOne<{ status: string }>('SELECT status FROM invoices'))?.status;
+
+  it('gets the repairs an upgrade would have made', async () => {
+    const dump = await dumpOfPaidBooks();
+    // Columns that 3.x did not have.
+    for (const row of dump.tables.find(table => table.name === 'users')!.rows) delete row.sessions_revoked_at;
+
+    await importDatabase(target, dump);
+
+    expect(await status()).toBe('paid');
+  });
+
+  it('is told apart from a current dump, which is loaded as it is', async () => {
+    await importDatabase(target, await dumpOfPaidBooks());
+
+    expect(await status()).toBe('sent');
+  });
+});

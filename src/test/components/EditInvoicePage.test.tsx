@@ -289,3 +289,85 @@ describe('EditInvoicePage money and sending', () => {
     expect(invoiceService.markInvoiceAsSent).not.toHaveBeenCalled();
   });
 });
+
+describe('EditInvoicePage saving', () => {
+  const FIGURES = [
+    'amount', 'total_amount', 'tax_amount', 'shipping_amount', 'line_items', 'tax_rate_id',
+    'shipping_rate_id', 'description'
+  ];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    clearCurrencyCache();
+    // Saved with "No Tax", which the editor shows as no rate at all.
+    mockApi({ tax_amount: 0, total_amount: 1500, tax_rate_id: '1', line_items: null, description: 'Consulting' });
+  });
+
+  const save = async (): Promise<Record<string, unknown>> => {
+    fireEvent.click(await screen.findByRole('button', { name: /save/i }));
+    await waitFor(() => expect(authenticatedFetch.mock.calls.some(c => c[1]?.method === 'PUT')).toBe(true));
+    const [, init] = authenticatedFetch.mock.calls.find(c => c[1]?.method === 'PUT')!;
+    return JSON.parse(init.body).invoiceData as Record<string, unknown>;
+  };
+
+  it('sends no figures when only the due date changed, so a locked invoice accepts it', async () => {
+    renderPage();
+    await screen.findByDisplayValue('INV-001');
+    await screen.findByText('contact@acme.com');
+
+    fireEvent.change(document.querySelectorAll('input[type="date"]')[1]!, { target: { value: '2026-09-30' } });
+    const sent = await save();
+
+    expect(sent.due_date).toBe('2026-09-30');
+    for (const figure of FIGURES) expect(sent).not.toHaveProperty(figure);
+  });
+
+  it('sends the figures when a line changed', async () => {
+    renderPage();
+    await screen.findByText('contact@acme.com');
+
+    fireEvent.change(await screen.findByDisplayValue('Consulting'), { target: { value: 'Design' } });
+    const sent = await save();
+
+    for (const figure of FIGURES) expect(sent).toHaveProperty(figure);
+    expect(sent.total_amount).toBe(1500);
+  });
+
+  const send = async () => {
+    const button = await screen.findByRole('button', { name: /send/i });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    await waitFor(() => expect(invoiceService.sendInvoiceEmail).toHaveBeenCalled());
+  };
+
+  it('emails the amount of an old invoice that was never given a total', async () => {
+    vi.mocked(getEmailConfigurationStatus).mockResolvedValue({ canSendEmails: true, isConfigured: true } as never);
+    vi.mocked(invoiceService.sendInvoiceEmail).mockResolvedValue({ success: true, message: 'sent' });
+    mockApi({ status: 'draft', tax_amount: 0, total_amount: 0 });
+    renderPage();
+    await screen.findByText('contact@acme.com');
+
+    await send();
+
+    expect(vi.mocked(invoiceService.sendInvoiceEmail).mock.calls[0]![0].amount).toBe(1500);
+  });
+
+  it('saves an undone line change after sending failed part way', async () => {
+    vi.mocked(getEmailConfigurationStatus).mockResolvedValue({ canSendEmails: true, isConfigured: true } as never);
+    vi.mocked(invoiceService.sendInvoiceEmail).mockRejectedValue(new Error('offline'));
+    mockApi({ status: 'draft', tax_amount: 0, total_amount: 1500 });
+    renderPage();
+    await screen.findByText('contact@acme.com');
+    fireEvent.change(await screen.findByDisplayValue('Consulting'), { target: { value: 'Design' } });
+    await send();
+
+    fireEvent.change(screen.getByDisplayValue('Design'), { target: { value: 'Consulting' } });
+    const button = screen.getByRole('button', { name: /save/i });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+
+    const puts = () => authenticatedFetch.mock.calls.filter(c => c[1]?.method === 'PUT');
+    await waitFor(() => expect(puts()).toHaveLength(2));
+    expect(JSON.parse(puts()[1]![1].body).invoiceData.description).toBe('Consulting');
+  });
+});

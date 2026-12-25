@@ -343,31 +343,42 @@ export const EditInvoicePage = () => {
     );
     const shippingAmount = selectedShippingRate ? selectedShippingRate.amount : 0;
 
-    return {
-      invoice_number: data.invoice_number,
-      client_id: selectedClient.id,
-      design_template_id: invoice.design_template_id,
-      recurring_template_id: invoice.recurring_template_id,
+    // Figures go only when they were edited. Rebuilding them from the screen
+    // differs from what is stored (a "No Tax" rate, an invoice without lines),
+    // which an invoice with money against it refuses.
+    const figuresEdited = originalSnapshot === null ||
+      (selectedTaxRate?.id ?? null) !== originalSnapshot.taxRateId ||
+      (selectedShippingRate?.id ?? null) !== originalSnapshot.shippingRateId ||
+      !areLineItemsEqual(lineItems, originalSnapshot.lineItems);
+    const figures = {
       amount: subtotal,
       total_amount: total,
-      status: data.status,
-      // The browser's day; the server's may already be tomorrow.
-      ...(data.status === 'paid' && { paid_date: toCalendarDay(new Date()) }),
-      issue_date: data.issue_date || undefined,
-      due_date: data.due_date,
       description: lineItems.map((i) => i.description).join(', '),
-      stripe_invoice_id: invoice.stripe_invoice_id,
-      type: invoice.type,
-      client_name: selectedClient.name,
-      client_email: selectedClient.email,
-      client_phone: selectedClient.phone,
-      client_address: formatClientAddressSingleLine(selectedClient),
       line_items: JSON.stringify(lineItems),
       tax_amount: taxAmount,
       tax_rate_id: selectedTaxRate && selectedTaxRate.id !== 'saved-tax' ? selectedTaxRate.id : null,
       shipping_amount: shippingAmount,
       shipping_rate_id:
         selectedShippingRate && selectedShippingRate.id !== 'saved-shipping' ? selectedShippingRate.id : null,
+    };
+
+    return {
+      invoice_number: data.invoice_number,
+      client_id: selectedClient.id,
+      design_template_id: invoice.design_template_id,
+      recurring_template_id: invoice.recurring_template_id,
+      ...(figuresEdited && figures),
+      status: data.status,
+      // The browser's day; the server's may already be tomorrow.
+      ...(data.status === 'paid' && { paid_date: toCalendarDay(new Date()) }),
+      issue_date: data.issue_date || undefined,
+      due_date: data.due_date,
+      stripe_invoice_id: invoice.stripe_invoice_id,
+      type: invoice.type,
+      client_name: selectedClient.name,
+      client_email: selectedClient.email,
+      client_phone: selectedClient.phone,
+      client_address: formatClientAddressSingleLine(selectedClient),
       notes: thankYouMessage,
     };
   };
@@ -427,6 +438,14 @@ export const EditInvoicePage = () => {
       if (!payload) return;
 
       await saveInvoice(payload);
+      // The page stays open if sending fails, so later edits compare with what
+      // is now stored.
+      setOriginalSnapshot(saved => saved && {
+        ...saved,
+        lineItems,
+        taxRateId: selectedTaxRate?.id ?? null,
+        shippingRateId: selectedShippingRate?.id ?? null,
+      });
 
       await invoiceService.updateEmailStatus(parseInt(id!), 'sending');
 
@@ -435,7 +454,7 @@ export const EditInvoicePage = () => {
         invoice_number: payload.invoice_number,
         client_name: selectedClient.name,
         client_email: selectedClient.email,
-        amount: payload.total_amount,
+        amount: payload.total_amount || invoice!.total_amount || invoice!.amount,
         due_date: payload.due_date,
         status: 'sent',
         notes: thankYouMessage,

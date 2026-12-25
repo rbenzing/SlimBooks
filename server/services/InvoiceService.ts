@@ -12,7 +12,7 @@ import { amountReceived, balanceOwed, lockInvoice } from './invoiceSettlement.ut
 import { assertOpen, paymentFigures, saleFigures } from './closedBooks.util.js';
 import { paymentService } from './PaymentService.js';
 import { asDocument, asListed } from './billedClient.util.js';
-import { invoiceFigures, MONEY_TOLERANCE } from '../utils/invoiceRules.util.js';
+import { invoiceFigures, INVOICE_STATUSES, MONEY_TOLERANCE } from '../utils/invoiceRules.util.js';
 import { isDeepStrictEqual } from 'node:util';
 import { companyToday } from '../utils/companyDay.util.js';
 import { epochToCalendarDay, isCalendarDay, toEpochMillis, utcNow } from '../utils/utcTime.util.js';
@@ -63,6 +63,12 @@ const assertStatusChange = (from: InvoiceStatus, to: InvoiceStatus, received: nu
   }
   if (to === 'cancelled' && received > MONEY_TOLERANCE) {
     throw new Error('Refund or remove the payments before cancelling this invoice');
+  }
+};
+
+const assertKnownStatus = (status: string | undefined): void => {
+  if (status && !INVOICE_STATUSES.includes(status as InvoiceStatus)) {
+    throw new Error(`Unknown invoice status: ${status}`);
   }
 };
 
@@ -368,6 +374,8 @@ export class InvoiceService {
       }
     }
 
+    assertKnownStatus(invoiceData.status);
+
     // Get next invoice ID
     const nextId = await databaseService.getNextSequence('invoices');
     
@@ -514,6 +522,7 @@ export class InvoiceService {
     }
 
     assertDays(invoiceData);
+    assertKnownStatus(invoiceData.status);
     if (invoiceData.status === 'paid' && existingInvoice.status === 'cancelled') {
       throw new Error('A cancelled invoice cannot be marked paid');
     }

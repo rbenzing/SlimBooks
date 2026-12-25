@@ -7,7 +7,8 @@ import { randomUUID } from 'node:crypto';
 import { basename, dirname, join } from 'node:path';
 import multer from 'multer';
 import Database from 'better-sqlite3';
-import { closeDatabase, initializeDatabase } from '../database/index.js';
+import { activeDatabase, closeDatabase, initializeDatabase } from '../database/index.js';
+import { missingColumns } from '../database/schemas/tables.schema.js';
 import { databaseService } from '../core/DatabaseService.js';
 import { auditService, actorIp } from '../services/AuditService.js';
 import type { Runtime } from '../runtime/types.js';
@@ -281,6 +282,12 @@ export const importDatabase = [
         // Reconnect to the new database
         console.log('Reconnecting to database...');
         await initializeDatabase(runtime);
+
+        // Setup skips a table that already exists, whatever shape it is.
+        const missing = await missingColumns(activeDatabase());
+        if (missing.length > 0) {
+          throw new Error(`The database is missing columns this version needs: ${missing.join(', ')}`);
+        }
 
         // Checkpoint the new database to ensure proper WAL initialization
         try {

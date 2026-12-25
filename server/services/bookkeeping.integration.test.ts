@@ -610,6 +610,17 @@ describe.each(backends)('bookkeeping on %s', backend => {
       expect((await profitAndLoss('cash', '2026-04-01', '2026-04-30')).revenue.total).toBe(100);
     });
 
+    it.each([
+      ['pending'], ['failed']
+    ])('keeps that income when a %s payment is added beside it', async status => {
+      const id = await bill({ status: 'paid' });
+      await databaseService.executeQuery('UPDATE invoices SET paid_date = ? WHERE id = ?', ['2026-04-05', id]);
+
+      await money(id, 10, { status });
+
+      expect((await profitAndLoss('cash', '2026-04-01', '2026-04-30')).revenue.total).toBe(100);
+    });
+
     it('leaves drafts and cancellations out of the invoice and client totals', async () => {
       await books();
 
@@ -714,6 +725,26 @@ describe.each(backends)('bookkeeping on %s', backend => {
 
       expect(reply.status).toBe(400);
       expect((await invoiceService.getInvoiceById(id))!.notes).toBe('before');
+    });
+  });
+
+  describe('values the books do not have', () => {
+    it('refuses an invoice status that does not exist', async () => {
+      await expect(bill({ status: 'refunded' })).rejects.toThrow(/status/i);
+
+      const id = await bill();
+      await expect(invoiceService.updateInvoice(id, { status: 'refunded' } as never)).rejects.toThrow(/status/i);
+      const reply = await call('PUT', `/api/invoices/${id}`, { invoiceData: { status: 'refunded' } });
+      expect(reply.status).toBe(400);
+      expect((await invoiceRow(id))!.status).toBe('sent');
+    });
+
+    it.each([['2026-02-30'], ['2026-02-01T00:00:00Z']])('refuses %s as a next invoice date', async day => {
+      const client = await aClient();
+
+      await expect(aTemplate(client, { next_invoice_date: day })).rejects.toThrow(/date/i);
+      const template = await aTemplate(client);
+      await expect(templates.updateRecurringTemplate(template, { next_invoice_date: day })).rejects.toThrow(/date/i);
     });
   });
 
@@ -826,6 +857,34 @@ describe.each(backends)('bookkeeping on %s', backend => {
 
       await expect(money(id, 110, { date: '2026-02-01' })).rejects.toThrow(/closed through/);
       await expect(money(id, 110, { date: '2025-11-20' })).resolves.toBeGreaterThan(0);
+    });
+
+    const paidWithNoReceipt = async () => {
+      const id = await bill({ issue_date: '2025-04-01' });
+      await databaseService.executeQuery("UPDATE invoices SET status = 'paid', paid_date = '2025-04-05' WHERE id = ?", [id]);
+      return id;
+    };
+
+    it.each([
+      ['pending'], ['failed']
+    ])('allows a %s payment beside closed income, which it leaves alone', async status => {
+      const id = await paidWithNoReceipt();
+      await close();
+
+      await expect(money(id, 110, { date: '2026-02-01', status })).resolves.toBeGreaterThan(0);
+      expect(await income()).toBe(100);
+    });
+
+    it.each([
+      ['received', {}], ['refunded', { refunded_date: '2026-03-01' }]
+    ])('refuses to move closed income by marking a waiting payment %s', async (status, extra) => {
+      const id = await paidWithNoReceipt();
+      const payment = await money(id, 110, { date: '2026-02-01', status: 'pending' });
+      await close();
+
+      await expect(paymentService.updatePayment(payment, { status, ...extra } as never))
+        .rejects.toThrow(/closed through/);
+      expect(await income()).toBe(100);
     });
   });
 
@@ -1143,6 +1202,24 @@ describe.each(backends)('bookkeeping on %s', backend => {
 
       // No time zone saved, so the server's own day, not UTC's.
       expect(await refundedDate(payment)).toBe(new Date().toLocaleDateString('en-CA'));
+    });
+
+    it('refuses a refund with no day, when the money never counted as received', async () => {
+      const invoice = await bill();
+
+      await expect(money(invoice, 10, { status: 'refunded' })).rejects.toThrow(/refund date/i);
+
+      const pending = await money(invoice, 10, { status: 'pending' });
+      await expect(paymentService.updatePaymentStatus(pending, 'refunded')).rejects.toThrow(/refund date/i);
+    });
+
+    it('still lets an old refund without a day be edited', async () => {
+      const payment = await received();
+      await databaseService.executeQuery("UPDATE payments SET status = 'refunded' WHERE id = ?", [payment]);
+
+      await paymentService.updatePayment(payment, { status: 'refunded', description: 'returned' });
+
+      expect(await refundedDate(payment)).toBeNull();
     });
 
     it('forgets the refund day when the payment stops being refunded', async () => {
@@ -1850,6 +1927,31 @@ describe.each(backends)('bookkeeping on %s', backend => {
       await dispute('charge.dispute.funds_reinstated', 'evt_d2');
       expect(await rows(invoice)).toEqual(['received:100', 'refunded:100']);
       expect((await invoiceRow(invoice))!.status).toBe('paid');
+    });
+
+    it('asks Stripe to send a refund again when its payment has not been booked yet', async () => {
+      const invoice = await anInvoice(await aClient());
+      const early = () => deliver('charge.refunded', {
+        id: 'ch_9', payment_intent: 'pi_9', amount_refunded: 10000, currency: 'usd',
+        metadata: { invoice_id: String(invoice) }
+      }, 'evt_early');
+
+      await expect(early()).rejects.toThrow(/not been booked/i);
+      await deliver('payment_intent.succeeded', intentObject(invoice, 'pi_9'), 'evt_paid_late');
+      await early();
+
+      expect(await rows(invoice)).toEqual(['refunded:100']);
+    });
+
+    it('does not ask again once the person has removed the payment', async () => {
+      const invoice = await paidByStripe();
+      const [payment] = await paymentService.getPaymentsByInvoiceId(invoice);
+      await paymentService.deletePayment(payment!.id);
+
+      await expect(deliver('charge.refunded', {
+        id: 'ch_1', payment_intent: 'pi_1', amount_refunded: 10000, currency: 'usd',
+        metadata: { invoice_id: String(invoice) }
+      }, 'evt_after_delete')).resolves.toMatchObject({ handled: false });
     });
 
     it('ignores a refund for a charge it never booked', async () => {

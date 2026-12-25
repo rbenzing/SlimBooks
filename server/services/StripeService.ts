@@ -389,7 +389,8 @@ export class StripeService {
             // The charge reports everything refunded so far, not this refund.
             total: fromStripeAmount(charge.amount_refunded, charge.currency),
             reference: `refund:${intent}`,
-            description: 'Stripe refund'
+            description: 'Stripe refund',
+            metadata: charge.metadata
           });
         }
 
@@ -438,12 +439,14 @@ export class StripeService {
    */
   private async takeBack(
     eventType: string,
-    { intent, total, reference, description }: {
+    { intent, total, reference, description, metadata }: {
       intent: string | null;
       /** Everything that should be booked under this reference. */
       total: number;
       reference: string;
       description: string;
+      /** The charge's, naming the invoice it paid. */
+      metadata?: Stripe.Metadata | null;
     }
   ): Promise<StripeWebhookOutcome> {
     const ignored = { received: true, type: eventType, handled: false } as const;
@@ -477,10 +480,22 @@ export class StripeService {
     }
 
     if (!booked) {
+      // Failing releases the event, so Stripe sends it again. Dropping it would
+      // leave the receipt, booked later, standing at the full amount.
+      if (owed > MONEY_TOLERANCE && await this.findInvoiceByMetadata(metadata) && !await this.everBooked(intent)) {
+        throw new Error(`Stripe ${eventType} for ${intent}: the payment has not been booked yet`);
+      }
       console.warn(`Stripe ${eventType} for ${intent}: no received payment to take it from`);
       return ignored;
     }
     return { received: true, type: eventType, handled: true, ...(invoiceId && { invoice_id: invoiceId }) };
+  }
+
+  /** Whether this charge was ever booked: the claim outlives a removed payment. */
+  private async everBooked(intent: string): Promise<boolean> {
+    return !!await databaseService.getOne(
+      'SELECT event_id FROM stripe_events WHERE event_id = ?', [`payment:${intent}`]
+    );
   }
 
   /** A dispute decided for us: the money arrives again, on the day it returns. */

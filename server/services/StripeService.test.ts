@@ -26,7 +26,8 @@ const createPayment = vi.fn(async () => 42);
 vi.mock('./PaymentService.js', () => ({ paymentService: { createPayment } }));
 
 const getStripeCredentials = vi.fn();
-vi.mock('./SettingsService.js', () => ({ settingsService: { getStripeCredentials } }));
+// No time zone saved, so payments are dated by the server's own day.
+vi.mock('./SettingsService.js', () => ({ settingsService: { getStripeCredentials, getSettingByKey: async () => null } }));
 
 /** The SDK surface this service touches. */
 const stripeApi = {

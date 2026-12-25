@@ -4,13 +4,14 @@
  * fails to open must leave the old books in place.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtempSync, rmSync, copyFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, copyFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import type { Request, Response } from 'express';
 import { initializeDatabase, closeDatabase, activeDatabase } from '../database/index.js';
-import { importDatabase } from './databaseController.js';
+import multer from 'multer';
+import { importDatabase, uploadRefusal } from './databaseController.js';
 
 let dir: string;
 let dbFile: string;
@@ -98,6 +99,8 @@ describe('database import', () => {
 
     expect(result.status).toBeGreaterThanOrEqual(400);
     expect(await clientNames()).toEqual(['Keep me']);
+    // The copy is the same as the books again, and would push out an older one.
+    expect(readdirSync(dir).filter(name => name.includes('.backup-'))).toEqual([]);
   });
 
   it('imports a SlimBooks backup', async () => {
@@ -110,5 +113,37 @@ describe('database import', () => {
 
     expect(result.status).toBe(200);
     expect(await clientNames()).toEqual(['Keep me']);
+  });
+});
+
+describe('copies kept from earlier imports', () => {
+  it('keeps the three newest and removes the rest', async () => {
+    for (const stamp of [1000, 2000, 3000, 4000]) writeFileSync(`${dbFile}.backup-${stamp}`, 'old');
+    writeFileSync(join(dir, 'other.db.backup-1'), 'not ours');
+    const path = join(dir, 'upload.db');
+    await activeDatabase().executeQuery('PRAGMA wal_checkpoint(FULL)');
+    copyFileSync(dbFile, path);
+
+    expect((await upload(path)).status).toBe(200);
+
+    // The copy this import made, and the two newest of the old ones.
+    const kept = readdirSync(dir).filter(name => name.startsWith('live.db.backup-'));
+    expect(kept).toHaveLength(3);
+    expect(kept).toEqual(expect.arrayContaining(['live.db.backup-3000', 'live.db.backup-4000']));
+    expect(readdirSync(dir)).toContain('other.db.backup-1');
+  });
+});
+
+describe('a refused upload', () => {
+  it('says the file is too large and what to do instead', () => {
+    const refusal = uploadRefusal(new multer.MulterError('LIMIT_FILE_SIZE'));
+
+    expect(refusal.status).toBe(413);
+    expect(refusal.error).toMatch(/1 GB/);
+  });
+
+  it('passes on why a file type was refused', () => {
+    expect(uploadRefusal(new Error('Only database files are allowed')))
+      .toEqual({ status: 400, error: 'Only database files are allowed' });
   });
 });

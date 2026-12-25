@@ -57,6 +57,16 @@ const loadPuppeteer: PuppeteerLoader = async () => {
   return (module.default ?? module) as PuppeteerLike;
 };
 
+const LAUNCH_ARGS = [
+  '--no-sandbox',
+  '--disable-setuid-sandbox',
+  '--disable-dev-shm-usage',
+  '--disable-accelerated-2d-canvas',
+  '--no-first-run',
+  '--no-zygote',
+  '--disable-gpu'
+];
+
 /**
  * Whether this host can run Chromium.
  *
@@ -68,21 +78,22 @@ export const isChromiumAvailable = async (
   try {
     const puppeteer = await loader();
     // The path is named whether or not the browser was ever downloaded.
-    return existsSync(await puppeteer.executablePath());
+    if (!existsSync(await puppeteer.executablePath()) || !puppeteer.launch) return false;
+
+    // A downloaded browser can still fail to start, for want of a system
+    // library. Starting it once is the only way to know.
+    try {
+      const browser = await puppeteer.launch({ headless: true, args: LAUNCH_ARGS });
+      await browser.close();
+      return true;
+    } catch (error) {
+      console.warn(`PDF is unavailable: Chromium is installed but did not start: ${(error as Error).message}`);
+      return false;
+    }
   } catch {
     return false;
   }
 };
-
-const LAUNCH_ARGS = [
-  '--no-sandbox',
-  '--disable-setuid-sandbox',
-  '--disable-dev-shm-usage',
-  '--disable-accelerated-2d-canvas',
-  '--no-first-run',
-  '--no-zygote',
-  '--disable-gpu'
-];
 
 class ChromiumPdfProvider implements PdfProvider {
   readonly name = 'chromium';

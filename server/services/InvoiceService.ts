@@ -14,7 +14,8 @@ import { paymentService } from './PaymentService.js';
 import { asDocument, asListed } from './billedClient.util.js';
 import { invoiceFigures, MONEY_TOLERANCE } from '../utils/invoiceRules.util.js';
 import { isDeepStrictEqual } from 'node:util';
-import { epochToCalendarDay, isCalendarDay, toEpochMillis, utcCalendarDay, utcNow } from '../utils/utcTime.util.js';
+import { companyToday } from '../utils/companyDay.util.js';
+import { epochToCalendarDay, isCalendarDay, toEpochMillis, utcNow } from '../utils/utcTime.util.js';
 
 /**
  * `key` is a reserved word in MySQL, so the column is backticked — a quoting
@@ -690,8 +691,8 @@ export class InvoiceService {
     if (paidOn) assertDays({ issue_date: paidOn });
 
     const changes = status === 'paid'
-      // The browser sends its own day; UTC's is already tomorrow on an American evening.
-      ? await this.payBalance(invoice, paidOn || utcCalendarDay(new Date()))
+      // The browser sends its own day; a caller that sends none gets the company's.
+      ? await this.payBalance(invoice, paidOn || await companyToday())
       : (await databaseService.executeQuery(`
           UPDATE invoices
           SET status = ?, updated_at = ${databaseService.dialect.now()}
@@ -779,9 +780,9 @@ export class InvoiceService {
       SELECT i.*, c.name as client_name, c.email as client_email
       FROM invoices i
       LEFT JOIN clients c ON i.client_id = c.id
-      WHERE i.status IN ('sent', 'overdue') AND i.due_date < ${databaseService.dialect.today()}
+      WHERE i.status IN ('sent', 'overdue') AND i.due_date < ?
       ORDER BY i.due_date ASC
-    `);
+    `, [await companyToday()]);
 
     return invoices.map(asListed);
   }

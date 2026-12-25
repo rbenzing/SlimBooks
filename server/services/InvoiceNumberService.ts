@@ -2,6 +2,7 @@
 // Centralized service for generating unique invoice numbers
 
 import { databaseService } from '../core/DatabaseService.js';
+import { companyToday } from '../utils/companyDay.util.js';
 
 /**
  * Service for generating unique invoice numbers
@@ -26,12 +27,14 @@ export class InvoiceNumberService {
       // Get user's invoice numbering settings
       const settings = await this.getInvoiceNumberSettings();
 
+      const today = await companyToday();
+
       // Numbers typed by hand or imported can sit ahead of the counter. Issuing
       // one fails the insert, which rolls the counter back to issue it again.
       let invoiceNumber: string;
       do {
         const counter = await databaseService.getNextSequence('invoice_counter');
-        invoiceNumber = this.formatInvoiceNumber(counter, settings.prefix);
+        invoiceNumber = this.formatInvoiceNumber(counter, settings.prefix, today);
       } while (await this.isTaken(invoiceNumber));
 
       return invoiceNumber;
@@ -66,9 +69,8 @@ export class InvoiceNumberService {
   /**
    * Format invoice number according to pattern
    */
-  private formatInvoiceNumber(counter: number, prefix: string): string {
-    const year = new Date().getFullYear();
-    const month = String(new Date().getMonth() + 1).padStart(2, '0');
+  private formatInvoiceNumber(counter: number, prefix: string, today: string): string {
+    const [year, month] = today.split('-');
     const paddedCounter = String(counter).padStart(4, '0');
 
     // Format: PREFIX-YYYYMM-XXXX (e.g., INV-202412-0001)
@@ -107,9 +109,10 @@ export class InvoiceNumberService {
       );
 
       let nextNumber = counter ? counter.value + 1 : 1;
-      let invoiceNumber = this.formatInvoiceNumber(nextNumber, settings.prefix);
+      const today = await companyToday();
+      let invoiceNumber = this.formatInvoiceNumber(nextNumber, settings.prefix, today);
       while (await this.isTaken(invoiceNumber)) {
-        invoiceNumber = this.formatInvoiceNumber(++nextNumber, settings.prefix);
+        invoiceNumber = this.formatInvoiceNumber(++nextNumber, settings.prefix, today);
       }
       return invoiceNumber;
     } catch (error) {

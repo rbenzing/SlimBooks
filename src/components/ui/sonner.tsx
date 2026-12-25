@@ -4,7 +4,7 @@ import { useTheme } from "@/hooks/useTheme.hook"
 
 type ToasterProps = React.ComponentProps<typeof Sonner>
 
-const Toaster = ({ ...props }: ToasterProps) => {
+const Toaster = ({ toastOptions, ...props }: ToasterProps) => {
   const { effectiveTheme } = useTheme();
 
   return (
@@ -12,6 +12,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
       theme={effectiveTheme as ToasterProps["theme"]}
       className="toaster group"
       toastOptions={{
+        ...toastOptions,
         classNames: {
           toast:
             "group toast group-[.toaster]:bg-background group-[.toaster]:text-foreground group-[.toaster]:border-border group-[.toaster]:shadow-lg",

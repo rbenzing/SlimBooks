@@ -1,10 +1,10 @@
 // Database controller - handles database backup and restore operations
 import { type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import { chmodSync, createReadStream, existsSync, unlinkSync, statSync } from 'fs';
-import { copyFile, rm } from 'fs/promises';
+import { copyFile, readdir, rm } from 'fs/promises';
 import { pipeline } from 'node:stream';
 import { randomUUID } from 'node:crypto';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import multer from 'multer';
 import Database from 'better-sqlite3';
 import { closeDatabase, initializeDatabase } from '../database/index.js';
@@ -29,6 +29,42 @@ import type { Runtime } from '../runtime/types.js';
  */
 let stagedUpload: RequestHandler | null = null;
 
+/** Uploads stream to disk, so this bounds disk use rather than memory. */
+const RESTORE_LIMIT_BYTES = 1024 * 1024 * 1024;
+
+/** How many copies of replaced databases stay beside the live one. */
+const KEPT_COPIES = 3;
+
+/** What to answer when the upload itself is refused. */
+export const uploadRefusal = (error: Error): { status: number; error: string } => {
+  if (error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE') {
+    return {
+      status: 413,
+      error: 'The file is over the 1 GB restore limit. Restore it on the server instead: ' +
+        'stop SlimBooks and put the file in place of the database.'
+    };
+  }
+  // A system error is the server's trouble, and its message names server paths.
+  if ('errno' in error) return { status: 500, error: 'The server could not save the upload.' };
+
+  return { status: 400, error: error.message };
+};
+
+/** Each import leaves a whole copy of the books; only the newest few are kept. */
+const pruneReplacedCopies = async (dbPath: string): Promise<void> => {
+  const prefix = `${basename(dbPath)}.backup-`;
+
+  try {
+    const copies = (await readdir(dirname(dbPath)))
+      .filter(name => name.startsWith(prefix) && /^\d+$/.test(name.slice(prefix.length)))
+      .sort((a, b) => Number(b.slice(prefix.length)) - Number(a.slice(prefix.length)));
+
+    await Promise.all(copies.slice(KEPT_COPIES).map(name => rm(join(dirname(dbPath), name), { force: true })));
+  } catch (error) {
+    console.warn('Could not remove old database copies:', error);
+  }
+};
+
 const stageUpload = (req: Request, res: Response, next: NextFunction): void => {
   if (stagedUpload === null) {
     const runtime = req.app.locals.runtime as Runtime;
@@ -36,7 +72,7 @@ const stageUpload = (req: Request, res: Response, next: NextFunction): void => {
     stagedUpload = multer({
       dest: join(runtime.paths.dataDir, 'imports'),
       limits: {
-        fileSize: 100 * 1024 * 1024, // 100MB limit
+        fileSize: RESTORE_LIMIT_BYTES,
       },
       fileFilter: (_req, file, cb) => {
         // Accept only database files
@@ -49,7 +85,15 @@ const stageUpload = (req: Request, res: Response, next: NextFunction): void => {
     }).single('database');
   }
 
-  stagedUpload(req, res, next);
+  stagedUpload(req, res, (error?: unknown) => {
+    if (!error) {
+      next();
+      return;
+    }
+    console.error('Database upload refused:', error);
+    const refusal = uploadRefusal(error as Error);
+    res.status(refusal.status).json({ success: false, error: refusal.error });
+  });
 };
 
 // Export database
@@ -250,6 +294,7 @@ export const importDatabase = [
 
         // Clean up uploaded file
         unlinkSync(uploadedFilePath);
+        await pruneReplacedCopies(dbPath);
 
         // Written after the swap and reconnect, deliberately. Recorded before,
         // it would land in the database this request is about to overwrite and
@@ -286,14 +331,13 @@ export const importDatabase = [
         try {
           console.log('Reconnecting to database after import failure...');
           await initializeDatabase(runtime);
+          // The books are back, so the copy only takes the place of an older one.
+          await rm(backupPath, { force: true });
         } catch (reconnectError) {
           console.error('Failed to reconnect to database:', reconnectError);
         }
 
         throw importError;
-      } finally {
-        // Clean up backup file after successful import (optional)
-        // Keep backup for safety - could implement cleanup job later
       }
 
     } catch (error) {

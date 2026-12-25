@@ -69,7 +69,8 @@ against them are locked.
 Earlier versions never saved receipt files. The boot log lists the expenses
 that were marked as having one; attach each again. Behind a reverse proxy, allow
 request bodies of at least 11 MB (`client_max_body_size` in nginx, which
-defaults to 1 MB). On MariaDB or MySQL, `max_allowed_packet` must be at least
+defaults to 1 MB). To restore a database from the app through a proxy, allow
+bodies as large as the database. On MariaDB or MySQL, `max_allowed_packet` must be at least
 16 MB.
 
 "Meals & Entertainment" is now two categories, Meals and Entertainment, because

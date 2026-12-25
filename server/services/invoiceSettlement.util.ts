@@ -2,8 +2,8 @@
 
 import { databaseService } from '../core/DatabaseService.js';
 import type { InvoiceStatus } from '../types/index.js';
+import { companyToday } from '../utils/companyDay.util.js';
 import { MONEY_TOLERANCE } from '../utils/invoiceRules.util.js';
-import { utcCalendarDay } from '../utils/utcTime.util.js';
 
 export const amountReceived = async (invoiceId: number): Promise<number> => {
   const row = await databaseService.getOne<{ total: number | null }>(
@@ -62,7 +62,7 @@ export const assertPayable = async (invoiceId: number, amount: number, excluding
  * day after it is due. Returns how many changed.
  */
 export const markOverdueInvoices = async (): Promise<number> => {
-  const today = utcCalendarDay(new Date());
+  const today = await companyToday();
   const now = databaseService.dialect.now();
 
   const late = await databaseService.executeQuery(
@@ -113,7 +113,7 @@ export const settleInvoice = async (invoiceId: number): Promise<void> => {
   }
 
   if (invoice.status === 'paid') {
-    const overdue = !!invoice.due_date && invoice.due_date < utcCalendarDay(new Date());
+    const overdue = !!invoice.due_date && invoice.due_date < await companyToday();
     await databaseService.executeQuery(
       `UPDATE invoices SET status = ?, paid_date = NULL, updated_at = ${now} WHERE id = ?`,
       [overdue ? 'overdue' : 'sent', invoiceId]

@@ -1139,7 +1139,8 @@ describe.each(backends)('bookkeeping on %s', backend => {
 
       await refund(payment);
 
-      expect(await refundedDate(payment)).toBe(new Date().toISOString().slice(0, 10));
+      // No time zone saved, so the server's own day, not UTC's.
+      expect(await refundedDate(payment)).toBe(new Date().toLocaleDateString('en-CA'));
     });
 
     it('forgets the refund day when the payment stops being refunded', async () => {

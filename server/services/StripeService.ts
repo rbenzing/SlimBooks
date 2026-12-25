@@ -17,6 +17,7 @@ import { databaseService } from '../core/DatabaseService.js';
 import { settingsService, type StripeCredentials } from './SettingsService.js';
 import { paymentService } from './PaymentService.js';
 import { balanceOwed } from './invoiceSettlement.util.js';
+import { companyToday } from '../utils/companyDay.util.js';
 import { MONEY_TOLERANCE } from '../utils/invoiceRules.util.js';
 import { toCents } from '../utils/taxYear.util.js';
 import { type Invoice, type Payment } from '../types/index.js';
@@ -98,20 +99,6 @@ export const toStripeAmount = (amount: number, currency: string): number => {
 export const fromStripeAmount = (amount: number, currency: string): number => {
   const factor = ZERO_DECIMAL_CURRENCIES.has(currency.toLowerCase()) ? 1 : 100;
   return amount / factor;
-};
-
-/**
- * Today as a `yyyy-MM-dd` calendar day in the server's timezone.
- *
- * Not `toISOString().split('T')[0]`, which renders the UTC day: a payment taken
- * at 19:00 in New York would be filed under tomorrow's date, and land in the
- * wrong month on every report that groups by it.
- */
-const todayAsCalendarDay = (): string => {
-  const now = new Date();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
-  return `${now.getFullYear()}-${month}-${day}`;
 };
 
 /** The id of a field Stripe sends either as an id or as the whole object. */
@@ -473,7 +460,7 @@ export class StripeService {
     let owed = toCents(total - (await this.takenBack(reference)).total);
     let invoiceId: number | undefined;
     let booked = false;
-    const today = todayAsCalendarDay();
+    const today = await companyToday();
     // The webhook retires the link itself, outside its transaction.
     const quietly = { retireLinks: false, fromStripe: true };
 
@@ -504,7 +491,7 @@ export class StripeService {
     if (!intent || !row || !await this.claim(`reinstated:${dispute.id}`, 'payment')) return ignored;
 
     const paymentId = await paymentService.createPayment({
-      date: todayAsCalendarDay(),
+      date: await companyToday(),
       client_name: row.client_name,
       ...(row.invoice_id && { invoice_id: row.invoice_id }),
       amount: total,
@@ -656,7 +643,7 @@ export class StripeService {
     }
 
     return paymentService.createPayment({
-      date: todayAsCalendarDay(),
+      date: await companyToday(),
       client_name: invoice.client_name || 'Unknown',
       invoice_id: invoice.id,
       amount,

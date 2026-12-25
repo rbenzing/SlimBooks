@@ -21,10 +21,27 @@ describe('isChromiumAvailable', () => {
       .resolves.toBe(false);
   });
 
-  it('reports available when the module loads and resolves an executable', async () => {
-    const loader = async () => ({ executablePath: async () => process.execPath });
+  it('reports available when the browser starts, and closes it again', async () => {
+    const close = vi.fn(async () => undefined);
+    const loader = async () => ({
+      executablePath: async () => process.execPath,
+      launch: async () => ({ close, newPage: vi.fn() })
+    });
 
     await expect(isChromiumAvailable(loader)).resolves.toBe(true);
+    expect(close).toHaveBeenCalled();
+  });
+
+  it('reports unavailable, and says why, when the browser is there but cannot start', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const loader = async () => ({
+      executablePath: async () => process.execPath,
+      launch: async () => { throw new Error('libnss3.so: cannot open shared object file'); }
+    });
+
+    await expect(isChromiumAvailable(loader)).resolves.toBe(false);
+    expect(warn.mock.calls.flat().join(' ')).toContain('libnss3.so');
+    warn.mockRestore();
   });
 
   it('reports unavailable when the module loads but resolves no executable', async () => {
@@ -70,7 +87,10 @@ describe('createPdfProvider', () => {
   });
 
   it('returns a named provider when Chromium is available', async () => {
-    const loader = async () => ({ executablePath: async () => process.execPath });
+    const loader = async () => ({
+      executablePath: async () => process.execPath,
+      launch: async () => ({ close: async () => undefined, newPage: vi.fn() })
+    });
     const provider = await createPdfProvider(true, loader);
 
     expect(provider?.name).toBe('chromium');

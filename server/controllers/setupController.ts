@@ -13,6 +13,7 @@ import { utcNow } from '../utils/utcTime.util.js';
 import { settingsService } from '../services/SettingsService.js';
 import { auditService, actorIp } from '../services/AuditService.js';
 import { validatePasswordAgainstPolicy } from '../shared/passwordPolicy.util.js';
+import { isSetupCode } from '../utils/setupCode.util.js';
 
 /** Thrown when a concurrent request already claimed the first-admin slot. */
 class SetupAlreadyCompletedError extends Error {}
@@ -102,8 +103,8 @@ const repairOrphanedClaim = async (): Promise<void> => {
  * its next setup attempt.
  */
 export const completeSetup = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-  const { name, email, username, password } = req.body as {
-    name?: unknown; email?: unknown; username?: unknown; password?: unknown;
+  const { name, email, username, password, setupCode } = req.body as {
+    name?: unknown; email?: unknown; username?: unknown; password?: unknown; setupCode?: unknown;
   };
 
   if (typeof name !== 'string' || name.trim().length === 0) {
@@ -117,6 +118,11 @@ export const completeSetup = asyncHandler(async (req: Request, res: Response): P
   }
   if (typeof password !== 'string' || password.length === 0) {
     throw new ValidationError('Password is required');
+  }
+
+  if (!isSetupCode(setupCode)) {
+    res.status(403).json({ success: false, error: 'That setup code is not the one in the server log.' });
+    return;
   }
 
   const policy = await settingsService.getPasswordPolicy();

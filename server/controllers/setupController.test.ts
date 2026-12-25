@@ -17,6 +17,7 @@ import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { initializeDatabase, db } from '../database/index.js';
 import setupRoutes from '../routes/setupRoutes.js';
+import { setupCode } from '../utils/setupCode.util.js';
 import { createAuthRoutes } from '../routes/authRoutes.js';
 import type { Runtime } from '../runtime/types.js';
 import { errorHandler, notFoundHandler } from '../middleware/index.js';
@@ -28,7 +29,7 @@ interface Fetched {
 
 const postJson = (url: string, payload: unknown): Promise<Fetched> =>
   new Promise((resolve, reject) => {
-    const data = Buffer.from(JSON.stringify(payload));
+    const data = Buffer.from(JSON.stringify({ setupCode: setupCode(), ...(payload as object) }));
     const req = httpRequest(
       url,
       { method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': data.length } },

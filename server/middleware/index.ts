@@ -12,8 +12,7 @@ export {
   isSessionRevoked,
   verifyToken,
   generateRefreshToken,
-  verifyRefreshToken,
-  isAccountLocked
+  verifyRefreshToken
 } from './auth.js';
 
 // Validation middleware

@@ -166,12 +166,14 @@ Read only when the scheduler feature is enabled.
 | `EMAIL_TOKEN_EXPIRY` | `86400000` | legacy | 24 hours. |
 | `PASSWORD_RESET_EXPIRY` | `3600000` | legacy | 1 hour. |
 | `BCRYPT_ROUNDS` | `12` | legacy | Password hashing cost. |
-| `MAX_FAILED_LOGIN_ATTEMPTS` | `5` | legacy | Before lockout. |
-| `ACCOUNT_LOCKOUT_DURATION` | `1800000` | legacy | 30 minutes. New sign-ins are refused; sessions already open carry on. |
+| `MAX_FAILED_LOGIN_ATTEMPTS` | `5` | legacy | Failures from one address before it may not try that account. |
+| `ACCOUNT_LOCKOUT_DURATION` | `1800000` | legacy | 30 minutes. Other addresses, and sessions already open, carry on. |
 | `REQUIRE_EMAIL_VERIFICATION` | `false` | legacy | |
 
 The first administrator is no longer seeded from an environment variable — it
-is created through the setup wizard shown on an empty install's first boot.
+is created through the setup wizard shown on an empty install's first boot. The
+wizard asks for a setup code, which the server prints in its log while it has no
+accounts. It is derived from `JWT_SECRET`, so it is the same after a restart.
 
 The password policy — minimum length, and whether an uppercase letter,
 lowercase letter, number or special character is required — is not an

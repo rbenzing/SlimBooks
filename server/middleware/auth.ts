@@ -5,7 +5,7 @@ import jwt from 'jsonwebtoken';
 import { type Request, type Response, type NextFunction } from 'express';
 import { authConfig } from '../config/index.js';
 import { authService } from '../services/AuthService.js';
-import { type User, type UserPublic, type UserRole } from '../types/index.js';
+import { type UserPublic, type UserRole } from '../types/index.js';
 
 // Extend the Request interface to include user property
 declare global {
@@ -278,13 +278,3 @@ export const verifyRefreshToken = (token: string): RefreshPayload => {
   return payload;
 };
 
-/**
- * Check if user account is locked
- * @param user - User object
- * @returns True if account is locked
- */
-export const isAccountLocked = (user: User | UserPublic): boolean => {
-  return user.account_locked_until ? new Date(user.account_locked_until) > new Date() : false;
-};
-
-// updateLoginAttempts has been removed - use authService.updateLoginAttempts directly

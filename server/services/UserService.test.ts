@@ -97,7 +97,6 @@ describe('reads', () => {
     await userService.getUserById(1);
     await userService.getAllUsers();
     await userService.getUsersByRole('admin');
-    await userService.getLockedUsers();
     await userService.searchUsers('ada');
 
     const projections = [
@@ -122,14 +121,6 @@ describe('reads', () => {
     await userService.getAllUsers({ limit: 10, offset: 30 });
 
     expect(db.getMany.mock.calls[0][1]).toEqual([10, 30]);
-  });
-
-  it('lists only accounts still inside their lockout window', async () => {
-    await userService.getLockedUsers();
-
-    const sql = flattenSql(db.getMany.mock.calls[0][0] as string);
-    expect(sql).toMatch(/account_locked_until IS NOT NULL/);
-    expect(sql).toContain(`account_locked_until > ${sqliteDialect.now()}`);
   });
 
   it('matches a search term against name, email and username', async () => {
@@ -342,27 +333,7 @@ describe('updateUser', () => {
   });
 });
 
-describe('lockout bookkeeping', () => {
-  it('records the attempt count and the lockout expiry together', async () => {
-    await userService.updateUserLoginAttempts(1, 3, '2026-07-30T12:00:00Z');
-
-    expect(db.queries[0].params).toEqual([3, '2026-07-30T12:00:00Z', 1]);
-  });
-
-  it('clears the lockout when no expiry is given', async () => {
-    await userService.updateUserLoginAttempts(1, 0);
-
-    expect(db.queries[0].params).toEqual([0, null, 1]);
-  });
-
-  it('unlocking resets the counter and the expiry in one statement', async () => {
-    await userService.unlockUser(1);
-
-    const sql = flattenSql(db.queries[0].sql);
-    expect(sql).toMatch(/failed_login_attempts = 0/);
-    expect(sql).toMatch(/account_locked_until = NULL/);
-  });
-
+describe('account bookkeeping', () => {
   it('stamps both the verification flag and its timestamp', async () => {
     await userService.verifyUserEmail(1);
 
@@ -385,12 +356,7 @@ describe('lockout bookkeeping', () => {
     await expect(userService.verifyUserEmail(1)).resolves.toBe(false);
   });
 
-  it('rejects a negative attempt count', async () => {
-    await expect(userService.updateUserLoginAttempts(1, -1)).rejects.toThrow(/attempts/i);
-  });
-
   it('rejects an invalid id everywhere it is taken', async () => {
-    await expect(userService.updateUserLoginAttempts(0, 1)).rejects.toThrow(/id/i);
     await expect(userService.updateUserLastLogin(0)).rejects.toThrow(/id/i);
     await expect(userService.verifyUserEmail(0)).rejects.toThrow(/id/i);
     await expect(userService.unlockUser(0)).rejects.toThrow(/id/i);

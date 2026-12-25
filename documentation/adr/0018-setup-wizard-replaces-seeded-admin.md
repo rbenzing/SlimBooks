@@ -72,6 +72,8 @@ security hole.
   pre-existing, unrelated gap — and the wizard needs a genuine session the
   moment its first step succeeds, so its later, admin-only steps (Stripe)
   can save.
+- **Superseded in 4.0.0:** setup now needs the code printed in the boot log, and
+  failed tries are rate limited. What follows describes 3.x.
 - **`POST /api/setup` is public and carries no dedicated rate limit** — it
   requires no auth (by design, there is no admin yet to authenticate as),
   and unlike `/api/auth/login` it has no login-style attempt throttle of

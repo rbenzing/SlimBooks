@@ -38,10 +38,11 @@ router.get('/', async (req: Request, res: Response) => {
       }
     });
   } catch (error) {
+    console.error('Health check failed:', error);
     res.status(500).json({
       status: 'error',
       database: 'disconnected',
-      error: (error as Error).message,
+      error: 'Health check failed',
       timestamp: new Date().toISOString()
     });
   }
@@ -111,9 +112,10 @@ router.get('/ready', async (req: Request, res: Response) => {
       });
     }
   } catch (error) {
+    console.error('Readiness check failed:', error);
     res.status(503).json({ 
       ready: false,
-      error: (error as Error).message,
+      error: 'Database not ready',
       timestamp: new Date().toISOString()
     });
   }

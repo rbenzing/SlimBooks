@@ -21,7 +21,7 @@ interface AuthContextType {
   loading: boolean;
   login: (email: string, password: string, rememberMe?: boolean) => Promise<AuthResponse>;
   register: (name: string, email: string, password: string, confirmPassword: string) => Promise<AuthResponse>;
-  completeSetup: (name: string, email: string, username: string, password: string) => Promise<AuthResponse>;
+  completeSetup: (name: string, email: string, username: string, password: string, setupCode: string) => Promise<AuthResponse>;
   logout: () => void;
   isAuthenticated: boolean;
   isAdmin: boolean;
@@ -66,12 +66,12 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
         if (token) {
           // An expired access token is replaced while the refresh token lasts.
           if (isTokenExpired(token)) {
-            token = await refreshAccessToken() ? getToken() : null;
+            const result = await refreshAccessToken();
+            if (result === 'refused') clearAuthTokens();
+            token = result === 'renewed' ? getToken() : null;
           }
 
-          if (!token) {
-            clearAuthTokens();
-          } else {
+          if (token) {
             // Token not expired, try to verify with backend
             try {
               const verifiedUser = await authService.verifyToken(token);
@@ -83,9 +83,8 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
                 clearAuthTokens();
               }
             } catch (error) {
+              // The server could not say, so the tokens stay for the next load.
               console.warn('Token verification failed:', error);
-              // Clear tokens on verification error
-              clearAuthTokens();
             }
           }
         }
@@ -164,10 +163,10 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 
 
   const completeSetup = async (
-    name: string, email: string, username: string, password: string
+    name: string, email: string, username: string, password: string, setupCode: string
   ): Promise<AuthResponse> => {
     try {
-      const response = await authService.completeSetup({ name, email, username, password });
+      const response = await authService.completeSetup({ name, email, username, password, setupCode });
 
       if (response.success && response.user && response.session_token) {
         setAuthTokens(response.session_token, response.refresh_token, TokenPersistence.Persistent);

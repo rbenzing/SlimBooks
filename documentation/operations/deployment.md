@@ -112,6 +112,9 @@ values from `openssl rand -hex 32`. Then:
 npm start
 ```
 
+The log prints a **setup code**. Open the app and enter it to create the
+administrator.
+
 If `npm ci` fails building `better-sqlite3`, install `python3`, `make` and a C++
 compiler. To upgrade, back up, stop the app, unpack the new tarball over the
 folder, run `npm ci --omit=dev` again and start. `.env`, `data/` and `uploads/`
@@ -127,6 +130,7 @@ cd SlimBooks
 ./scripts/generate-certificates.sh   # compose sets TLS_MODE=self
 
 docker compose up -d
+docker compose logs | grep "Setup code"   # to create the administrator
 ```
 
 Compose maps `8080:3002`, so the application is reachable on port 8080 of the

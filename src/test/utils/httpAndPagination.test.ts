@@ -79,7 +79,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   getToken.mockReturnValue('access-token');
   isAuthEndpoint.mockReturnValue(false);
-  refreshAccessToken.mockResolvedValue(false);
+  refreshAccessToken.mockResolvedValue('refused');
   fetchMock.mockResolvedValue(jsonOk());
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
@@ -129,7 +129,7 @@ describe('authenticatedFetch', () => {
   it('replays the request once after a successful refresh', async () => {
     // The point of the refresh: the user never sees the expiry.
     fetchMock.mockResolvedValueOnce(failure(401)).mockResolvedValueOnce(jsonOk());
-    refreshAccessToken.mockResolvedValue(true);
+    refreshAccessToken.mockResolvedValue('renewed');
 
     await expect(authenticatedFetch('/api/invoices')).resolves.toBeTruthy();
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -139,7 +139,7 @@ describe('authenticatedFetch', () => {
     fetchMock.mockResolvedValueOnce(failure(401)).mockResolvedValueOnce(jsonOk());
     refreshAccessToken.mockImplementation(async () => {
       getToken.mockReturnValue('fresh-token');
-      return true;
+      return 'renewed';
     });
 
     await authenticatedFetch('/api/invoices');
@@ -150,7 +150,7 @@ describe('authenticatedFetch', () => {
   it('does not replay more than once', async () => {
     // A second 401 means the refresh did not help; retrying would loop.
     fetchMock.mockResolvedValue(failure(401));
-    refreshAccessToken.mockResolvedValue(true);
+    refreshAccessToken.mockResolvedValue('renewed');
 
     await expect(authenticatedFetch('/api/invoices')).rejects.toThrow();
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -159,7 +159,7 @@ describe('authenticatedFetch', () => {
   it('clears the tokens when the refresh fails', async () => {
     // Leaving a dead token behind makes every later call fail silently.
     fetchMock.mockResolvedValue(failure(401));
-    refreshAccessToken.mockResolvedValue(false);
+    refreshAccessToken.mockResolvedValue('refused');
 
     await expect(authenticatedFetch('/api/invoices')).rejects.toThrow();
     expect(clearAuthTokens).toHaveBeenCalled();

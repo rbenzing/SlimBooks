@@ -58,7 +58,8 @@ export const createGeneralRateLimit = (
 
 export const createLoginRateLimit = (
   windowMs = serverConfig.rateLimiting.loginWindowMs,
-  max = serverConfig.rateLimiting.loginMaxRequests
+  max = serverConfig.rateLimiting.loginMaxRequests,
+  counts = (status: number): boolean => status >= 400
 ): RateLimitRequestHandler => {
   return rateLimit({
     windowMs,
@@ -68,6 +69,7 @@ export const createLoginRateLimit = (
       retryAfter: Math.ceil(windowMs / 1000)
     } as RateLimitResponse,
     skipSuccessfulRequests: true, // Don't count successful requests
+    requestWasSuccessful: (_req: Request, res: Response): boolean => !counts(res.statusCode),
     handler: (_req: Request, res: Response): void => {
       res.status(429).json({
         success: false,

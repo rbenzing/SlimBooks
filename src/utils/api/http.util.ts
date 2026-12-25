@@ -65,9 +65,9 @@ export const authenticatedFetch = async (
     if (response.status === 401 && !isAuthEndpoint(url)) {
       const refreshed = await refreshAccessToken();
 
-      if (refreshed) {
+      if (refreshed === 'renewed') {
         response = await send();
-      } else {
+      } else if (refreshed === 'refused') {
         // Nothing left to authenticate with — don't leave a dead token behind.
         clearAuthTokens();
       }

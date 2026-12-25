@@ -353,6 +353,23 @@ const countersSchema: TableSchema = {
 };
 
 /**
+ * Failed sign-ins, counted per account and per address they came from, so that
+ * guessing from one place cannot lock the owner out from another. Keyed by the
+ * address typed, whether or not it has an account.
+ */
+const loginAttemptsSchema: TableSchema = {
+  name: 'login_attempts',
+  columns: [
+    { name: 'email', type: 'TEXT', constraints: ['NOT NULL'] },
+    { name: 'ip', type: 'TEXT', constraints: ['NOT NULL'] },
+    { name: 'failures', type: 'INTEGER', constraints: ['NOT NULL', 'DEFAULT 0'] },
+    { name: 'locked_until', type: 'TIMESTAMP' },
+    { name: 'updated_at', type: 'TIMESTAMP', constraints: ['NOT NULL'] }
+  ],
+  constraints: ['UNIQUE (email, ip)']
+};
+
+/**
  * Scheduler leases — lets one runtime instance claim a scheduled job so two
  * instances do not both run it; leases expire so a killed process does not
  * hold its claim forever.
@@ -453,6 +470,7 @@ export const tableSchemas: TableSchema[] = [
   projectSettingsSchema,
   countersSchema,
   schedulerLeasesSchema,
+  loginAttemptsSchema,
   stripeEventsSchema,
   storedObjectsSchema,
   auditLogSchema

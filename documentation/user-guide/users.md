@@ -44,10 +44,11 @@ Signing out ends your sessions on every device.
 
 ## Unlocking an account
 
-Repeated failed sign-ins lock an account temporarily (see
-[Getting started](README.md#signing-in)). The unlock icon appears only on a
-locked row and clears the lockout immediately — it does not touch the
-password.
+Repeated failed sign-ins lock an account for the network address they came from
+(see [Getting started](README.md#signing-in)). The unlock icon appears only on a
+locked row and clears every such lock immediately — it does not touch the
+password. Changing the password or email address clears them too, and cancels
+any reset link already sent.
 
 If no administrator can sign in, unlock one from the server:
 

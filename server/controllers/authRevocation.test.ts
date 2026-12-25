@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { initializeDatabase, db } from '../database/index.js';
 import setupRoutes from '../routes/setupRoutes.js';
+import { setupCode } from '../utils/setupCode.util.js';
 import userRoutes from '../routes/userRoutes.js';
 import { createAuthRoutes } from '../routes/authRoutes.js';
 import type { Runtime } from '../runtime/types.js';
@@ -52,7 +53,7 @@ const password = 'Correct horse 9 battery!';
 const newPassword = 'Another staple 7 entirely!';
 const email = 'ada@example.com';
 
-const setup = () => send('POST', '/api/setup', { name: 'Ada', email, username: 'ada', password });
+const setup = () => send('POST', '/api/setup', { name: 'Ada', email, username: 'ada', password, setupCode: setupCode() });
 const profile = (token: string) => send('GET', '/api/auth/profile', undefined, token);
 const refresh = (token: string) => send('POST', '/api/auth/refresh-token', { token });
 /** Sessions are ordered against revocations by the millisecond. */

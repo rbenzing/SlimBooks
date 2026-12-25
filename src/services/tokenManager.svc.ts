@@ -104,8 +104,9 @@ export class TokenManagerService {
       return;
     }
 
-    this.refreshToken().then(renewed => {
-      if (!renewed) {
+    // Only a refusal ends the session; otherwise the next check asks again.
+    refreshAccessToken().then(result => {
+      if (result === 'refused') {
         log('Token expired and could not be renewed');
         this.onTokenExpired?.();
       }
@@ -144,7 +145,7 @@ export class TokenManagerService {
 
     // Shared with the fetch layer's 401 handling, so a refresh triggered by
     // expiry monitoring and one triggered by a 401 collapse into one request.
-    const refreshed = await refreshAccessToken();
+    const refreshed = await refreshAccessToken() === 'renewed';
 
     if (!refreshed) {
       warn('Token refresh failed');

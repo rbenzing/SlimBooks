@@ -128,7 +128,7 @@ Administrative. Most routes require admin.
 | PUT | `/api/users/:id` | Admin | Update name, email, username or role. Your own new `email` also needs `currentPassword`. |
 | DELETE | `/api/users/:id` | Admin | Delete |
 | POST | `/api/users/:id/password` | Admin | Set a password. For your own, send `currentPassword`; the response carries a new session. |
-| POST | `/api/users/:id/unlock` | Admin | Clear an account lockout |
+| POST | `/api/users/:id/unlock` | Admin | Clear an account's failed sign-ins |
 | PUT | `/api/users/:id/verify-email` | Admin | Mark email verified |
 
 `GET /api/users/admin-exists` is public so the SPA can decide whether to offer
@@ -362,9 +362,13 @@ Public, for the first-run wizard.
 | GET | `/api/setup/status` |
 | POST | `/api/setup` |
 
+`POST /api/setup` takes `name`, `email`, `username`, `password` and `setupCode`, the
+code the server printed at boot. A wrong or missing code is refused with 403, and
+failed tries are rate limited.
+
 ## Settings — `/api/settings`
 
-The currency and company reads are public; writing the general settings requires
+The currency read is public; writing the general settings requires
 admin.
 
 | Method | Path | Auth |
@@ -374,7 +378,7 @@ admin.
 | POST | `/api/settings` | Admin |
 | PUT | `/api/settings` | Admin |
 | GET | `/api/settings/currency` | — |
-| GET | `/api/settings/company` | — |
+| GET | `/api/settings/company` | Auth |
 | POST | `/api/settings/company` | Admin |
 | POST | `/api/settings/company/logo` | Admin |
 | DELETE | `/api/settings/company/logo` | Admin |

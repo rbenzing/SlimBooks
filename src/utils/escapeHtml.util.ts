@@ -1,5 +1,6 @@
-export const escapeHtml = (value: string): string =>
-  value.replace(/[&<>"']/g, char => `&#${char.charCodeAt(0)};`);
+import { escapeHtml } from '@shared/documentFormat.util';
+
+export { escapeHtml };
 
 /** A copy of `record` with every string field safe to interpolate into HTML. */
 export const escapeHtmlValues = <T extends object>(record: T): T =>

@@ -17,7 +17,9 @@ export const createConfigRoutes = (runtime: Runtime): Router => {
       appName: appConfig.name,
       version: appConfig.version,
       publicUrl: runtime.urls.publicUrl,
-      features: runtime.features
+      features: runtime.features,
+      // Downloading and restoring move the SQLite file, which MySQL has none of.
+      databaseFiles: runtime.database.driver === 'sqlite' && !runtime.switchedOff.has('dbAdmin')
     });
   });
 

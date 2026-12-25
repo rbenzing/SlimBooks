@@ -1,7 +1,8 @@
 
 import { toast } from 'sonner';
 import React, { useState } from 'react';
-import { Download, DollarSign } from 'lucide-react';
+import { Download, DollarSign, Link2Off } from 'lucide-react';
+import { invoiceService } from '@/services/invoices.svc';
 import { formatLocality } from '@/utils/formatting';
 import Modal from '@/components/ui/modal.cpt';
 import { getStatusColor } from '@/utils/themeUtils.util';
@@ -92,10 +93,24 @@ export const InvoiceViewModal: React.FC<InvoiceViewModalProps> = ({ invoice, isO
     }
   };
 
+  const handleRevokeLinks = async () => {
+    if (!invoice) return;
+    if (!confirm('Every link to this invoice that has been sent will stop working. Revoke them?')) return;
+
+    try {
+      await invoiceService.revokePublicLinks(invoice.id);
+      toast.success('Links revoked. Send the invoice again to give a new one.');
+    } catch (error) {
+      toast.error(`Could not revoke the links: ${error instanceof Error ? error.message : 'unknown error'}`);
+    }
+  };
+
   // Withheld while company settings are loading: the invoice body itself
   // hasn't rendered yet, so these actions would be reachable with nothing to act on.
   const showMarkAsPaid = Boolean(!companySettingsLoading && invoice && onMarkAsPaid && invoice.status !== 'paid');
   const showDownloadPdf = Boolean(!companySettingsLoading && invoice && pdfEnabled);
+
+  const showRevokeLinks = Boolean(!companySettingsLoading && invoice);
 
   return (
     <Modal
@@ -104,8 +119,17 @@ export const InvoiceViewModal: React.FC<InvoiceViewModalProps> = ({ invoice, isO
       title="Invoice Preview"
       size="5xl"
       footer={
-        showMarkAsPaid || showDownloadPdf ? (
+        showMarkAsPaid || showDownloadPdf || showRevokeLinks ? (
           <>
+            {showRevokeLinks && (
+              <button
+                onClick={handleRevokeLinks}
+                className="flex items-center justify-center px-3 py-2 border border-border text-foreground rounded-lg hover:bg-muted transition-colors text-sm"
+              >
+                <Link2Off className="h-4 w-4 mr-2" />
+                Revoke shared links
+              </button>
+            )}
             {showMarkAsPaid && invoice && onMarkAsPaid && (
               <button
                 onClick={() => onMarkAsPaid(invoice)}

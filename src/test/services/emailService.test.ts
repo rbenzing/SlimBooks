@@ -3,10 +3,8 @@
  *
  * SMTP now lives on the server, so this service is a client over /api/email and
  * what is worth testing is the contract with it: that a refused connection
- * comes back as an answer rather than an exception, that the sender address is
- * never sent from here, and that the account emails still carry the right
- * links — a reset link with the wrong token means nobody can reset a password,
- * and a literal {{user_name}} reaching a customer is the visible failure.
+ * comes back as an answer rather than an exception, and that nothing about a
+ * message but the invoice it is for is chosen here.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -15,7 +13,6 @@ const { authenticatedFetch } = vi.hoisted(() => ({ authenticatedFetch: vi.fn() }
 vi.mock('@/utils/api', () => ({ authenticatedFetch }));
 
 import { EmailService } from '@/services/email.svc';
-import type { EmailTemplate } from '@/types';
 
 /** Answers as the API does, with the standard envelope. */
 const answers = (body: unknown, ok = true) => {
@@ -107,29 +104,18 @@ describe('testConnection', () => {
   });
 });
 
-describe('sendEmail', () => {
-  it('sends the recipient, subject and both body parts', async () => {
-    await email.sendEmail('client@example.com', 'Invoice INV-1', '<p>Hi</p>', 'Hi');
+describe('sendInvoice', () => {
+  it('names the invoice and nothing else, so the server writes the message', async () => {
+    await email.sendInvoice(7, 'reminder');
 
     expect(lastCall()[0]).toBe('/api/email/send');
-    expect(lastBody()).toEqual({
-      to: 'client@example.com',
-      subject: 'Invoice INV-1',
-      html: '<p>Hi</p>',
-      text: 'Hi'
-    });
-  });
-
-  it('never sends a sender address, which the server decides', async () => {
-    await email.sendEmail('client@example.com', 'Subject', '<p>Hi</p>');
-
-    expect(Object.keys(lastBody())).not.toContain('from');
+    expect(lastBody()).toEqual({ invoiceId: 7, kind: 'reminder' });
   });
 
   it('reports a rejection rather than throwing', async () => {
     answers({ success: false, error: 'Email sending is switched off' }, false);
 
-    await expect(email.sendEmail('a@b.co', 's', '<p>h</p>')).resolves.toEqual({
+    await expect(email.sendInvoice(7, 'invoice')).resolves.toEqual({
       success: false,
       message: 'Email sending is switched off'
     });
@@ -150,87 +136,3 @@ describe('the singleton', () => {
   });
 });
 
-describe('sendTemplateEmail', () => {
-  const template: EmailTemplate = {
-    id: 0,
-    name: 'test',
-    subject: 'Hello {{user_name}}',
-    html_content: '<p>Hi {{user_name}}, visit {{link}}</p>',
-    text_content: 'Hi {{user_name}}, visit {{link}}',
-    created_at: 0,
-    updated_at: 0
-  };
-
-  it('substitutes every placeholder in subject and body', async () => {
-    const spy = vi.spyOn(email, 'sendEmail')
-      .mockResolvedValue({ success: true, message: 'ok' });
-
-    await email.sendTemplateEmail('a@b.co', template, {
-      user_name: 'Ada', link: 'https://example.com'
-    });
-
-    const [, subject, html, text] = spy.mock.calls[0];
-    expect(subject).toBe('Hello Ada');
-    expect(html).toContain('Hi Ada');
-    expect(html).toContain('https://example.com');
-    expect(text).toContain('Hi Ada');
-  });
-
-  it('replaces a placeholder used more than once', async () => {
-    const spy = vi.spyOn(email, 'sendEmail')
-      .mockResolvedValue({ success: true, message: 'ok' });
-
-    await email.sendTemplateEmail(
-      'a@b.co',
-      { ...template, html_content: '<p>{{user_name}} and {{user_name}}</p>' },
-      { user_name: 'Ada', link: 'x' }
-    );
-
-    expect(spy.mock.calls[0][2]).toBe('<p>Ada and Ada</p>');
-  });
-
-  it('handles a template with no text alternative', async () => {
-    const spy = vi.spyOn(email, 'sendEmail')
-      .mockResolvedValue({ success: true, message: 'ok' });
-
-    await email.sendTemplateEmail(
-      'a@b.co', { ...template, text_content: undefined }, { user_name: 'Ada', link: 'x' }
-    );
-
-    expect(spy.mock.calls[0][3]).toBe('');
-  });
-
-  it('reports failure rather than throwing on a malformed template', async () => {
-    await expect(
-      email.sendTemplateEmail('a@b.co', null as unknown as EmailTemplate, {})
-    ).resolves.toMatchObject({ success: false });
-  });
-});
-
-describe('account emails', () => {
-  let spy: ReturnType<typeof vi.spyOn>;
-
-  beforeEach(() => {
-    spy = vi.spyOn(email, 'sendEmail').mockResolvedValue({ success: true, message: 'ok' });
-  });
-
-  it('points the welcome email at sign-in and carries no token', async () => {
-    await email.sendWelcomeEmail('ada@example.com', 'Ada');
-
-    const [, subject, html] = spy.mock.calls[0];
-    expect(subject).toMatch(/welcome/i);
-    expect(html).toContain('/login');
-    expect(html).not.toContain('token=');
-  });
-
-  it('leaves no unsubstituted placeholders in the welcome email', async () => {
-    // A literal {{user_name}} reaching a customer is the visible failure.
-    await email.sendWelcomeEmail('a@b.co', 'Ada');
-
-    const [, subject, html, text] = spy.mock.calls[0];
-    expect(String(subject)).not.toMatch(/\{\{/);
-    expect(String(html)).not.toMatch(/\{\{/);
-    expect(String(text ?? '')).not.toMatch(/\{\{/);
-    expect(String(text)).not.toBe('');
-  });
-});

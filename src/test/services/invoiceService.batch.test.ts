@@ -16,11 +16,11 @@ const { authenticatedFetch, getToken } = vi.hoisted(() => ({
   authenticatedFetch: vi.fn(),
   getToken: vi.fn(() => 'mock-token')
 }));
-const { sendEmail } = vi.hoisted(() => ({ sendEmail: vi.fn() }));
+const { sendInvoice } = vi.hoisted(() => ({ sendInvoice: vi.fn() }));
 
 vi.mock('@/utils/api', () => ({ authenticatedFetch, getToken, API_BASE: '/api' }));
 vi.mock('@/services/email.svc', () => ({
-  EmailService: { getInstance: () => ({ sendEmail }) }
+  EmailService: { getInstance: () => ({ sendInvoice }) }
 }));
 
 import { InvoiceService } from '@/services/invoices.svc';
@@ -56,7 +56,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(console, 'error').mockImplementation(() => {});
   authenticatedFetch.mockResolvedValue(ok({ success: true, data: { invoices: [] } }));
-  sendEmail.mockResolvedValue({ success: true, message: 'Email sent' });
+  sendInvoice.mockResolvedValue({ success: true, message: 'Email sent' });
   // The constructor is private; the singleton is the only way in.
   service = InvoiceService.getInstance();
 });

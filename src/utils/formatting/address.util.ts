@@ -1,3 +1,5 @@
+import { formatAddressLine } from '@shared/documentFormat.util';
+
 interface AddressFields {
   address?: string | null;
   city?: string | null;
@@ -43,28 +45,8 @@ export const formatClientAddress = (fields: AddressFields): string => {
   return addressParts.join('\n');
 };
 
-export const formatClientAddressSingleLine = (fields: AddressFields): string => {
-  if (!fields) return '';
-
-  const { address, city, state, zipCode } = fields;
-
-  const addressParts: string[] = [];
-
-  if (address && address.trim()) {
-    addressParts.push(address.trim());
-  }
-  if (city && city.trim()) {
-    addressParts.push(city.trim());
-  }
-  if (state && state.trim()) {
-    addressParts.push(state.trim());
-  }
-  if (zipCode && zipCode.trim()) {
-    addressParts.push(zipCode.trim());
-  }
-
-  return addressParts.join(', ');
-};
+export const formatClientAddressSingleLine = (fields: AddressFields): string =>
+  fields ? formatAddressLine(fields) : '';
 
 export const formatCompanyAddress = (company: {
   address?: string | null;

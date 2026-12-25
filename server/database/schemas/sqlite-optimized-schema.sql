@@ -128,6 +128,7 @@ CREATE TABLE IF NOT EXISTS invoices (
     email_sent_at INTEGER,
     email_error TEXT CHECK (email_error IS NULL OR length(email_error) <= 500),
     last_email_attempt INTEGER,
+    public_link_version INTEGER NOT NULL DEFAULT 0,
     recurring_period_date TEXT,
     created_at INTEGER NOT NULL DEFAULT (CAST(unixepoch('now', 'subsec') * 1000 AS INTEGER)),
     updated_at INTEGER NOT NULL DEFAULT (CAST(unixepoch('now', 'subsec') * 1000 AS INTEGER)),

@@ -212,6 +212,11 @@ export class InvoiceService {
         throw new Error('Invalid or expired invoice link');
       }
 
+      // A link sent before links could be revoked carries no version.
+      if ((decoded.version ?? 0) !== Number(invoice.public_link_version ?? 0)) {
+        throw new Error('Invalid or expired invoice link');
+      }
+
       // Get company settings for public display (independent reads)
       const [companySettings, invoiceTemplate, currencySettings, dateTimeSettings] = await Promise.all([
         databaseService.getOne<{value: string}>(SETTING_BY_KEY, ['company.company_settings', 'company']),
@@ -249,8 +254,8 @@ export class InvoiceService {
     }
 
     // Verify invoice exists
-    const invoice = await databaseService.getOne<{id: number; invoice_number: string}>(`
-      SELECT i.id, i.invoice_number
+    const invoice = await databaseService.getOne<{id: number; public_link_version: number}>(`
+      SELECT i.id, i.public_link_version
       FROM invoices i
       WHERE i.id = ?
     `, [id]);
@@ -263,6 +268,7 @@ export class InvoiceService {
     const tokenPayload = {
       invoiceId: id,
       type: 'public_invoice',
+      version: Number(invoice.public_link_version ?? 0),
       iat: Math.floor(Date.now() / 1000),
       exp: Math.floor(Date.now() / 1000) + (30 * 24 * 60 * 60) // 30 days
     };
@@ -274,6 +280,18 @@ export class InvoiceService {
       expiresIn: '30d',
       publicUrl: `${publicUrl}/invoice/${id}?token=${token}`
     };
+  }
+
+  /** End every public link already sent for this invoice. */
+  async revokePublicLinks(id: number): Promise<void> {
+    const result = await databaseService.executeQuery(
+      `UPDATE invoices SET public_link_version = public_link_version + 1, updated_at = ${databaseService.dialect.now()}
+       WHERE id = ?`,
+      [id]
+    );
+    if (result.changes === 0) {
+      throw new Error('Invoice not found');
+    }
   }
 
   /**

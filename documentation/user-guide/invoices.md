@@ -56,7 +56,14 @@ administrator to use **Settings → Email → Test Connection** first if deliver
 is unreliable — a wrong password fails there rather than silently when an
 invoice goes out.
 
-The email includes a link to view the invoice, valid for 30 days.
+The email includes a link to view the invoice, valid for 30 days. It goes to
+the client's current address. The invoice's notes are on the linked page, not in
+the email.
+
+Sent it to the wrong person? Open the invoice and choose **Revoke shared
+links**. Every link to that invoice already sent stops working. Correct the
+client's address and send it again. If you restore a backup taken before you
+revoked, revoke again.
 
 **PDF.** Download or print. Only available when PDF rendering is enabled on
 your install — on some hosts it is not, and the button will be absent.

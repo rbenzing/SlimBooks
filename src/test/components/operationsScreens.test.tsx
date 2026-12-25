@@ -37,6 +37,10 @@ vi.mock('sonner', () => ({
 }));
 vi.mock('@/hooks/useTheme.hook', () => ({ useTheme: () => ({ effectiveTheme: 'light' }) }));
 vi.mock('@/components/BackupStatus', () => ({ BackupSummary: () => null }));
+const config = vi.hoisted(() => ({ databaseFiles: true }));
+vi.mock('@/hooks/useRuntimeConfig.hook', () => ({
+  useRuntimeConfig: () => ({ data: { features: { pdf: false }, databaseFiles: config.databaseFiles } })
+}));
 
 import { AppToaster } from '@/components/AppToaster.cpt';
 import { DatabaseBackupSection } from '@/components/settings/DatabaseBackupSection';
@@ -51,6 +55,7 @@ const stored = (settings: Record<string, unknown>) => fetchMock.mockResolvedValu
 
 beforeEach(() => {
   sonner.props = null;
+  config.databaseFiles = true;
   sonner.success.mockReset();
   sonner.error.mockReset();
   fetchMock.mockReset();
@@ -126,6 +131,24 @@ describe('a failed database restore', () => {
     await waitFor(() => expect(sonner.error).toHaveBeenCalledWith(
       expect.stringContaining('no administrator account')
     ));
+  });
+});
+
+describe('database files', () => {
+  it('are not offered where they could only fail', () => {
+    config.databaseFiles = false;
+
+    const { container } = render(<DatabaseBackupSection />);
+
+    expect(screen.queryByRole('button', { name: /export database/i })).toBeNull();
+    expect(container.querySelector('input[type="file"]')).toBeNull();
+    expect(screen.getByText(/database server's own backup tools/i)).toBeTruthy();
+  });
+
+  it('are offered for a SQLite install', () => {
+    render(<DatabaseBackupSection />);
+
+    expect(screen.getByRole('button', { name: /export database/i })).toBeTruthy();
   });
 });
 

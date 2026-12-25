@@ -339,17 +339,3 @@ describe('EmailNotConfiguredError', () => {
   });
 });
 
-describe('known recipients', () => {
-  it('matches an address regardless of case', async () => {
-    getMany.mockResolvedValue([{ email: 'Ada@Example.com' }]);
-
-    await expect(emailService.isKnownRecipient(' ada@example.com ')).resolves.toBe(true);
-  });
-
-  it('does not take a look-alike the database collation calls equal', async () => {
-    // MySQL's default collation ignores accents, so the lookup returns this row.
-    getMany.mockResolvedValue([{ email: 'ada@example.com' }]);
-
-    await expect(emailService.isKnownRecipient('ada@ex\u00e1mple.com')).resolves.toBe(false);
-  });
-});

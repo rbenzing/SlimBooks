@@ -5,6 +5,7 @@ import { type InvoiceWithClient } from "./index.js";
  * Public invoice token payload interface
  */
 export interface PublicInvoiceTokenPayload extends JwtPayload {
+  version?: number;
   invoiceId: number;
   type: string;
 }

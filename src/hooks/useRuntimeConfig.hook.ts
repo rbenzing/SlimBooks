@@ -12,6 +12,8 @@ export interface RuntimeConfig {
   version: string;
   publicUrl: string;
   features: Record<string, boolean>;
+  /** Whether the database can be downloaded and restored as a file. */
+  databaseFiles: boolean;
 }
 
 export const useRuntimeConfig = () =>

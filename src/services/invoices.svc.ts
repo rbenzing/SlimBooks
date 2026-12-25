@@ -2,14 +2,9 @@
 // Consolidates invoiceEmail.svc.ts, invoiceStatus.svc.ts, and scheduledInvoice.svc.ts
 
 import { EmailService } from './email.svc';
-import { pdfService } from './pdf.svc';
 import { sqliteService } from './sqlite.svc';
 import { getInvoiceTotal } from '@/utils/business/invoice.util';
-import { escapeHtmlValues } from '@/utils/escapeHtml.util';
-import { toCalendarDay } from '@/utils/data';
 import {
-  formatClientAddressSingleLine,
-  formatCurrency,
   formatDateSync,
   formatTimeSync,
   parseDisplayDate
@@ -46,15 +41,9 @@ export class InvoiceService {
    */
   async sendInvoiceEmail(invoice: InvoiceEmailData): Promise<{ success: boolean; message: string }> {
     try {
-      const token = await pdfService.generatePublicInvoiceToken(invoice.id);
-      const invoiceViewUrl = `${window.location.origin}/invoice/${invoice.id}?token=${token}`;
-
-      // Get company settings
-      const companySettings = await this.getCompanySettings();
-      
       // Sending a draft makes it a sale, which a closed year refuses. Say so
       // before the client has the email.
-      const closed = companySettings.booksClosedThrough;
+      const closed = (await this.getCompanySettings()).booksClosedThrough;
       if (closed) {
         const stored = (await (await authenticatedFetch(`/api/invoices/${invoice.id}`)).json()).data;
         if (stored?.status === 'draft' && stored.issue_date && stored.issue_date <= closed) {
@@ -65,23 +54,7 @@ export class InvoiceService {
         }
       }
 
-      // Create email content
-      const subject = `Invoice ${invoice.invoice_number} from ${companySettings.companyName}`;
-      const amount = await formatCurrency(invoice.amount);
-      const htmlContent = this.generateInvoiceEmailHTML(
-        escapeHtmlValues(invoice), invoiceViewUrl, escapeHtmlValues(companySettings), amount
-      );
-      const textContent = this.generateInvoiceEmailText(invoice, invoiceViewUrl, companySettings, amount);
-
-      // Send email
-      const result = await this.emailService.sendEmail(
-        invoice.client_email,
-        subject,
-        htmlContent,
-        textContent
-      );
-
-      return result;
+      return await this.emailService.sendInvoice(invoice.id, 'invoice');
     } catch (error) {
       console.error('Error sending invoice email:', error);
       return {
@@ -95,37 +68,16 @@ export class InvoiceService {
    * Sends a reminder email for an overdue invoice
    */
   async sendInvoiceReminder(invoice: InvoiceEmailData): Promise<{ success: boolean; message: string }> {
-    try {
-      const token = await pdfService.generatePublicInvoiceToken(invoice.id);
-      const invoiceViewUrl = `${window.location.origin}/invoice/${invoice.id}?token=${token}`;
-      const companySettings = await this.getCompanySettings();
-      
-      const subject = `Payment Reminder: Invoice ${invoice.invoice_number} - ${companySettings.companyName}`;
-      const amount = await formatCurrency(invoice.amount);
-      const htmlContent = this.generateReminderEmailHTML(
-        escapeHtmlValues(invoice), invoiceViewUrl, escapeHtmlValues(companySettings), amount
-      );
-      const textContent = this.generateReminderEmailText(invoice, invoiceViewUrl, companySettings, amount);
+    return this.emailService.sendInvoice(invoice.id, 'reminder');
+  }
 
-      const result = await this.emailService.sendEmail(
-        invoice.client_email,
-        subject,
-        htmlContent,
-        textContent
-      );
-
-      return result;
-    } catch (error) {
-      console.error('Error sending reminder email:', error);
-      return {
-        success: false,
-        message: 'Failed to send reminder email'
-      };
-    }
+  /** End every public link to this invoice that has already been sent. */
+  async revokePublicLinks(invoiceId: number): Promise<void> {
+    await authenticatedFetch(`/api/invoices/${invoiceId}/public-token`, { method: 'DELETE' });
   }
 
   /**
-   * Gets company settings for email templates
+   * The company's saved details
    */
   private async getCompanySettings(): Promise<CompanySettings> {
     try {
@@ -156,201 +108,6 @@ export class InvoiceService {
       accountingMethod: 'accrual',
       booksClosedThrough: ''
     };
-  }
-
-  /**
-   * Generates HTML content for invoice email
-   */
-  private generateInvoiceEmailHTML(
-    invoice: InvoiceEmailData, 
-    viewUrl: string, 
-    company: CompanySettings,
-    amount: string
-  ): string {
-    const dueDate = formatDateSync(invoice.due_date);
-    
-    return `
-      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
-        <div style="text-align: center; margin-bottom: 30px;">
-          <h1 style="color: #333; margin-bottom: 10px;">${company.companyName}</h1>
-          <p style="color: #666; margin: 0;">New Invoice</p>
-        </div>
-        
-        <div style="background-color: #f8f9fa; padding: 20px; border-radius: 8px; margin-bottom: 20px;">
-          <h2 style="color: #333; margin-top: 0;">Invoice ${invoice.invoice_number}</h2>
-          <p style="color: #666; margin: 5px 0;"><strong>Amount:</strong> ${amount}</p>
-          <p style="color: #666; margin: 5px 0;"><strong>Due Date:</strong> ${dueDate}</p>
-          <p style="color: #666; margin: 5px 0;"><strong>To:</strong> ${invoice.client_name}</p>
-        </div>
-        
-        <p style="color: #333; line-height: 1.6;">
-          Hello ${invoice.client_name},
-        </p>
-        
-        <p style="color: #333; line-height: 1.6;">
-          We've prepared a new invoice for you. Please review the details and submit your payment by the due date.
-        </p>
-        
-        <div style="text-align: center; margin: 30px 0;">
-          <a href="${viewUrl}" 
-             style="background-color: #007bff; color: white; padding: 12px 30px; text-decoration: none; border-radius: 5px; display: inline-block; font-weight: bold;">
-            View Invoice
-          </a>
-        </div>
-        
-        ${invoice.notes ? `
-          <div style="background-color: #f8f9fa; padding: 15px; border-radius: 5px; margin: 20px 0;">
-            <h4 style="margin-top: 0; color: #333;">Notes:</h4>
-            <p style="color: #666; margin-bottom: 0; white-space: pre-line;">${invoice.notes}</p>
-          </div>
-        ` : ''}
-        
-        <div style="border-top: 1px solid #eee; padding-top: 20px; margin-top: 30px;">
-          <p style="color: #666; font-size: 14px; margin: 5px 0;">
-            <strong>${company.companyName}</strong>
-          </p>
-          ${company.email ? `<p style="color: #666; font-size: 14px; margin: 5px 0;">${company.email}</p>` : ''}
-          ${company.phone ? `<p style="color: #666; font-size: 14px; margin: 5px 0;">${company.phone}</p>` : ''}
-          ${formatClientAddressSingleLine(company) ? `
-            <p style="color: #666; font-size: 14px; margin: 5px 0;">
-              ${formatClientAddressSingleLine(company)}
-            </p>
-          ` : ''}
-        </div>
-        
-        <div style="text-align: center; margin-top: 30px; padding-top: 20px; border-top: 1px solid #eee;">
-          <p style="color: #999; font-size: 12px; margin: 0;">
-            This email was sent by ${company.companyName}. If you have any questions about this invoice, please contact us.
-          </p>
-        </div>
-      </div>
-    `;
-  }
-
-  /**
-   * Generates text content for invoice email
-   */
-  private generateInvoiceEmailText(
-    invoice: InvoiceEmailData,
-    viewUrl: string,
-    company: CompanySettings,
-    amount: string
-  ): string {
-    const dueDate = formatDateSync(invoice.due_date);
-
-    return `
-${company.companyName}
-New Invoice
-
-Invoice ${invoice.invoice_number}
-Amount: ${amount}
-Due Date: ${dueDate}
-To: ${invoice.client_name}
-
-Hello ${invoice.client_name},
-
-We've prepared a new invoice for you. Please review the details and submit your payment by the due date.
-
-View Invoice: ${viewUrl}
-
-${invoice.notes ? `Notes:\n${invoice.notes}\n\n` : ''}
-
-${company.companyName}
-${company.email ? company.email + '\n' : ''}${company.phone ? company.phone + '\n' : ''}${formatClientAddressSingleLine(company) ? formatClientAddressSingleLine(company) + '\n' : ''}
-
-This email was sent by ${company.companyName}. If you have any questions about this invoice, please contact us.
-    `.trim();
-  }
-
-  /** An invoice is not overdue until the day after it is due. */
-  private isPastDue(dueDate: string): boolean {
-    return toCalendarDay(parseDisplayDate(dueDate)) < toCalendarDay(new Date());
-  }
-
-  /**
-   * Generates HTML content for reminder email
-   */
-  private generateReminderEmailHTML(
-    invoice: InvoiceEmailData,
-    viewUrl: string,
-    company: CompanySettings,
-    amount: string
-  ): string {
-    const dueDate = formatDateSync(invoice.due_date);
-    const isOverdue = this.isPastDue(invoice.due_date);
-
-    return `
-      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
-        <div style="text-align: center; margin-bottom: 30px;">
-          <h1 style="color: #333; margin-bottom: 10px;">${company.companyName}</h1>
-          <p style="color: #dc3545; margin: 0; font-weight: bold;">Payment Reminder</p>
-        </div>
-
-        <div style="background-color: ${isOverdue ? '#fff5f5' : '#f8f9fa'}; padding: 20px; border-radius: 8px; margin-bottom: 20px; border-left: 4px solid ${isOverdue ? '#dc3545' : '#ffc107'};">
-          <h2 style="color: #333; margin-top: 0;">Invoice ${invoice.invoice_number}</h2>
-          <p style="color: #666; margin: 5px 0;"><strong>Amount:</strong> ${amount}</p>
-          <p style="color: #666; margin: 5px 0;"><strong>Due Date:</strong> ${dueDate}</p>
-          <p style="color: #666; margin: 5px 0;"><strong>Status:</strong> ${isOverdue ? 'Overdue' : 'Due Soon'}</p>
-        </div>
-
-        <p style="color: #333; line-height: 1.6;">
-          Hello ${invoice.client_name},
-        </p>
-
-        <p style="color: #333; line-height: 1.6;">
-          This is a friendly reminder that invoice ${invoice.invoice_number} ${isOverdue ? 'is now overdue' : 'is due soon'}.
-          Please review the invoice and submit your payment at your earliest convenience.
-        </p>
-
-        <div style="text-align: center; margin: 30px 0;">
-          <a href="${viewUrl}"
-             style="background-color: #dc3545; color: white; padding: 12px 30px; text-decoration: none; border-radius: 5px; display: inline-block; font-weight: bold;">
-            View & Pay Invoice
-          </a>
-        </div>
-
-        <div style="border-top: 1px solid #eee; padding-top: 20px; margin-top: 30px;">
-          <p style="color: #666; font-size: 14px; margin: 5px 0;">
-            <strong>${company.companyName}</strong>
-          </p>
-          ${company.email ? `<p style="color: #666; font-size: 14px; margin: 5px 0;">${company.email}</p>` : ''}
-          ${company.phone ? `<p style="color: #666; font-size: 14px; margin: 5px 0;">${company.phone}</p>` : ''}
-        </div>
-      </div>
-    `;
-  }
-
-  /**
-   * Generates text content for reminder email
-   */
-  private generateReminderEmailText(
-    invoice: InvoiceEmailData,
-    viewUrl: string,
-    company: CompanySettings,
-    amount: string
-  ): string {
-    const dueDate = formatDateSync(invoice.due_date);
-    const isOverdue = this.isPastDue(invoice.due_date);
-
-    return `
-${company.companyName}
-Payment Reminder
-
-Invoice ${invoice.invoice_number}
-Amount: ${amount}
-Due Date: ${dueDate}
-Status: ${isOverdue ? 'Overdue' : 'Due Soon'}
-
-Hello ${invoice.client_name},
-
-This is a friendly reminder that invoice ${invoice.invoice_number} ${isOverdue ? 'is now overdue' : 'is due soon'}.
-Please review the invoice and submit your payment at your earliest convenience.
-
-View & Pay Invoice: ${viewUrl}
-
-${company.companyName}
-${company.email ? company.email + '\n' : ''}${company.phone ? company.phone + '\n' : ''}
-    `.trim();
   }
 
   // ===== STATUS MANAGEMENT FUNCTIONALITY =====

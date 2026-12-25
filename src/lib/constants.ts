@@ -12,18 +12,7 @@ export const DEFAULT_CURRENCY_SETTINGS: CurrencySettings = {
 };
 
 // Currency format options for the settings UI
-export const CURRENCY_OPTIONS = [
-  { value: 'USD', label: 'USD - US Dollar', symbol: '$' },
-  { value: 'EUR', label: 'EUR - Euro', symbol: '€' },
-  { value: 'GBP', label: 'GBP - British Pound', symbol: '£' },
-  { value: 'CAD', label: 'CAD - Canadian Dollar', symbol: 'C$' },
-  { value: 'AUD', label: 'AUD - Australian Dollar', symbol: 'A$' },
-  { value: 'JPY', label: 'JPY - Japanese Yen', symbol: '¥' },
-  { value: 'CHF', label: 'CHF - Swiss Franc', symbol: 'CHF' },
-  { value: 'CNY', label: 'CNY - Chinese Yuan', symbol: '¥' },
-  { value: 'INR', label: 'INR - Indian Rupee', symbol: '₹' },
-  { value: 'BRL', label: 'BRL - Brazilian Real', symbol: 'R$' }
-] as const;
+export { CURRENCY_OPTIONS } from '@shared/documentFormat.util';
 
 export const SYMBOL_POSITION_OPTIONS = [
   { value: 'before', label: 'Before amount ($100.00)' },

@@ -4,6 +4,7 @@ import {
   DATE_FORMAT_OPTIONS,
   TIME_FORMAT_OPTIONS
 } from '@/types';
+import { formatDay } from '@shared/documentFormat.util';
 
 /**
  * Reading stored dates for display.
@@ -135,60 +136,12 @@ export const saveDateTimeSettings = async (settings: DateTimeSettings): Promise<
   }
 };
 
-const getDateFormatOptions = (format: string): Intl.DateTimeFormatOptions => {
-  switch (format) {
-    case 'MM/DD/YYYY':
-      return { year: 'numeric', month: '2-digit', day: '2-digit' };
-    case 'DD/MM/YYYY':
-      return { year: 'numeric', month: '2-digit', day: '2-digit' };
-    case 'YYYY-MM-DD':
-      return { year: 'numeric', month: '2-digit', day: '2-digit' };
-    case 'MMM DD, YYYY':
-      return { year: 'numeric', month: 'short', day: 'numeric' };
-    case 'DD MMM YYYY':
-      return { year: 'numeric', month: 'short', day: 'numeric' };
-    case 'MMMM DD, YYYY':
-      return { year: 'numeric', month: 'long', day: 'numeric' };
-    default:
-      return { year: 'numeric', month: '2-digit', day: '2-digit' };
-  }
-};
-
 const getTimeFormatOptions = (format: string): Intl.DateTimeFormatOptions => {
   return {
     hour: '2-digit',
     minute: '2-digit',
     hour12: format === '12-hour'
   };
-};
-
-/**
- * `yyyy-MM-dd` built from the date's own local components. `toISOString()`
- * renders the UTC calendar day instead, which is the day either side of the
- * local one for most of the world — the date shown would not match the date
- * the user entered.
- */
-const toIsoCalendarDay = (date: Date): string => {
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${date.getFullYear()}-${month}-${day}`;
-};
-
-/** The single place a chosen date format is turned into text. */
-const applyDateFormat = (date: Date, format: string): string => {
-  const options = getDateFormatOptions(format);
-
-  if (format === 'DD/MM/YYYY') {
-    return date.toLocaleDateString('en-GB', options);
-  }
-  if (format === 'YYYY-MM-DD') {
-    return toIsoCalendarDay(date);
-  }
-  if (format === 'DD MMM YYYY') {
-    return date.toLocaleDateString('en-GB', options);
-  }
-
-  return date.toLocaleDateString('en-US', options);
 };
 
 /** The single place a chosen time format is turned into text. */
@@ -246,7 +199,7 @@ export const formatDate = async (date: Date | string | number, customFormat?: st
   }
 
   const settings = await getDateTimeSettings();
-  return applyDateFormat(dateObj, customFormat || settings.dateFormat);
+  return formatDay(dateObj, customFormat || settings.dateFormat);
 };
 
 export const formatTime = async (date: Date | string | number, customFormat?: string): Promise<string> => {
@@ -332,7 +285,7 @@ export const formatDateSync = (date: Date | string | number | null | undefined):
     return 'Invalid Date';
   }
 
-  return applyDateFormat(dateObj, currentDateTimeSettings().dateFormat);
+  return formatDay(dateObj, currentDateTimeSettings().dateFormat);
 };
 
 /** The time of day, in the user's chosen format, in their own timezone. */
@@ -376,7 +329,7 @@ export const formatDateRangeSync = (
 };
 
 export const getDateFormatPreview = (format: string): string =>
-  applyDateFormat(new Date(2024, 11, 31), format);
+  formatDay(new Date(2024, 11, 31), format);
 
 export const getTimeFormatPreview = (format: string): string =>
   applyTimeFormat(new Date(2024, 11, 31, 14, 30), format);
